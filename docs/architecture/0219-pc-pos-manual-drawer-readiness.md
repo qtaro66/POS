@@ -59,3 +59,5 @@ drawer actions, audits or financial changes. Hardware acceptance remains separat
 
 Schema stays 36 and no dependency or production printer worker is changed.
 D21.3 explicit approval is required before merge for contracts and security.
+
+Successor: [0220 manual drawer queue](0220-pc-pos-manual-drawer-event-queue.md) adds an opt-in headless queue and schema 37. The readiness/UI behavior above remains disabled; no production transport is installed.

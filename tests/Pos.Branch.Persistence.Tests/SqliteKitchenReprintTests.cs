@@ -220,12 +220,12 @@ public sealed partial class SqliteKitchenReprintTests : IDisposable
     public async Task Version35_upgrade_preserves_originals_and_installs_reprint_guards()
     {
         var store = await Seed(); var before = await Business();
-        await Sql("""
+        await Sql(LegacySchemaFixture.WithoutManualDrawer("""
             DROP TRIGGER print_jobs_kitchen_reprint_insert_guard; DROP TRIGGER print_jobs_kitchen_reprint_update_guard;
             DROP TABLE kitchen_reprint_audit; DROP TABLE kitchen_reprint_requests; DROP TABLE kitchen_reprint_snapshots;
             PRAGMA user_version=35;
-            """);
-        await store.InitializeAsync(); Assert.Equal("36", await Scalar("PRAGMA user_version;")); Assert.Equal(before, await Business());
+            """));
+        await store.InitializeAsync(); Assert.Equal("37", await Scalar("PRAGMA user_version;")); Assert.Equal(before, await Business());
         var receipt = (await store.WriteKitchenReprintAsync("branch", Command()))!;
         await Assert.ThrowsAsync<SqliteException>(() => Sql($"UPDATE print_jobs SET is_reprint=0 WHERE print_job_id='{receipt.ReprintPrintJobId}';"));
         await Assert.ThrowsAsync<SqliteException>(() => Sql($"UPDATE print_jobs SET original_print_job_id=NULL WHERE print_job_id='{receipt.ReprintPrintJobId}';"));

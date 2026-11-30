@@ -3,13 +3,20 @@ namespace Pos.Branch.Persistence.Tests;
 internal static class LegacySchemaFixture
 {
     // Legacy fixtures start from today's initialized database. Remove future
-    // reprint structures before restoring their older schema version marker.
-    internal static string WithoutKitchenReprints(string sql) => """
+    // structures before restoring their older schema version marker.
+    internal static string WithoutManualDrawer(string sql) => """
+        DROP TABLE IF EXISTS manual_drawer_sync_outbox;
+        DROP TABLE IF EXISTS manual_drawer_audit;
+        DROP TABLE IF EXISTS manual_drawer_requests;
+        DROP TABLE IF EXISTS manual_drawer_events;
+
+        """ + sql;
+    internal static string WithoutKitchenReprints(string sql) => WithoutManualDrawer("""
         DROP TRIGGER IF EXISTS print_jobs_kitchen_reprint_insert_guard;
         DROP TRIGGER IF EXISTS print_jobs_kitchen_reprint_update_guard;
         DROP TABLE IF EXISTS kitchen_reprint_audit;
         DROP TABLE IF EXISTS kitchen_reprint_requests;
         DROP TABLE IF EXISTS kitchen_reprint_snapshots;
 
-        """ + sql;
+        """ + sql);
 }

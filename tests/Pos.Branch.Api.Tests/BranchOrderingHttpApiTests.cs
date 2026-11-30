@@ -240,14 +240,16 @@ public sealed partial class BranchOrderingHttpApiTests
         private IConfiguration _configuration = null!;
 
         public static async Task<Fixture> CreateAsync(bool cancellationEnabled = false,
-            Pos.Application.Security.IBranchEmployeePinValidator? pinValidator = null)
+            Pos.Application.Security.IBranchEmployeePinValidator? pinValidator = null, bool enableManualDrawerQueue = false,
+            bool includePermissionCache = true)
         {
             var fixture = new Fixture();
-            try { await fixture.InitializeAsync(cancellationEnabled, pinValidator); return fixture; }
+            try { await fixture.InitializeAsync(cancellationEnabled, pinValidator, enableManualDrawerQueue, includePermissionCache); return fixture; }
             catch { await fixture.DisposeAsync(); throw; }
         }
 
-        private async Task InitializeAsync(bool cancellationEnabled, Pos.Application.Security.IBranchEmployeePinValidator? pinValidator)
+        private async Task InitializeAsync(bool cancellationEnabled, Pos.Application.Security.IBranchEmployeePinValidator? pinValidator, bool enableManualDrawerQueue,
+            bool includePermissionCache)
         {
             await new SqliteTableSessionCommandStore(Path).InitializeAsync();
             await Execute($$"""
@@ -267,6 +269,7 @@ public sealed partial class BranchOrderingHttpApiTests
                 INSERT INTO master_data_option_group_items VALUES ('BRANCH-01','OLD','ITEM-1','GROUP-1','OPT-1',0,0);
                 """);
             _configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["BranchOrdering:EnableCashSaleTest"] = "true", ["BranchOrdering:Enabled"] = "true", ["BranchOrdering:EnableCancellationConfirmation"] = cancellationEnabled.ToString(), ["BranchOrdering:EnableMobileCancellationRequests"] = cancellationEnabled.ToString() }).Build();
+            _configuration["BranchOrdering:EnableManualDrawerQueue"] = enableManualDrawerQueue.ToString();
             var builder = WebApplication.CreateBuilder();
             builder.Configuration["BranchOrdering:UntrackedCancellationItems:BRANCH-01:0"] = "ITEM-1";
             builder.Services.AddSingleton(new BranchOrderingRuntime(Path, TimeProvider.System));
@@ -274,13 +277,15 @@ public sealed partial class BranchOrderingHttpApiTests
             var permissions = new Pos.Branch.Api.Synchronization.BranchEmployeePermissionCache("BRANCH-01", System.IO.Path.Combine(_directory, "permissions.json"));
             using var snapshot = new MemoryStream(Encoding.UTF8.GetBytes("""{"schemaVersion":1,"branchId":"BRANCH-01","revision":1,"employees":[{"employeeId":"EMP-2","active":true,"setSoldOut":false,"openStore":true}]}"""));
             await permissions.ApplyAsync(snapshot, CancellationToken.None);
-            builder.Services.AddSingleton(permissions);
+            if (includePermissionCache) { builder.Services.AddSingleton(permissions); }
             _app = builder.Build();
             _app.MapBranchOrderingIfEnabled(_configuration);
         }
 
         public Pos.Branch.Api.Synchronization.BranchEmployeePermissionCache Permissions =>
             _app.Services.GetRequiredService<Pos.Branch.Api.Synchronization.BranchEmployeePermissionCache>();
+
+        public void ConfigureManualDrawerQueue(string? value) => _configuration["BranchOrdering:EnableManualDrawerQueue"] = value;
 
         public async Task<(int Status, JsonElement Body, string CacheControl)> Call(string name, object? body = null,
             string? routeValue = null, ClaimsPrincipal? principal = null, bool https = true, bool unknownLength = false, string? query = null, string? shiftId = null,
