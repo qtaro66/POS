@@ -1,7 +1,7 @@
-using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
-using Pos.Application.Security;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
+using Pos.Application.Security;
 using Pos.Branch.Api.Printing;
 using Pos.Branch.Api.Security;
 using Pos.Branch.Api.Synchronization;

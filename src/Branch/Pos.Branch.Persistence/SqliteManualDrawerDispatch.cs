@@ -1,5 +1,5 @@
-using Pos.Printing.Abstractions;
 using System.Text.Json;
+using Pos.Printing.Abstractions;
 
 namespace Pos.Branch.Infrastructure.Sqlite;
 
