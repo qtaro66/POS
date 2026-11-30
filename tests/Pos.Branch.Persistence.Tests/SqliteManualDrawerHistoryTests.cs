@@ -142,4 +142,3 @@ public sealed class SqliteManualDrawerHistoryTests : IDisposable
 
     public void Dispose() { SqliteConnection.ClearAllPools(); foreach (var suffix in new[] { "", "-wal", "-shm" }) { File.Delete(_path + suffix); } }
 }
-
