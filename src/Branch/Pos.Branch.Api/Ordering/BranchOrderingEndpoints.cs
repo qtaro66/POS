@@ -57,6 +57,10 @@ public static class BranchOrderingEndpoints
             .WithMetadata(new RequestSizeLimitAttribute(0)).WithName("GetCashHistoryProductionOrderDetail");
         group.MapGet("/transaction-history/cash-sales/{requestId}/production-orders/{snapshotId}/print-evidence", CashHistoryEndpoints.PrintEvidenceAsync)
             .WithMetadata(new RequestSizeLimitAttribute(0)).WithName("GetCashHistoryPrintEvidence");
+        group.MapGet("/transaction-history/cash-sales/{requestId}/production-orders/{snapshotId}/reprints", CashHistoryEndpoints.KitchenReprintsAsync)
+            .WithMetadata(new RequestSizeLimitAttribute(0)).WithName("GetCashHistoryKitchenReprints");
+        group.MapGet("/transaction-history/cash-sales/{requestId}/production-orders/{snapshotId}/reprints/{commandRequestId}/attempts", CashHistoryEndpoints.KitchenReprintAttemptsAsync)
+            .WithMetadata(new RequestSizeLimitAttribute(0)).WithName("GetCashHistoryKitchenReprintAttempts");
         group.MapGet("/transaction-history/cash-sales/{requestId}/production-orders/{snapshotId}/print-jobs/{printJobId}/attempts", CashHistoryEndpoints.PrintAttemptsAsync)
             .WithMetadata(new RequestSizeLimitAttribute(0)).WithName("GetCashHistoryPrintAttempts");
         group.MapPost("/transaction-history/cash-sales/{requestId}/production-orders/{snapshotId}/lines/{orderLineId}/reprints", KitchenReprintEndpoints.QueueAsync)

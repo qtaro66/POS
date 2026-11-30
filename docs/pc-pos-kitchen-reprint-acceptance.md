@@ -20,6 +20,10 @@ captured test transactions. Never enter production credentials in a test report.
 | Storage fails or contains invalid data | Block sending; do not overwrite or silently discard pending intent |
 | Lock or switch identity | Clear visible PIN and ignore late results; do not expose another identity's pending intent |
 | Inspect saved recovery data | Only identity scope, command UUID and target; no PIN, reason or credentials |
+| Reload and open saved copy history | Show validated requester/approver/terminal/reason and original/new references without another PIN or POST |
+| Continue copy or attempt history | Bounded pages retain the selected parent/copy, avoid duplicates and exclude later appends until refresh |
+| Open a copy's sending evidence | Show saved attempts and current status/count; no print, resend or viewing audit |
+| History response is foreign, malformed or stale | Hide invalid/old evidence rather than presenting an empty successful result |
 
 For every queue case compare original orders, captured cash, cancellations,
 production snapshots, original print jobs and outbox before/after. All must be
@@ -32,7 +36,7 @@ or worker. Read-only SQLite inspection may verify resulting records; all writes
 must go through the Branch API. Sanitized reports contain only case outcomes,
 counts and provenance, never request bodies or fixture PINs.
 
-Run the four browser cases with:
+Run the seven queue and history browser cases with:
 
 ```powershell
 pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeKitchenReprint.ps1 -ReportPath .handoff/<exact-branch-directory>/edge-reprint.json
@@ -44,6 +48,11 @@ Unknown intercepts only the GET observation to verify UI uncertainty handling;
 the durable fixture job remains PrintQueued with zero attempts. This is not
 evidence of an uncertain physical send. The earlier queue worker integration
 test separately simulates failure after first-byte notification without hardware.
+
+HistoryPaging, HistoryReload and HistoryFailure use 23 saved fixture copies.
+They check bounded traversal, original requester/approver attribution, plain-text
+reasons, attempt inspection, reload, and rejection of foreign/malformed replies.
+History browsing makes no POST and preserves all copy, audit and business rows.
 
 The existing Test-EdgeCashHistory.ps1 seven-case suite remains the read-only
 history regression. Run both on the final clean commit for handoff provenance.

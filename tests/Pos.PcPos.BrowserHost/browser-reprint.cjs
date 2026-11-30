@@ -8,7 +8,8 @@ const { tmpdir } = require('node:os')
 const { existsSync } = require('node:fs')
 const { realpath, lstat, rm } = require('node:fs/promises')
 
-const cases = ['Queue', 'RejectedPin', 'LostResponse', 'Unknown']
+const cases = ['Queue', 'RejectedPin', 'LostResponse', 'Unknown', 'HistoryPaging', 'HistoryReload', 'HistoryFailure']
+const historyCases = new Set(['HistoryPaging', 'HistoryReload', 'HistoryFailure'])
 const origin = 'https://127.0.0.1:17443'
 const originalTables = ['cash_sales', 'cash_sale_open_shifts', 'simulated_cash_receipt_jobs', 'test_receipt_simulation_results',
   'table_sessions', 'table_session_audit', 'command_receipts', 'order_batches', 'order_lines', 'order_line_options',
@@ -27,9 +28,10 @@ async function run(dist, caseName) {
   const result = { Case: caseName, State: 'Failed', EdgeVersion: null, Phase: 'arguments', Assertions: 0, OriginalBusinessUnchanged: false, HardwareFree: false }
   const fixtureId = randomUUID().replaceAll('-', ''), directory = join(tmpdir(), 'pc-pos-browser-' + fixtureId)
   const database = join(directory, 'branch.db')
+  const historyCase = historyCases.has(caseName)
   let browser, host, page, watchdog
   const external = [], pageErrors = [], badCache = [], writes = []
-  let posts = 0, statusReads = 0
+  let posts = 0, statusReads = 0, historyReads = 0
   const stage = phase => { result.Phase = phase }
   function check(value, code) {
     try { assert.ok(value, code) } catch (error) { stage('check-' + code.replace(/[^A-Za-z0-9._-]/g, '-').slice(0, 50)); throw error }
@@ -43,14 +45,17 @@ async function run(dist, caseName) {
   function fingerprint() {
     return read(db => {
       const rows = originalTables.map(table => [table, db.prepare('SELECT * FROM "' + table + '" ORDER BY rowid').all()])
-      rows.push(['original-jobs', db.prepare('SELECT * FROM print_jobs WHERE is_reprint=0 ORDER BY rowid').all()])
+      rows.push(['print-jobs', db.prepare('SELECT * FROM print_jobs' + (historyCase ? '' : ' WHERE is_reprint=0') + ' ORDER BY rowid').all()])
+      if (historyCase) for (const table of ['kitchen_reprint_snapshots', 'kitchen_reprint_requests', 'kitchen_reprint_audit']) {
+        rows.push([table, db.prepare('SELECT * FROM "' + table + '" ORDER BY rowid').all()])
+      }
       return createHash('sha256').update(JSON.stringify(rows)).digest('hex')
     })
   }
   function copyCount() { return read(db => db.prepare('SELECT count(*) AS n FROM kitchen_reprint_requests').get().n) }
   async function startHost() {
     const child = spawn('dotnet', [resolve(__dirname, 'bin/Debug/net10.0/Pos.PcPos.BrowserHost.dll'), resolve(dist), fixtureId],
-      { env: { ...process.env, POS_BROWSER_HISTORY_FIXTURE: '1', POS_BROWSER_REPRINT_FIXTURE: '1', POS_BROWSER_ALTERNATE_BRANCH: '0' }, stdio: ['ignore', 'pipe', 'pipe'] })
+      { env: { ...process.env, POS_BROWSER_HISTORY_FIXTURE: '1', POS_BROWSER_REPRINT_FIXTURE: '1', POS_BROWSER_REPRINT_HISTORY_FIXTURE: historyCase ? '1' : '0', POS_BROWSER_ALTERNATE_BRANCH: '0' }, stdio: ['ignore', 'pipe', 'pipe'] })
     const closed = once(child, 'close').catch(() => [])
     let done, pin; const links = [], ready = new Promise(resolveReady => { done = resolveReady })
     const lines = createInterface({ input: child.stdout })
@@ -67,6 +72,8 @@ async function run(dist, caseName) {
   const button = (name, root = page) => root.getByRole('button', { name, exact: true })
   const history = () => page.getByRole('region', { name: 'ประวัติรายการชำระเงินสด', exact: true })
   const recovery = () => page.getByRole('region', { name: 'สถานะพิมพ์ครัวซ้ำ', exact: true })
+  const copyHistory = () => page.getByRole('region', { name: 'ประวัติสำเนาครัว', exact: true })
+  const copyRows = () => copyHistory().locator(':scope > ol > li')
   async function text(root, value) {
     const locator = root === page ? page.locator('body') : root
     await locator.getByText(value, { exact: false }).first().waitFor()
@@ -115,7 +122,7 @@ async function run(dist, caseName) {
     stage('fixture'); const ready = await startHost()
     const data = read(db => {
       const row = db.prepare("SELECT result_json FROM cash_sales WHERE request_id='HISTORY-CASH-ONE'").get()
-      return { sale: JSON.parse(row.result_json) }
+      return { sale: JSON.parse(row.result_json), commands: historyCase ? db.prepare('SELECT request_id FROM kitchen_reprint_requests ORDER BY rowid DESC').all().map(row => row.request_id) : [] }
     })
     check(read(db => db.prepare('SELECT host FROM printer_profiles').all().every(row => row.host.endsWith('.invalid'))), 'only-invalid-fixture-printer-hosts')
     const before = fingerprint()
@@ -128,6 +135,7 @@ async function run(dist, caseName) {
     page.on('request', request => {
       const path = new URL(request.url()).pathname
       if (path.includes('/transaction-history/kitchen-reprints/') && request.method() === 'GET') statusReads++
+      if (path.endsWith('/reprints') && request.method() === 'GET') historyReads++
       if (path.startsWith('/api/v1/ordering/') && request.method() !== 'GET') {
         if (path.endsWith('/reprints') && request.method() === 'POST') posts++
         else writes.push(1)
@@ -139,7 +147,70 @@ async function run(dist, caseName) {
     })
     await login(ready.pin, ready.link)
     const execute = async () => {
-      stage('open-history'); await openHistory(data); await openForm()
+      stage('open-history'); await openHistory(data)
+      if (historyCase) {
+        stage('copy-history'); await copyRows().nth(19).waitFor()
+        check(data.commands.length === 23 && await copyRows().count() === 20, 'bounded-history-first-page')
+        check(await page.getByLabel('PIN ผู้มีสิทธิ์พิมพ์ครัวซ้ำ', { exact: true }).count() === 0, 'history-needs-no-command-pin')
+        await text(copyRows().first(), data.commands[0])
+        await text(copyRows().first(), 'TEST-EMPLOYEE-B'); await text(copyRows().first(), 'TEST-EMPLOYEE')
+        await text(copyRows().first(), 'TEST-HISTORY-REPRINT-DEVICE')
+        await text(copyRows().first(), 'Fixture kitchen copy 23 <b>plain text</b>')
+        check(await copyRows().first().locator('b').count() === 0, 'recorded-reason-is-plain-text')
+        if (caseName === 'HistoryPaging') {
+          stage('history-more'); await button('อ่านสำเนาครัวเพิ่มเติม', copyHistory()).click(); await copyRows().nth(22).waitFor()
+          check(await copyRows().count() === 23, 'all-history-pages-loaded')
+          const contents = await copyRows().allTextContents()
+          check(contents.every((value, index) => value.includes(data.commands[index])) && new Set(contents).size === 23, 'history-record-order-without-duplicates')
+          // The fixture has no worker; attempt inspection must stay a read.
+          await copyRows().first().getByRole('button', { name: 'ดูครั้งที่พยายามส่งสำเนานี้', exact: true }).click()
+          await text(copyHistory(), 'ไม่พบครั้งที่พยายามส่งสำเนา')
+          await button('อ่านประวัติสำเนาครัวใหม่', copyHistory()).click(); await copyRows().nth(19).waitFor()
+          check(await copyRows().count() === 20, 'history-refresh-starts-new-page')
+        } else if (caseName === 'HistoryReload') {
+          stage('history-reload'); await page.reload(); await login(ready.pin); await openHistory(data)
+          await copyRows().nth(19).waitFor(); await text(copyRows().first(), data.commands[0])
+          check(historyReads >= 2 && await copyRows().count() === 20, 'history-survives-reload-from-branch')
+          check(await page.getByLabel('PIN ผู้มีสิทธิ์พิมพ์ครัวซ้ำ', { exact: true }).count() === 0, 'reload-history-needs-no-command-pin')
+        } else {
+          stage('history-foreign-response')
+          const pattern = /\/production-orders\/[^/]+\/reprints(?:\?.*)?$/
+          const foreign = async route => {
+            const response = await route.fetch(), body = await response.json(); body.branchId = 'FOREIGN-BRANCH'
+            await route.fulfill({ status: 200, headers: { ...response.headers(), 'content-type': 'application/json', 'cache-control': 'no-store' }, body: JSON.stringify(body) })
+          }
+          await page.route(pattern, foreign); await button('อ่านประวัติสำเนาครัวใหม่', copyHistory()).click()
+          await copyHistory().getByRole('alert').waitFor(); check(await copyRows().count() === 0, 'foreign-history-does-not-retain-old-rows')
+          await page.unroute(pattern, foreign); await button('อ่านประวัติสำเนาครัวใหม่', copyHistory()).click(); await copyRows().nth(19).waitFor()
+          stage('history-foreign-attempt')
+          await copyRows().first().getByRole('button', { name: 'ดูครั้งที่พยายามส่งสำเนานี้', exact: true }).click()
+          const copyAttempts = copyHistory().getByRole('region', { name: 'ครั้งที่พยายามส่งสำเนาครัว', exact: true })
+          await text(copyAttempts, 'ไม่พบครั้งที่พยายามส่งสำเนา')
+          const attemptPattern = /\/reprints\/[^/]+\/attempts(?:\?.*)?$/
+          const wrongCopy = async route => {
+            const response = await route.fetch(), body = await response.json(); body.entry.receipt.originalSnapshotId = 'WRONG-SNAPSHOT'
+            await route.fulfill({ status: 200, headers: { ...response.headers(), 'content-type': 'application/json', 'cache-control': 'no-store' }, body: JSON.stringify(body) })
+          }
+          await page.route(attemptPattern, wrongCopy); await button('อ่านครั้งที่พยายามส่งสำเนาใหม่', copyAttempts).click()
+          await copyAttempts.getByRole('alert').waitFor()
+          check(await copyAttempts.locator(':scope > ol > li').count() === 0, 'foreign-copy-attempts-hidden')
+          await page.unroute(attemptPattern, wrongCopy); await button('อ่านครั้งที่พยายามส่งสำเนาใหม่', copyAttempts).click()
+          await text(copyAttempts, 'ไม่พบครั้งที่พยายามส่งสำเนา')
+          stage('history-malformed-receipt')
+          await page.route(pattern, async route => {
+            const response = await route.fetch(), body = await response.json(); body.items[0].receipt.originalSnapshotId = 'WRONG-SNAPSHOT'
+            await route.fulfill({ status: 200, headers: { ...response.headers(), 'content-type': 'application/json', 'cache-control': 'no-store' }, body: JSON.stringify(body) })
+          })
+          await button('อ่านประวัติสำเนาครัวใหม่', copyHistory()).click(); await copyHistory().getByRole('alert').waitFor()
+          check(await copyRows().count() === 0, 'invalid-receipt-hides-history')
+        }
+        stage('history-invariants'); await pause(100)
+        check(posts === 0 && copyCount() === 23, 'history-does-not-create-copies')
+        check(fingerprint() === before, 'history-is-completely-read-only')
+        check(writes.length === 0 && external.length === 0 && pageErrors.length === 0 && badCache.length === 0, 'isolated-safe-history-browser')
+        result.OriginalBusinessUnchanged = true; result.HardwareFree = true; result.State = 'Passed'; stage('completed'); return
+      }
+      await openForm()
       if (caseName === 'RejectedPin') {
         const wrongPin = (ready.pin[0] === '9' ? '8' : '9') + ready.pin.slice(1)
         stage('rejected-pin'); await submit(wrongPin); await text(page, 'PIN ไม่ผ่าน กรุณายืนยันใหม่')
