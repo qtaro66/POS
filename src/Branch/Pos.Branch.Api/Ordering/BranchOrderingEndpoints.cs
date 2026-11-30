@@ -1,5 +1,7 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
+using Pos.Application.Security;
 using Pos.Branch.Api.Printing;
 using Pos.Branch.Api.Security;
 using Pos.Branch.Api.Synchronization;
@@ -22,6 +24,14 @@ public static class BranchOrderingEndpoints
         var group = endpoints.MapGroup(Prefix).RequireAuthorization(BranchPosAuthorizationDefaults.CompleteIdentityPolicyName);
         group.MapGet("/manual-drawer/readiness", ManualDrawerReadinessEndpoints.ReadAsync)
             .WithMetadata(new RequestSizeLimitAttribute(0)).WithName("GetManualDrawerReadiness");
+        group.MapPost("/manual-drawer/requests", (ClaimsPrincipal principal, ManualDrawerQueueEndpoints.Request? request,
+            BranchOrderingRuntime runtime, [FromServices] BranchEmployeePinAuthenticationService pins, HttpContext context,
+            CancellationToken token, [FromServices] BranchEmployeePermissionCache? permissions = null) =>
+            ManualDrawerQueueEndpoints.QueueAsync(principal, request, runtime, pins, context, token, configuration, permissions))
+            .AddEndpointFilter(new ManualDrawerQueueEndpoints.RequestFilter(configuration))
+            .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBodySize)).WithName("QueueManualDrawerRequest");
+        group.MapGet("/manual-drawer/requests/{commandRequestId}", ManualDrawerQueueEndpoints.StatusAsync)
+            .WithMetadata(new RequestSizeLimitAttribute(0)).WithName("GetManualDrawerRequestStatus");
         if (configuration.GetValue<bool>("BranchEmployeePermissionSync:Enabled"))
         {
             group.MapPost("/employee-permissions/refresh", BranchEmployeePermissionRefreshHttpHandler.HandleAsync)

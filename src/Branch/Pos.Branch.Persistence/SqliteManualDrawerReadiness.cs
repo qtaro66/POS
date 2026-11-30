@@ -18,6 +18,10 @@ internal sealed partial class SqliteTableSessionCommandTransaction
 
     internal async Task<ManualDrawerReadiness> ReadManualDrawerReadinessAsync(string branchId, DateTimeOffset asOf,
         CancellationToken token)
+        => (await ReadDrawerConfigurationAsync(branchId, asOf, token)).Readiness;
+
+    private async Task<(ManualDrawerReadiness Readiness, PrinterProfile? Printer)> ReadDrawerConfigurationAsync(
+        string branchId, DateTimeOffset asOf, CancellationToken token)
     {
         ValidateReportId(branchId); RequireClosingReportUtc(asOf);
         var current = await ReadDrawerStoreStateAsync(branchId, token);
@@ -29,6 +33,7 @@ internal sealed partial class SqliteTableSessionCommandTransaction
 
         string? printerId = null;
         var supported = false; var pulseConfigured = false; var printerSupported = false;
+        PrinterProfile? cashierProfile = null;
         using var read = CreateCommand("""
             SELECT printer_id,is_active,protocol,supports_cash_drawer,drawer_pulse_command_hex,
                 display_name,branch_id,production_station_id,host,port,compatibility_profile_id,manufacturer,model,
@@ -80,6 +85,7 @@ internal sealed partial class SqliteTableSessionCommandTransaction
                 { throw new InvalidDataException("Manual drawer configuration is unavailable.", error); }
                 // Interpret configured bytes only. No transport, status probe or pulse occurs here.
                 pulse = profile.DrawerPulseCommandHex;
+                cashierProfile = profile;
                 pulseConfigured = supported && pulse is { Length: 10 } &&
                     pulse.StartsWith("1B70", StringComparison.OrdinalIgnoreCase) &&
                     (pulse.Substring(4, 2).Equals("00", StringComparison.OrdinalIgnoreCase) || pulse.Substring(4, 2).Equals("01", StringComparison.OrdinalIgnoreCase));
@@ -92,8 +98,8 @@ internal sealed partial class SqliteTableSessionCommandTransaction
             if (!supported) { blockers.Add("DrawerUnsupported"); }
             else if (!pulseConfigured) { blockers.Add("PulseInvalid"); }
         }
-        return new(1, branchId, asOf, current?.StoreSessionId, shiftOpen ? current!.ActiveShiftId : null,
-            storeOpen, shiftOpen, printerId, supported, pulseConfigured, blockers.Count == 0, blockers);
+        return (new(1, branchId, asOf, current?.StoreSessionId, shiftOpen ? current!.ActiveShiftId : null,
+            storeOpen, shiftOpen, printerId, supported, pulseConfigured, blockers.Count == 0, blockers), cashierProfile);
     }
 
     private async Task<StoreLifecycleResult?> ReadDrawerStoreStateAsync(string branchId, CancellationToken token)
