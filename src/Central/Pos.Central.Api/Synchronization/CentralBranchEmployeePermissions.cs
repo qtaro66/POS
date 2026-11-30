@@ -49,7 +49,12 @@ public static class CentralBranchEmployeePermissions
             {
                 return TypedResults.StatusCode(503);
             }
-            employees.Add(new(id, active, active && setSoldOut, active && openStore, active && reprintKitchenOrder));
+            var manualDrawerOpen = false;
+            if (employee["ManualDrawerOpen"] is string drawerPermission && !bool.TryParse(drawerPermission, out manualDrawerOpen))
+            {
+                return TypedResults.StatusCode(503);
+            }
+            employees.Add(new(id, active, active && setSoldOut, active && openStore, active && reprintKitchenOrder, active && manualDrawerOpen));
         }
 
         return TypedResults.Ok(new BranchEmployeePermissionSnapshot(1, identity.BranchId, revision, employees));
