@@ -34,6 +34,7 @@ export function createOrderingPreview(options: { factory?: IDBFactory; employeeI
   const client = createOrderingClient({ ...scope, deviceCredential: 'v1.aaaa', employeeSessionToken: 'v1.bbbb' }, {
     requestId: () => `DEMO-REQUEST-${++sequence}`, now: () => new Date('2026-11-01T09:30:00Z'),
     fetch: async (url, init) => {
+      if (url.includes('/manual-drawer/history?') && init.method === 'GET') return reply({ schemaVersion: 1, branchId: scope.branchId, asOf: '2026-11-01T09:30:00Z', items: [], nextCursor: null })
       if (url.endsWith('/manual-drawer/readiness') && init.method === 'GET') return reply({
         schemaVersion: 1, branchId: scope.branchId, asOf: '2026-11-01T09:30:00Z', storeSessionId: null, shiftId: null,
         storeOpen: false, shiftOpen: false, cashierPrinterId: null, drawerSupported: false, pulseConfigured: false,

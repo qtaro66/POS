@@ -1,0 +1,133 @@
+const assert = require('node:assert/strict')
+const { spawn } = require('node:child_process')
+const { createHash, randomUUID } = require('node:crypto')
+const { createInterface } = require('node:readline')
+const { resolve, join, sep, basename } = require('node:path')
+const { tmpdir } = require('node:os')
+const { existsSync } = require('node:fs')
+const { realpath, lstat, rm } = require('node:fs/promises')
+const { once } = require('node:events')
+const cases = ['Flow', 'Reload', 'BranchRestart', 'SourceFailure', 'OwnerIsolation']
+const origin = 'https://127.0.0.1:17443'
+async function bounded(promise) {
+  let timer
+  try { return await Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error()), 30000) })]) }
+  finally { clearTimeout(timer) }
+}
+async function run(dist, caseName) {
+  const result = { Case: caseName, State: 'Failed', EdgeVersion: null, Phase: 'arguments', Assertions: 0, OriginalBusinessUnchanged: false, HardwareFree: false }
+  const fixtureId = randomUUID().replaceAll('-', ''), directory = join(tmpdir(), 'pc-pos-browser-' + fixtureId)
+  let browser, host, page, headersPromise, watchdog, writes = 0, lockWrites = 0
+  const errors = [], external = []
+  function check(value, phase) { try { assert.ok(value) } catch { result.Phase = phase; throw new Error(phase) } result.Assertions++ }
+  function read(action) {
+    const { DatabaseSync } = require('node:sqlite'), db = new DatabaseSync(join(directory, 'branch.db'), { readOnly: true })
+    try { return action(db) } finally { db.close() }
+  }
+  function fingerprint() {
+    return read(db => createHash('sha256').update(JSON.stringify(['cash_sales', 'table_sessions', 'table_session_audit', 'command_receipts',
+      'order_batches', 'order_lines', 'production_order_snapshots', 'print_jobs', 'print_attempts', 'rendered_print_payloads',
+      'store_lifecycle_commands', 'store_lifecycle_sessions', 'store_lifecycle_cash_snapshots', 'cloud_sync_outbox', 'printer_profiles',
+      'kitchen_reprint_snapshots', 'kitchen_reprint_requests', 'kitchen_reprint_audit', 'manual_drawer_events', 'manual_drawer_requests', 'manual_drawer_audit', 'manual_drawer_sync_outbox'].map(name => [name, db.prepare('SELECT * FROM "' + name + '" ORDER BY rowid').all()]))).digest('hex'))
+  }
+  async function startHost() {
+    const child = spawn('dotnet', [resolve(__dirname, 'bin/Debug/net10.0/Pos.PcPos.BrowserHost.dll'), resolve(dist), fixtureId],
+      { env: { ...process.env, POS_BROWSER_HISTORY_FIXTURE: '1', POS_BROWSER_REPRINT_FIXTURE: '0', POS_BROWSER_REPRINT_HISTORY_FIXTURE: '0', POS_BROWSER_ALTERNATE_BRANCH: '0', POS_BROWSER_DRAWER_READINESS_FIXTURE: '1', POS_BROWSER_DRAWER_QUEUE_FIXTURE: '1' }, stdio: ['ignore', 'pipe', 'pipe'] })
+    host = { child, closed: once(child, 'close').catch(() => []) }
+    return bounded(new Promise(done => {
+      let pin, pairing
+      const lines = createInterface({ input: child.stdout })
+      lines.on('line', line => { if (line.startsWith('Fixture PIN: ')) pin = line.slice(13); if (line.startsWith('Fixture pairing: ')) pairing = line.slice(17); if (pin && pairing) done({ pin, pairing }) })
+      child.stderr.resume(); child.on('close', () => { lines.close(); done(null) }); child.on('error', () => done(null))
+    }))
+  }
+  async function stopHost() { if (host) { const old = host; host = null; if (old.child.exitCode === null && old.child.signalCode === null) old.child.kill(); await bounded(old.closed) } }
+  const button = name => page.getByRole('button', { name, exact: true })
+  async function login(setup, pair) {
+    if (pair) { await page.goto(origin); await page.getByLabel('ลิงก์จับคู่เครื่อง').fill(setup.pairing); await button('จับคู่เครื่อง').click() }
+    await page.getByLabel('PIN', { exact: true }).fill(setup.pin); await button('เข้าสู่ระบบ').click()
+    const response = page.waitForResponse(r => new URL(r.url()).pathname === '/api/v1/ordering/manual-drawer/readiness')
+    await button('สถานะระบบ').click(); return (await response).json()
+  }
+  async function api(method, path, body) {
+    // Only synthetic fixture credentials are used in memory; never publish them.
+    const headers = await headersPromise
+    return page.evaluate(async ({ method, path, body, headers }) => {
+      try { const response = await fetch(path, { method, headers: { ...headers, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store', credentials: 'omit' }); const text = await response.text(); return { status: response.status, cache: response.headers.get('cache-control'), body: text ? JSON.parse(text) : null } }
+      catch { return null }
+    }, { method, path, body, headers })
+  }
+  try {
+    check(cases.includes(caseName) && existsSync(join(resolve(dist), 'index.html')), 'valid-arguments')
+    result.Phase = 'fixture'; let setup = await startHost(); check(!!setup, 'fixture-ready')
+    const { chromium } = require('playwright'); browser = await chromium.launch({ channel: 'msedge', headless: true }); result.EdgeVersion = browser.version()
+    const context = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: 'block' })
+    await context.route('**/*', route => { if (new URL(route.request().url()).origin !== origin) { external.push(1); return route.abort() } return route.continue() })
+    page = await context.newPage(); page.setDefaultTimeout(20000); page.on('pageerror', () => errors.push(1))
+    page.on('request', request => { if (new URL(request.url()).pathname.startsWith('/api/v1/ordering/') && request.method() !== 'GET') { if (new URL(request.url()).pathname === '/api/v1/ordering/session/end') lockWrites++; else writes++; } if (new URL(request.url()).pathname === '/api/v1/ordering/manual-drawer/readiness') headersPromise = request.allHeaders().then(all => ({ authorization: all.authorization, 'x-pos-employee-session': all['x-pos-employee-session'] })) })
+    const panel = () => page.getByRole('region', { name: 'ประวัติคำขอลิ้นชักของเครื่องนี้', exact: true })
+    const rows = () => panel().getByTestId('manual-drawer-history-item')
+    const refresh = () => panel().getByRole('button', { name: 'อ่านประวัติคำขอลิ้นชักใหม่', exact: true }).click()
+    const more = () => panel().getByRole('button', { name: 'อ่านคำขอลิ้นชักเพิ่มเติม', exact: true })
+    const historyPath = '/api/v1/ordering/manual-drawer/history'
+    const execute = async () => {
+      result.Phase = 'login'; const readiness = await login(setup, true)
+      await panel().waitFor()
+      const ids = []
+      result.Phase = 'seed-through-api'
+      for (let i = 0; i < 22; i++) {
+        const id = randomUUID(); ids.push(id)
+        const accepted = await api('POST', '/api/v1/ordering/manual-drawer/requests', { schemaVersion: 1, commandRequestId: id,
+          storeSessionId: readiness.storeSessionId, shiftId: readiness.shiftId, pin: setup.pin })
+        check(accepted?.status === 200, 'fixture-api-accepted')
+      }
+      const before = fingerprint(), writesBefore = writes
+      result.Phase = 'history'
+      await refresh(); await rows().first().waitFor()
+      check(await rows().count() === 20, 'first-page-bounded')
+      check((await panel().innerText()).includes(ids[21]) && !(await panel().innerText()).includes(ids[0]), 'newest-first-page')
+      await more().click(); await rows().nth(21).waitFor()
+      check(await rows().count() === 22 && (await panel().innerText()).includes(ids[0]), 'next-page-no-duplicates')
+      await rows().first().getByRole('button', { name: 'ดูลำดับสถานะคำขอนี้', exact: true }).click()
+      check((await rows().first().innerText()).includes('Pending'), 'durable-timeline-visible')
+      if (caseName === 'Reload' || caseName === 'BranchRestart') {
+        if (caseName === 'BranchRestart') { await stopHost(); setup = await startHost(); check(!!setup, 'restarted-fixture') }
+        await page.reload(); await login(setup, false); await rows().first().waitFor()
+        check(await rows().count() === 20 && (await panel().innerText()).includes(ids[21]), 'history-restored-first-page')
+      }
+      if (caseName === 'SourceFailure') {
+        await page.route('**/manual-drawer/history**', route => route.fulfill({ status: 503, contentType: 'application/json', body: '{}' }))
+        await refresh(); await panel().getByRole('alert').waitFor()
+        check(await rows().count() === 0 && !(await panel().innerText()).includes(ids[21]), 'failure-clears-stale-history')
+        await page.unroute('**/manual-drawer/history**'); await refresh(); await rows().first().waitFor()
+        check(await rows().count() === 20, 'history-recovers-after-failure')
+      }
+      if (caseName === 'OwnerIsolation') {
+        await button('ล็อกหน้าจอ').click(); await login({ ...setup, pin: '000001' }, false)
+        const foreign = await api('GET', historyPath)
+        check(foreign?.status === 200 && foreign.body.items.length === 0, 'other-employee-has-no-history')
+        check((await api('GET', '/api/v1/ordering/manual-drawer/requests/' + ids[0]))?.status === 404, 'other-employee-no-detail')
+        check(!(await panel().innerText()).includes(ids[21]), 'previous-owner-hidden')
+        await button('ล็อกหน้าจอ').click(); await login(setup, false); await rows().first().waitFor()
+        check(await rows().count() === 20 && (await panel().innerText()).includes(ids[21]), 'original-owner-restored')
+      }
+      const status = await api('GET', historyPath)
+      check(status?.status === 200 && status.cache === 'no-store', 'history-no-store')
+      check(!/"(?:pin|profile|host|port|pulse|workerId|leaseToken)"/i.test(JSON.stringify(status.body)), 'no-private-history-fields')
+      check(writes === writesBefore, 'no-history-command-writes'); check(fingerprint() === before, 'history-business-read-only'); check(lockWrites === (caseName === 'OwnerIsolation' ? 2 : 0), 'explicit-session-locks-only')
+      check(await button('🔒 เปิดลิ้นชักด้วยตนเอง').isDisabled(), 'hardware-control-stays-disabled')
+      check(!errors.length && !external.length, 'isolated-browser')
+      result.State = 'Passed'; result.Phase = 'completed'; result.OriginalBusinessUnchanged = true; result.HardwareFree = true
+    }
+    await Promise.race([execute(), new Promise((_, reject) => { watchdog = setTimeout(() => reject(new Error()), 180000) })])
+  } catch { result.State = 'Failed'; process.exitCode = 1 }
+  finally {
+    clearTimeout(watchdog)
+    try { await browser?.close(); await stopHost() } catch { result.State = 'Failed'; result.Phase = 'process-cleanup'; process.exitCode = 1 }
+    try { if (existsSync(directory)) { const root = await realpath(tmpdir()), target = await realpath(directory), info = await lstat(directory); check(!info.isSymbolicLink() && /^[0-9a-f]{32}$/.test(fixtureId) && target.toLowerCase().startsWith((root + sep).toLowerCase()) && basename(target) === 'pc-pos-browser-' + fixtureId, 'safe-cleanup'); await rm(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }) } }
+    catch { result.State = 'Failed'; result.Phase = 'directory-cleanup'; process.exitCode = 1 }
+    console.log('DRAWER_HISTORY_RESULT_JSON: ' + JSON.stringify(result))
+  }
+}
+if (require.main === module) run(process.argv[2], process.argv[3])
+module.exports = { cases }

@@ -14,6 +14,7 @@ import { isOutboxSequence, parseCloudOutboxPage, type CloudOutboxPage } from './
 import { parseCloudReplayPage, type CloudReplayPage } from './cloudReplayContracts.ts'
 import { isPrinterId, parsePrinterInventoryPage, type PrinterInventoryPage } from './printerInventoryContracts.ts'
 import { parseManualDrawerReadiness, type ManualDrawerReadiness } from './manualDrawerReadinessContracts.ts'
+import { parseManualDrawerHistory, validateManualDrawerHistoryQuery, type ManualDrawerHistoryQuery, type ManualDrawerHistoryPage } from './manualDrawerHistoryContracts.ts'
 import { validateKitchenReprintTarget, isKitchenReprintCommandId, isKitchenReprintReason, parseKitchenReprintReceipt, parseKitchenReprintStatus, type KitchenReprintTarget, type KitchenReprintStatus, type KitchenReprintResult } from './kitchenReprintContracts.ts'
 import { validateCashHistoryKitchenReprintQuery, parseCashHistoryKitchenReprintPage, parseCashHistoryKitchenReprintAttempts, type CashHistoryKitchenReprintQuery, type CashHistoryKitchenReprintPage, type CashHistoryKitchenReprintAttemptsPage } from './cashHistoryKitchenReprintContracts.ts'
 
@@ -273,6 +274,17 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
   return {
     scope,
     manualDrawerReadinessScope: Object.freeze({ ...scope, employeeId: identity.employeeId }),
+    manualDrawerHistoryScope: Object.freeze({ ...scope, employeeId: identity.employeeId }),
+    async manualDrawerHistory(query: ManualDrawerHistoryQuery = {}, signal?: AbortSignal): Promise<QueryResult<ManualDrawerHistoryPage>> {
+      try { validateManualDrawerHistoryQuery(query) } catch { return { kind: 'unavailable', reason: 'protocol' } }
+      const parameters = new URLSearchParams({ limit: String(query.limit ?? 20) })
+      if (query.cursor !== undefined) parameters.set('cursor', query.cursor)
+      const result = await request(`/manual-drawer/history?${parameters}`, 'GET', undefined, signal)
+      if ('reason' in result) return { kind: 'unavailable', reason: result.reason }
+      if (result.status !== 200) return { kind: 'unavailable', reason: 'http', httpStatus: result.status }
+      try { return { kind: 'ok', value: parseManualDrawerHistory(result.body, identity.branchId, query) } }
+      catch { return { kind: 'unavailable', reason: 'protocol' } }
+    },
     async manualDrawerReadiness(signal?: AbortSignal): Promise<QueryResult<ManualDrawerReadiness>> {
       const result = await request('/manual-drawer/readiness', 'GET', undefined, signal)
       if ('reason' in result) return { kind: 'unavailable', reason: result.reason }
