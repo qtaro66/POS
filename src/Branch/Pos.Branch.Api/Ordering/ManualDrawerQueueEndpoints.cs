@@ -13,6 +13,30 @@ namespace Pos.Branch.Api.Ordering;
 
 public static class ManualDrawerQueueEndpoints
 {
+    // Contract rejection is an HTTP boundary concern. It never grants command
+    // authority; the action independently requires fresh PIN authorization.
+    public sealed class RequestFilter(IConfiguration configuration) : IEndpointFilter
+    {
+        public ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext invocation, EndpointFilterDelegate next)
+        {
+            var context = invocation.HttpContext;
+            context.Response.Headers.CacheControl = "no-store";
+            // Reject here as well as in the action: a configuration reload must
+            // never let an unvalidated request reach an enabled command.
+            if (!TryIdentity(context.User, out _)) { return ValueTask.FromResult<object?>(TypedResults.StatusCode(403)); }
+            if (!QueueEnabled(configuration))
+            { return ValueTask.FromResult<object?>(TypedResults.Json(new { error = "ManualDrawerCommandUnavailable" }, statusCode: 503)); }
+            var request = invocation.Arguments.OfType<Request>().SingleOrDefault();
+            if (context.Request.Query.Count != 0 || request is null || request.SchemaVersion != 1 ||
+                !Guid.TryParseExact(request.CommandRequestId, "D", out _))
+            { return ValueTask.FromResult<object?>(TypedResults.BadRequest(new { error = "InvalidManualDrawerRequest" })); }
+            return next(invocation);
+        }
+    }
+
+    private static bool QueueEnabled(IConfiguration configuration) =>
+        bool.TryParse(configuration["BranchOrdering:EnableManualDrawerQueue"] ?? "false", out var enabled) && enabled;
+
     [JsonConverter(typeof(RequestConverter))]
     public sealed record Request(int SchemaVersion, string CommandRequestId, string StoreSessionId, string ShiftId, string Pin)
     {
@@ -59,12 +83,9 @@ public static class ManualDrawerQueueEndpoints
         context.Response.Headers.CacheControl = "no-store";
         if (!TryIdentity(principal, out _)) { return TypedResults.StatusCode(403); }
         // Explicit opt-in enables queue acceptance only; no device worker is registered by this endpoint.
-        if (!bool.TryParse(configuration["BranchOrdering:EnableManualDrawerQueue"] ?? "false", out var enabled) || !enabled)
+        if (!QueueEnabled(configuration))
         { return TypedResults.Json(new { error = "ManualDrawerCommandUnavailable" }, statusCode: 503); }
-        if (context.Request.Query.Count != 0 || request is null || request.SchemaVersion != 1 ||
-            !Guid.TryParseExact(request.CommandRequestId, "D", out var commandId))
-        { return TypedResults.BadRequest(new { error = "InvalidManualDrawerRequest" }); }
-        var canonical = commandId.ToString("D");
+        var canonical = Guid.ParseExact(request!.CommandRequestId, "D").ToString("D");
         var decision = await new ManualDrawerAuthorizationService(pins, permissions).AuthorizeAsync(principal,
             request.Pin.AsMemory(), new(canonical, request.StoreSessionId, request.ShiftId), token);
         if (decision.Outcome != ManualDrawerAuthorizationOutcome.Authorized || decision.Operator is null)

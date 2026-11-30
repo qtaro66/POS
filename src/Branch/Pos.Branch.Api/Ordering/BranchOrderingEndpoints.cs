@@ -28,6 +28,7 @@ public static class BranchOrderingEndpoints
             BranchOrderingRuntime runtime, [FromServices] BranchEmployeePinAuthenticationService pins, HttpContext context,
             CancellationToken token, [FromServices] BranchEmployeePermissionCache? permissions = null) =>
             ManualDrawerQueueEndpoints.QueueAsync(principal, request, runtime, pins, context, token, configuration, permissions))
+            .AddEndpointFilter(new ManualDrawerQueueEndpoints.RequestFilter(configuration))
             .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBodySize)).WithName("QueueManualDrawerRequest");
         group.MapGet("/manual-drawer/requests/{commandRequestId}", ManualDrawerQueueEndpoints.StatusAsync)
             .WithMetadata(new RequestSizeLimitAttribute(0)).WithName("GetManualDrawerRequestStatus");

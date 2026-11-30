@@ -31,6 +31,12 @@ are rejected. There is no reason, actor, printer, pulse or timestamp override.
 PIN verification is required on every POST, including an identical replay.
 The active authorized approver may differ from the logged-in requester.
 
+The registered HTTP endpoint filter rejects null bodies, unsupported versions,
+non-D UUIDs and query parameters before command authorization. It uses the same
+configuration instance as the action, preserving disabled-command precedence.
+The action independently verifies identity, server opt-in and fresh permitted
+PIN before any queue write; input validation never grants authority.
+
 200 returns schemaVersion=1, branchId, requestId, drawerEventId, storeSessionId,
 shiftId and queuedAt. This is an acceptance receipt, not an opening result.
 Acceptance is atomic with the Pending event, ledger, audit and dedicated sync

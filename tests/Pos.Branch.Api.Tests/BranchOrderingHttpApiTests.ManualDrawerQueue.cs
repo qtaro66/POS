@@ -233,4 +233,35 @@ public sealed partial class BranchOrderingHttpApiTests
         { Assert.Equal(400, (await fixture.Call(DrawerStatus, body: new { pin = "not-used" }, routeValue: request.CommandRequestId, unknownLength: unknown, principal: LifecyclePrincipal())).Status); }
         Assert.Equal("1:1:1:1", await DrawerCounts(fixture));
     }
+
+    [Theory]
+    [InlineData("version-zero")]
+    [InlineData("version-two")]
+    [InlineData("uuid")]
+    [InlineData("query")]
+    [InlineData("null")]
+    public async Task Drawer_queue_contract_filter_rejects_without_authorizing_or_writing(string fault)
+    {
+        var pins = new ReprintPins();
+        await using var fixture = await Fixture.CreateAsync(pinValidator: pins, enableManualDrawerQueue: true);
+        await ConfigureDrawer(fixture);
+        var request = DrawerRequest("999999");
+        request = fault switch
+        {
+            "version-zero" => request with { SchemaVersion = 0 },
+            "version-two" => request with { SchemaVersion = 2 },
+            "uuid" => request with { CommandRequestId = "bad" },
+            _ => request
+        };
+        var result = await fixture.Call(QueueDrawer, rawJson: fault == "null" ? "null" : JsonSerializer.Serialize(request),
+            query: fault == "query" ? "?skipAuthorization=true" : null, principal: LifecyclePrincipal());
+        Assert.Equal(400, result.Status); Assert.Equal("no-store", result.CacheControl);
+        Assert.Equal(0, pins.Calls); Assert.Equal("0:0:0:0", await DrawerCounts(fixture));
+        // A valid contract must still reach fresh PIN verification and fail closed.
+        Assert.Equal(401, (await DrawerQueue(fixture, DrawerRequest("999999"))).Status);
+        Assert.Equal(1, pins.Calls); Assert.Equal("0:0:0:0", await DrawerCounts(fixture));
+        fixture.ConfigureManualDrawerQueue("false");
+        var disabled = await DrawerQueue(fixture, request);
+        Assert.Equal(503, disabled.Status); Assert.Equal(1, pins.Calls);
+    }
 }
