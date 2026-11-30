@@ -20,6 +20,8 @@ public static class BranchOrderingEndpoints
         ArgumentNullException.ThrowIfNull(configuration);
         if (!configuration.GetSection(BranchOrderingOptions.SectionName).GetValue<bool>("Enabled")) { return endpoints; }
         var group = endpoints.MapGroup(Prefix).RequireAuthorization(BranchPosAuthorizationDefaults.CompleteIdentityPolicyName);
+        group.MapGet("/manual-drawer/readiness", ManualDrawerReadinessEndpoints.ReadAsync)
+            .WithMetadata(new RequestSizeLimitAttribute(0)).WithName("GetManualDrawerReadiness");
         if (configuration.GetValue<bool>("BranchEmployeePermissionSync:Enabled"))
         {
             group.MapPost("/employee-permissions/refresh", BranchEmployeePermissionRefreshHttpHandler.HandleAsync)

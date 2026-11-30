@@ -29,6 +29,11 @@ public sealed class BranchEmployeePermissionCache(string branchId, string path)
         && Volatile.Read(ref _current)?.Employees.Any(entry =>
             entry.Active && entry.ReprintKitchenOrder && string.Equals(entry.EmployeeId, employeeId, StringComparison.Ordinal)) == true;
 
+    public bool CanManualDrawerOpen(string requestBranchId, string employeeId) =>
+        IsForBranch(requestBranchId)
+        && Volatile.Read(ref _current)?.Employees.Any(entry =>
+            entry.Active && entry.ManualDrawerOpen && string.Equals(entry.EmployeeId, employeeId, StringComparison.Ordinal)) == true;
+
     // The synchronization worker is the only writer.
     public async Task RestoreAsync(CancellationToken cancellationToken)
     {
