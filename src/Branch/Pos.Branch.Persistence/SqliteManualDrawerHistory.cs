@@ -1,0 +1,78 @@
+namespace Pos.Branch.Infrastructure.Sqlite;
+
+public sealed partial class SqliteTableSessionCommandStore
+{
+    public Task<ManualDrawerHistoryPage> ReadManualDrawerHistoryAsync(string branchId, string requesterEmployeeId,
+        string deviceId, DateTimeOffset now, ManualDrawerHistoryQuery query, CancellationToken token = default) =>
+        ExecuteAtomicallyAsync((tx, ct) => ((SqliteTableSessionCommandTransaction)tx)
+            .ReadManualDrawerHistoryAsync(branchId, requesterEmployeeId, deviceId, now, query, ct), token);
+}
+
+internal sealed partial class SqliteTableSessionCommandTransaction
+{
+    internal async Task<ManualDrawerHistoryPage> ReadManualDrawerHistoryAsync(string branchId, string requesterEmployeeId,
+        string deviceId, DateTimeOffset now, ManualDrawerHistoryQuery query, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        foreach (var id in new[] { branchId, requesterEmployeeId, deviceId }) { ValidateReportId(id); }
+        RequireClosingReportUtc(now);
+        ValidateHistoryPrintQuery(new(query.Limit, query.Cursor));
+        var cookie = await HistoryPrintSchemaCookie(token);
+        var cursor = query.Cursor is null ? null : DecodeHistoryPrintCursor(query.Cursor, branchId, requesterEmployeeId,
+            deviceId, "", "ManualDrawerHistory", null, query.Limit, cookie);
+        const string scope = "branch_id=$branch AND requester_employee_id=$requester AND device_id=$device";
+        using var maximum = CreateCommand($"SELECT COALESCE(MAX(rowid),0) FROM manual_drawer_requests WHERE {scope};");
+        maximum.Parameters.AddWithValue("$branch", branchId);
+        maximum.Parameters.AddWithValue("$requester", requesterEmployeeId);
+        maximum.Parameters.AddWithValue("$device", deviceId);
+        var high = cursor?.HighWater ?? Convert.ToInt64(await maximum.ExecuteScalarAsync(token), System.Globalization.CultureInfo.InvariantCulture);
+        using var read = CreateCommand($"""
+            SELECT rowid,request_id FROM manual_drawer_requests WHERE {scope}
+                AND rowid<=$high AND ($before IS NULL OR rowid<$before) ORDER BY rowid DESC LIMIT $limit;
+            """);
+        read.Parameters.AddWithValue("$branch", branchId);
+        read.Parameters.AddWithValue("$requester", requesterEmployeeId);
+        read.Parameters.AddWithValue("$device", deviceId);
+        BindHistoryPrintPage(read, query.Limit, high, cursor?.Before);
+        var selected = new List<(long Row, string Request)>();
+        await using (var reader = await read.ExecuteReaderAsync(token))
+        {
+            while (await reader.ReadAsync(token))
+            {
+                if (reader.GetValue(0) is not long row || row < 1 || reader.GetValue(1) is not string request ||
+                    !Guid.TryParseExact(request, "D", out var guid) || guid.ToString("D") != request)
+                { throw InvalidDrawerEvent(); }
+                selected.Add((row, request));
+            }
+        }
+        string? next = null;
+        if (selected.Count > query.Limit)
+        {
+            selected.RemoveAt(selected.Count - 1);
+            next = EncodeHistoryPrintCursor(new(1, HistoryPrintScopeHash(branchId, requesterEmployeeId, deviceId,
+                "", "ManualDrawerHistory", null), query.Limit, cookie, high, selected[^1].Row));
+        }
+        var items = new List<ManualDrawerHistoryItem>();
+        foreach (var (_, request) in selected)
+        {
+            var record = await ReadDrawerRecordAsync(branchId, request, token) ?? throw InvalidDrawerEvent();
+            if (record.Command.RequesterEmployeeId != requesterEmployeeId || record.Command.DeviceId != deviceId)
+            { throw InvalidDrawerEvent(); }
+            using var audit = CreateCommand("SELECT content_json FROM manual_drawer_audit WHERE drawer_event_id=$event ORDER BY rowid;");
+            audit.Parameters.AddWithValue("$event", record.Receipt.DrawerEventId);
+            var transitions = new List<ManualDrawerHistoryTransition>();
+            await using (var reader = await audit.ExecuteReaderAsync(token))
+            {
+                while (await reader.ReadAsync(token))
+                {
+                    if (reader.GetValue(0) is not string json) { throw InvalidDrawerEvent(); }
+                    var entry = DrawerDocument<DrawerAuditEnvelope>(json);
+                    transitions.Add(new(entry.Status, entry.AttemptCount, entry.OccurredAt));
+                }
+            }
+            if (transitions.Count is < 1 or > 3) { throw InvalidDrawerEvent(); }
+            items.Add(new(record.Receipt, record.Status, record.Count, transitions));
+        }
+        return new(1, branchId, now, items, next);
+    }
+}

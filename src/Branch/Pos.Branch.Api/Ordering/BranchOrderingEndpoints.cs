@@ -24,6 +24,8 @@ public static class BranchOrderingEndpoints
         var group = endpoints.MapGroup(Prefix).RequireAuthorization(BranchPosAuthorizationDefaults.CompleteIdentityPolicyName);
         group.MapGet("/manual-drawer/readiness", ManualDrawerReadinessEndpoints.ReadAsync)
             .WithMetadata(new RequestSizeLimitAttribute(0)).WithName("GetManualDrawerReadiness");
+        group.MapGet("/manual-drawer/history", ManualDrawerHistoryEndpoints.ReadAsync)
+            .WithMetadata(new RequestSizeLimitAttribute(0)).WithName("GetManualDrawerHistory");
         group.MapPost("/manual-drawer/requests", (ClaimsPrincipal principal, ManualDrawerQueueEndpoints.Request? request,
             BranchOrderingRuntime runtime, [FromServices] BranchEmployeePinAuthenticationService pins, HttpContext context,
             CancellationToken token, [FromServices] BranchEmployeePermissionCache? permissions = null) =>
