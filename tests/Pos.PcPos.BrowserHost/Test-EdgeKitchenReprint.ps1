@@ -1,13 +1,13 @@
 [CmdletBinding()]
 param(
-    [ValidateNotNullOrEmpty()][string[]]$Cases = @('Queue', 'RejectedPin', 'LostResponse', 'Unknown'),
+    [ValidateNotNullOrEmpty()][string[]]$Cases = @('Queue', 'RejectedPin', 'LostResponse', 'Unknown', 'HistoryPaging', 'HistoryReload', 'HistoryFailure'),
     [switch]$ListCases,
     [ValidateNotNullOrEmpty()][string]$ReportPath
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$allowed = @('Queue', 'RejectedPin', 'LostResponse', 'Unknown')
+$allowed = @('Queue', 'RejectedPin', 'LostResponse', 'Unknown', 'HistoryPaging', 'HistoryReload', 'HistoryFailure')
 if (-not $Cases.Count -or @($Cases | Where-Object { $_ -cnotin $allowed }).Count -or
     @($Cases | Select-Object -Unique).Count -ne $Cases.Count) { throw 'Select unique canonical kitchen reprint cases.' }
 if ($ListCases) { $Cases; return }

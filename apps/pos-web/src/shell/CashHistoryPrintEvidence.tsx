@@ -1,4 +1,5 @@
 import { KitchenReprintAction } from './KitchenReprintWorkspace.tsx'
+import { CashHistoryKitchenReprints } from './CashHistoryKitchenReprints.tsx'
 import { useEffect, useRef, useState } from 'react'
 import type { OrderingReadClient } from '../ordering/readController.ts'
 import type { CashHistoryProductionItem, CashHistoryProductionLine } from '../api/cashHistoryProductionContracts.ts'
@@ -6,7 +7,7 @@ import { parseCashHistoryPrintEvidence, parseCashHistoryPrintAttempts, samePrint
 
 type Read = OrderingReadClient['cashHistoryPrintEvidence']
 type AttemptsRead = OrderingReadClient['cashHistoryPrintAttempts']
-interface Props { lines?: CashHistoryProductionLine[]; read: Read; attemptsRead: AttemptsRead; branchId: string; requestId: string; snapshot: CashHistoryProductionItem }
+interface Props { reprintsRead?: OrderingReadClient['cashHistoryKitchenReprints']; reprintAttemptsRead?: OrderingReadClient['cashHistoryKitchenReprintAttempts']; lines?: CashHistoryProductionLine[]; read: Read; attemptsRead: AttemptsRead; branchId: string; requestId: string; snapshot: CashHistoryProductionItem }
 const dates = new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok' })
 function Time({ value }: { value: string }) { return <time dateTime={value}>{dates.format(new Date(value))}</time> }
 const statuses = { PrintQueued: 'รอส่งงานพิมพ์', Connecting: 'กำลังเชื่อมต่อ', Dispatching: 'กำลังส่ง', PrintDispatched: 'ส่งข้อมูลแล้ว', Failed: 'ล้มเหลวก่อนเริ่มส่ง', Unknown: 'ไม่ทราบผล', Completed: 'Completed ตามข้อมูลที่บันทึก' }
@@ -54,7 +55,7 @@ function Attempts({ read, branchId, requestId, snapshot, job }: { read: Attempts
     <p>สถานะอาจเปลี่ยนระหว่างอ่านแต่ละหน้า อ่านใหม่เพื่อดูข้อมูลอีกครั้ง ค่าที่บันทึกไม่ใช่สิทธิ์ส่งซ้ำจากหน้านี้</p>
   </>}</section>
 }
-function Source({ read, attemptsRead, branchId, requestId, snapshot, lines }: Props) {
+function Source({ read, attemptsRead, branchId, requestId, snapshot, lines, reprintsRead, reprintAttemptsRead }: Props) {
   const [revision, setRevision] = useState(0)
   const [state, setState] = useState<{ owner: Read; revision: number; evidence: Evidence | null } | null>(null)
   useEffect(() => {
@@ -75,7 +76,7 @@ function Source({ read, attemptsRead, branchId, requestId, snapshot, lines }: Pr
         {lines && <div aria-label="เลือกพิมพ์สำเนาทีละรายการ">{lines.map(line => <KitchenReprintAction key={line.orderLineId} requestId={requestId} snapshot={snapshot} line={line} job={job} />)}</div>}<Attempts key={JSON.stringify([job.printJobId, revision])} read={attemptsRead} branchId={branchId} requestId={requestId} snapshot={snapshot} job={job} />
       </>}
     </>}
-    <p>การอ่านหลักฐานไม่สั่งพิมพ์ การส่งข้อมูลสำเร็จหรือสถานะ Completed ที่บันทึกไว้ยังไม่ยืนยันว่ากระดาษออกจริง การอ่านไม่ส่งงานพิมพ์หรือพิมพ์ซ้ำ</p>
+    <CashHistoryKitchenReprints read={reprintsRead} attemptsRead={reprintAttemptsRead} branchId={branchId} requestId={requestId} snapshot={snapshot} originalJob={job ?? undefined} lines={lines} /><p>การอ่านหลักฐานไม่สั่งพิมพ์ การส่งข้อมูลสำเร็จหรือสถานะ Completed ที่บันทึกไว้ยังไม่ยืนยันว่ากระดาษออกจริง การอ่านไม่ส่งงานพิมพ์หรือพิมพ์ซ้ำ</p>
   </section>
 }
 export function CashHistoryPrintEvidence(props: Props) { return <Source key={JSON.stringify([props.branchId, props.requestId, props.snapshot])} {...props} /> }

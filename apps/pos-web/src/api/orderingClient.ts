@@ -14,6 +14,7 @@ import { isOutboxSequence, parseCloudOutboxPage, type CloudOutboxPage } from './
 import { parseCloudReplayPage, type CloudReplayPage } from './cloudReplayContracts.ts'
 import { isPrinterId, parsePrinterInventoryPage, type PrinterInventoryPage } from './printerInventoryContracts.ts'
 import { validateKitchenReprintTarget, isKitchenReprintCommandId, isKitchenReprintReason, parseKitchenReprintReceipt, parseKitchenReprintStatus, type KitchenReprintTarget, type KitchenReprintStatus, type KitchenReprintResult } from './kitchenReprintContracts.ts'
+import { validateCashHistoryKitchenReprintQuery, parseCashHistoryKitchenReprintPage, parseCashHistoryKitchenReprintAttempts, type CashHistoryKitchenReprintQuery, type CashHistoryKitchenReprintPage, type CashHistoryKitchenReprintAttemptsPage } from './cashHistoryKitchenReprintContracts.ts'
 
 export interface OrderingSession {
   readonly serviceOrigin: string
@@ -467,6 +468,24 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
       if (result.status !== 200) return { kind: 'unavailable', reason: 'http', httpStatus: result.status }
       try { return { kind: 'ok', value: parseCashHistoryPage(result.body, session.branchId, query) } }
       catch { return { kind: 'unavailable', reason: 'protocol' } }
+    },
+    async cashHistoryKitchenReprints(requestId: string, snapshotId: string, query: CashHistoryKitchenReprintQuery = {}, signal?: AbortSignal): Promise<QueryResult<CashHistoryKitchenReprintPage>> {
+      try { if (!isCashHistoryId(requestId) || !isProductionSnapshotId(snapshotId)) throw new Error('Invalid identity'); validateCashHistoryKitchenReprintQuery(query) } catch { return { kind: 'unavailable', reason: 'protocol' } }
+      const params = new URLSearchParams({ limit: String(query.limit ?? 20) }); if (query.cursor !== undefined) params.set('cursor', query.cursor)
+      const result = await request(`/transaction-history/cash-sales/${encodeURIComponent(requestId)}/production-orders/${encodeURIComponent(snapshotId)}/reprints?${params}`, 'GET', undefined, signal)
+      if ('reason' in result) return { kind: 'unavailable', reason: result.reason }
+      if (result.status === 404) return { kind: 'notFound' }
+      if (result.status !== 200) return { kind: 'unavailable', reason: 'http', httpStatus: result.status }
+      try { return { kind: 'ok', value: parseCashHistoryKitchenReprintPage(result.body, identity.branchId, requestId, snapshotId, query) } } catch { return { kind: 'unavailable', reason: 'protocol' } }
+    },
+    async cashHistoryKitchenReprintAttempts(requestId: string, snapshotId: string, commandRequestId: string, query: CashHistoryKitchenReprintQuery = {}, signal?: AbortSignal): Promise<QueryResult<CashHistoryKitchenReprintAttemptsPage>> {
+      try { if (!isCashHistoryId(requestId) || !isProductionSnapshotId(snapshotId) || !isKitchenReprintCommandId(commandRequestId)) throw new Error('Invalid identity'); validateCashHistoryKitchenReprintQuery(query) } catch { return { kind: 'unavailable', reason: 'protocol' } }
+      const params = new URLSearchParams({ limit: String(query.limit ?? 20) }); if (query.cursor !== undefined) params.set('cursor', query.cursor)
+      const result = await request(`/transaction-history/cash-sales/${encodeURIComponent(requestId)}/production-orders/${encodeURIComponent(snapshotId)}/reprints/${encodeURIComponent(commandRequestId)}/attempts?${params}`, 'GET', undefined, signal)
+      if ('reason' in result) return { kind: 'unavailable', reason: result.reason }
+      if (result.status === 404) return { kind: 'notFound' }
+      if (result.status !== 200) return { kind: 'unavailable', reason: 'http', httpStatus: result.status }
+      try { return { kind: 'ok', value: parseCashHistoryKitchenReprintAttempts(result.body, identity.branchId, requestId, snapshotId, commandRequestId, query) } } catch { return { kind: 'unavailable', reason: 'protocol' } }
     },
     async cashHistoryPrintEvidence(requestId: string, snapshotId: string, signal?: AbortSignal): Promise<QueryResult<CashHistoryPrintEvidence>> {
       if (!isCashHistoryId(requestId) || !isProductionSnapshotId(snapshotId)) return { kind: 'unavailable', reason: 'protocol' }

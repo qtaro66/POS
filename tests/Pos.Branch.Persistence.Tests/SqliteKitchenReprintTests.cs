@@ -8,7 +8,7 @@ using Pos.Printing.EscPosTcp;
 
 namespace Pos.Branch.Persistence.Tests;
 
-public sealed class SqliteKitchenReprintTests : IDisposable
+public sealed partial class SqliteKitchenReprintTests : IDisposable
 {
     private readonly string _path = Path.Combine(Path.GetTempPath(), "kitchen-copy-" + Guid.NewGuid().ToString("N") + ".db");
     private static readonly DateTimeOffset Now = new(2026, 11, 27, 9, 0, 0, TimeSpan.Zero);
