@@ -322,6 +322,8 @@ Invoke-Step -Name 'closing-https-boundary' -Tool 'pwsh' -Display 'check-closing-
     -Run { & $exe.pwsh -NoProfile -NonInteractive -File (Join-Path $repoRoot 'tools/check-closing-report-https.ps1') -SelfTest }
 Invoke-Step -Name 'manual-drawer-boundary' -Tool 'pwsh' -Display 'check-manual-drawer-boundary.ps1 -SelfTest' `
     -Run { & $exe.pwsh -NoProfile -NonInteractive -File (Join-Path $repoRoot 'tools/check-manual-drawer-boundary.ps1') -SelfTest }
+Invoke-Step -Name 'drawer-secure-protocol' -Tool 'pwsh' -Display 'Test-DrawerSecureAcceptanceProtocol.ps1' `
+    -Run { & $exe.pwsh -NoProfile -NonInteractive -File (Join-Path $repoRoot 'tools/Test-DrawerSecureAcceptanceProtocol.ps1') }
 
 # Same whitespace rule as ci.yml ("git diff --check origin/main...HEAD"), plus uncommitted changes.
 $diffBase = $null
