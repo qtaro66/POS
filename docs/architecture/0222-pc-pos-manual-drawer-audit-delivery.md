@@ -1,5 +1,9 @@
 # Durable manual drawer audit publication
 
+Successor: [0223 delivery inspection](0223-pc-pos-drawer-delivery-inspection.md)
+adds request-bound read-only diagnostics without changing this publisher or its
+default-off flags.
+
 Continues 0221 under D04.8 and the D12 outbox retention principles. Offline
 ManualOpen audit rows previously had no publisher. This slice adds their durable
 Branch-to-Central companion delivery, default-disabled composition, and scoped

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import type { createOrderingClient } from '../api/orderingClient.ts'
 import { parseManualDrawerHistory, type ManualDrawerHistoryItem, type ManualDrawerHistoryPage } from '../api/manualDrawerHistoryContracts.ts'
+import { ManualDrawerAuditRequestDeliveryPanel, type ManualDrawerAuditRequestDeliveryPort } from './ManualDrawerAuditRequestDeliveryPanel.tsx'
 
-export type ManualDrawerHistoryPort = Partial<Pick<ReturnType<typeof createOrderingClient>, 'manualDrawerHistory' | 'manualDrawerHistoryScope'>>
+export type ManualDrawerHistoryPort = Partial<Pick<ReturnType<typeof createOrderingClient>, 'manualDrawerHistory' | 'manualDrawerHistoryScope'>> & ManualDrawerAuditRequestDeliveryPort
 const labels = { Pending: 'รอดำเนินการ', Dispatching: 'กำลังส่งคำสั่ง', Dispatched: 'ส่งคำสั่งแล้ว', Failed: 'ไม่ส่งคำสั่ง', Unknown: 'ไม่ทราบผลการส่ง' }
 const clock = new Intl.DateTimeFormat('th-TH', { dateStyle: 'short', timeStyle: 'medium', timeZone: 'Asia/Bangkok' })
-function Row({ item }: { item: ManualDrawerHistoryItem }) {
+function Row({ item, port }: { item: ManualDrawerHistoryItem; port: ManualDrawerHistoryPort }) {
   const [expanded, setExpanded] = useState(false)
   return <li data-testid="manual-drawer-history-item">
     <p>{labels[item.status]} ({item.status}) · จำนวนครั้งที่เริ่มส่ง {item.attemptCount}</p>
@@ -14,7 +15,8 @@ function Row({ item }: { item: ManualDrawerHistoryItem }) {
     {item.status === 'Unknown' && <p>อาจส่งคำสั่งแล้ว จึงไม่ส่งซ้ำอัตโนมัติ</p>}
     {item.status === 'Dispatched' && <p>ส่งคำสั่งแล้ว ไม่ยืนยันว่าลิ้นชักเปิดจริง</p>}
     <button type="button" aria-expanded={expanded} onClick={() => setExpanded(v => !v)}>ดูลำดับสถานะคำขอนี้</button>
-    {expanded && <ol aria-label="ลำดับสถานะคำขอ">{item.transitions.map(entry => <li key={entry.status}>{entry.status} · จำนวนครั้งที่เริ่มส่ง {entry.attemptCount} · <time dateTime={entry.occurredAt}>{clock.format(new Date(entry.occurredAt))}</time></li>)}</ol>}
+    {expanded && <><ol aria-label="ลำดับสถานะคำขอ">{item.transitions.map(entry => <li key={entry.status}>{entry.status} · จำนวนครั้งที่เริ่มส่ง {entry.attemptCount} · <time dateTime={entry.occurredAt}>{clock.format(new Date(entry.occurredAt))}</time></li>)}</ol>
+      <ManualDrawerAuditRequestDeliveryPanel port={port} receipt={item.receipt} /></>}
   </li>
 }
 function Panel({ port }: { port: ManualDrawerHistoryPort }) {
@@ -63,7 +65,7 @@ function Panel({ port }: { port: ManualDrawerHistoryPort }) {
     <button type="button" disabled={!supported || pending} onClick={() => read()}>อ่านประวัติคำขอลิ้นชักใหม่</button>
     {!supported ? <p role="status">บริการสาขารุ่นนี้ยังไม่รองรับประวัติคำขอลิ้นชัก</p> : failed ? <p role="alert">ยังอ่านประวัติคำขอลิ้นชักไม่ได้ กรุณาอ่านใหม่</p> : <>
       {pending && <p role="status">กำลังอ่านประวัติคำขอลิ้นชัก</p>}
-      {page && <><p>อ่านเมื่อ <time dateTime={page.asOf}>{clock.format(new Date(page.asOf))}</time></p>{page.items.length === 0 ? <p>ยังไม่มีคำขอลิ้นชักของพนักงานบนเครื่องนี้</p> : <ul>{page.items.map(item => <Row key={item.receipt.drawerEventId} item={item} />)}</ul>}
+      {page && <><p>อ่านเมื่อ <time dateTime={page.asOf}>{clock.format(new Date(page.asOf))}</time></p>{page.items.length === 0 ? <p>ยังไม่มีคำขอลิ้นชักของพนักงานบนเครื่องนี้</p> : <ul>{page.items.map(item => <Row key={item.receipt.drawerEventId} item={item} port={port} />)}</ul>}
         {page.nextCursor && <button type="button" disabled={pending} onClick={() => read(page.nextCursor!)}>อ่านคำขอลิ้นชักเพิ่มเติม</button>}</>}
     </>}
   </section>
