@@ -36,6 +36,8 @@ public static class BranchOrderingEndpoints
             .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBodySize)).WithName("QueueManualDrawerRequest");
         group.MapGet("/manual-drawer/requests/{commandRequestId}", ManualDrawerQueueEndpoints.StatusAsync)
             .WithMetadata(new RequestSizeLimitAttribute(0)).WithName("GetManualDrawerRequestStatus");
+        group.MapGet("/manual-drawer/requests/{commandRequestId}/audit-delivery", ManualDrawerAuditRequestDeliveryEndpoints.ReadAsync)
+            .WithMetadata(new RequestSizeLimitAttribute(0)).WithName("GetManualDrawerAuditRequestDelivery");
         if (configuration.GetValue<bool>("BranchEmployeePermissionSync:Enabled"))
         {
             group.MapPost("/employee-permissions/refresh", BranchEmployeePermissionRefreshHttpHandler.HandleAsync)
