@@ -22,6 +22,8 @@ public static class BranchOrderingEndpoints
         ArgumentNullException.ThrowIfNull(configuration);
         if (!configuration.GetSection(BranchOrderingOptions.SectionName).GetValue<bool>("Enabled")) { return endpoints; }
         var group = endpoints.MapGroup(Prefix).RequireAuthorization(BranchPosAuthorizationDefaults.CompleteIdentityPolicyName);
+        group.MapGet("/manual-drawer/audit-delivery", ManualDrawerAuditDeliveryEndpoints.ReadAsync)
+            .WithMetadata(new RequestSizeLimitAttribute(0)).WithName("GetManualDrawerAuditDelivery");
         group.MapGet("/manual-drawer/readiness", ManualDrawerReadinessEndpoints.ReadAsync)
             .WithMetadata(new RequestSizeLimitAttribute(0)).WithName("GetManualDrawerReadiness");
         group.MapGet("/manual-drawer/history", ManualDrawerHistoryEndpoints.ReadAsync)

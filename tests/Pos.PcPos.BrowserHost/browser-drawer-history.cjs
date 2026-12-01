@@ -28,7 +28,7 @@ async function run(dist, caseName) {
     return read(db => createHash('sha256').update(JSON.stringify(['cash_sales', 'table_sessions', 'table_session_audit', 'command_receipts',
       'order_batches', 'order_lines', 'production_order_snapshots', 'print_jobs', 'print_attempts', 'rendered_print_payloads',
       'store_lifecycle_commands', 'store_lifecycle_sessions', 'store_lifecycle_cash_snapshots', 'cloud_sync_outbox', 'printer_profiles',
-      'kitchen_reprint_snapshots', 'kitchen_reprint_requests', 'kitchen_reprint_audit', 'manual_drawer_events', 'manual_drawer_requests', 'manual_drawer_audit', 'manual_drawer_sync_outbox'].map(name => [name, db.prepare('SELECT * FROM "' + name + '" ORDER BY rowid').all()]))).digest('hex'))
+      'kitchen_reprint_snapshots', 'kitchen_reprint_requests', 'kitchen_reprint_audit', 'manual_drawer_events', 'manual_drawer_requests', 'manual_drawer_audit', 'manual_drawer_sync_outbox', 'manual_drawer_delivery'].map(name => [name, db.prepare('SELECT * FROM "' + name + '" ORDER BY rowid').all()]))).digest('hex'))
   }
   async function startHost() {
     const child = spawn('dotnet', [resolve(__dirname, 'bin/Debug/net10.0/Pos.PcPos.BrowserHost.dll'), resolve(dist), fixtureId],
@@ -69,6 +69,9 @@ async function run(dist, caseName) {
     const rows = () => panel().getByTestId('manual-drawer-history-item')
     const refresh = () => panel().getByRole('button', { name: 'อ่านประวัติคำขอลิ้นชักใหม่', exact: true }).click()
     const more = () => panel().getByRole('button', { name: 'อ่านคำขอลิ้นชักเพิ่มเติม', exact: true })
+    const auditPanel = () => page.getByRole('region', { name: 'การส่งประวัติลิ้นชักไปส่วนกลาง', exact: true })
+    const refreshAudit = () => auditPanel().getByRole('button', { name: 'อ่านสถานะส่งประวัติลิ้นชักใหม่', exact: true }).click()
+    const auditPath = '/api/v1/ordering/manual-drawer/audit-delivery'
     const historyPath = '/api/v1/ordering/manual-drawer/history'
     const execute = async () => {
       result.Phase = 'login'; const readiness = await login(setup, true)
@@ -82,6 +85,10 @@ async function run(dist, caseName) {
         check(accepted?.status === 200, 'fixture-api-accepted')
       }
       const before = fingerprint(), writesBefore = writes
+      result.Phase = 'audit-delivery'
+      await refreshAudit(); await auditPanel().getByText(/ยังไม่ยืนยันจากส่วนกลาง: 22/).waitFor()
+      const audit = await api('GET', auditPath)
+      check(audit?.status === 200 && audit.cache === 'no-store' && audit.body.pendingCount === 22 && audit.body.leasedCount === 0 && audit.body.deliveredCount === 0 && audit.body.lastDeliveredAt === null, 'audit-counts-are-durable-not-physical')
       result.Phase = 'history'
       await refresh(); await rows().first().waitFor()
       check(await rows().count() === 20, 'first-page-bounded')
@@ -97,6 +104,10 @@ async function run(dist, caseName) {
       }
       if (caseName === 'SourceFailure') {
         await page.route('**/manual-drawer/history**', route => route.fulfill({ status: 503, contentType: 'application/json', body: '{}' }))
+        await page.route('**/manual-drawer/audit-delivery', route => route.fulfill({ status: 503, contentType: 'application/json', body: '{}' }))
+        await refreshAudit(); await auditPanel().getByRole('alert').waitFor()
+        check(!(await auditPanel().innerText()).includes('ยังไม่ยืนยันจากส่วนกลาง: 22'), 'audit-failure-clears-counts')
+        await page.unroute('**/manual-drawer/audit-delivery'); await refreshAudit(); await auditPanel().getByText(/ยังไม่ยืนยันจากส่วนกลาง: 22/).waitFor()
         await refresh(); await panel().getByRole('alert').waitFor()
         check(await rows().count() === 0 && !(await panel().innerText()).includes(ids[21]), 'failure-clears-stale-history')
         await page.unroute('**/manual-drawer/history**'); await refresh(); await rows().first().waitFor()
@@ -105,6 +116,8 @@ async function run(dist, caseName) {
       if (caseName === 'OwnerIsolation') {
         await button('ล็อกหน้าจอ').click(); await login({ ...setup, pin: '000001' }, false)
         const foreign = await api('GET', historyPath)
+        const foreignAudit = await api('GET', auditPath)
+        check(foreignAudit?.status === 200 && foreignAudit.body.pendingCount === 0 && foreignAudit.body.deliveredCount === 0, 'other-employee-audit-counts-hidden')
         check(foreign?.status === 200 && foreign.body.items.length === 0, 'other-employee-has-no-history')
         check((await api('GET', '/api/v1/ordering/manual-drawer/requests/' + ids[0]))?.status === 404, 'other-employee-no-detail')
         check(!(await panel().innerText()).includes(ids[21]), 'previous-owner-hidden')

@@ -9,7 +9,7 @@ public sealed class PostgresCentralMigrationPlannerTests
     {
         var pending = PostgresCentralMigrationPlanner.Plan([]);
 
-        Assert.Equal(3, pending.Count);
+        Assert.Equal(4, pending.Count);
         var migration = pending[0];
         Assert.Equal(1, migration.Version);
         Assert.Equal("0001_branch_cloud_events", migration.Name);
@@ -22,7 +22,8 @@ public sealed class PostgresCentralMigrationPlannerTests
         [
             new PostgresAppliedMigration(1, "0001_branch_cloud_events"),
             new PostgresAppliedMigration(2, "0002_closing_reports"),
-            new PostgresAppliedMigration(3, "0003_closing_report_contexts")
+            new PostgresAppliedMigration(3, "0003_closing_report_contexts"),
+            new PostgresAppliedMigration(4, "0004_manual_drawer_audits")
         ]);
 
         Assert.Empty(pending);

@@ -25,7 +25,7 @@ async function run(dist, caseName) {
     const { DatabaseSync } = require('node:sqlite'), db = new DatabaseSync(join(directory, 'branch.db'), { readOnly: true })
     const names = ['cash_sales', 'table_sessions', 'table_session_audit', 'command_receipts', 'order_batches', 'order_lines',
       'production_order_snapshots', 'print_jobs', 'print_attempts', 'rendered_print_payloads', 'store_lifecycle_commands',
-      'store_lifecycle_sessions', 'store_lifecycle_cash_snapshots', 'cloud_sync_outbox', 'manual_drawer_events', 'manual_drawer_requests', 'manual_drawer_audit', 'manual_drawer_sync_outbox', 'printer_profiles', 'printer_profile_audit',
+      'store_lifecycle_sessions', 'store_lifecycle_cash_snapshots', 'cloud_sync_outbox', 'manual_drawer_events', 'manual_drawer_requests', 'manual_drawer_audit', 'manual_drawer_sync_outbox', 'manual_drawer_delivery', 'printer_profiles', 'printer_profile_audit',
       'kitchen_reprint_snapshots', 'kitchen_reprint_requests', 'kitchen_reprint_audit']
     try { return createHash('sha256').update(JSON.stringify(names.map(name => [name, db.prepare('SELECT * FROM "' + name + '" ORDER BY rowid').all()]))).digest('hex') }
     finally { db.close() }

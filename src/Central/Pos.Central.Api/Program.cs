@@ -24,6 +24,7 @@ builder.Services.AddCentralCloudIngestionRuntime(
     builder.Configuration);
 
 builder.Services.AddCentralClosingReports(builder.Configuration);
+builder.Services.AddCentralManualDrawerAudits(builder.Configuration);
 
 var app = builder.Build();
 
@@ -34,6 +35,7 @@ if (app.Environment.IsDevelopment())
 
 app.UseBranchCloudEventIngestionHttpsOnly(builder.Configuration);
 app.UseCentralClosingReportHttpsOnly(builder.Configuration);
+app.UseCentralManualDrawerAuditHttpsOnly(builder.Configuration);
 app.UseHttpsRedirection();
 app.UseCentralCloudIngestionSecurityIfEnabled(builder.Configuration);
 
@@ -48,6 +50,7 @@ app.MapCentralCloudIngestionReadinessEndpointIfEnabled(
 app.MapBranchCloudEventIngestionEndpointIfEnabled(builder.Configuration);
 app.MapCentralClosingReportsIfEnabled(builder.Configuration);
 app.MapCentralClosingReportContextsIfEnabled(builder.Configuration);
+app.MapCentralManualDrawerAuditsIfEnabled(builder.Configuration);
 if (branchMtlsEnabled && builder.Configuration.GetValue<bool>("CentralEmployeePermissions:Enabled"))
 {
     app.MapGet(CentralBranchEmployeePermissions.Route, CentralBranchEmployeePermissions.Read)

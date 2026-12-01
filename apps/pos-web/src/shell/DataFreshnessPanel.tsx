@@ -15,6 +15,7 @@ import type { CloudReplayPort } from './cloudReplayStatus.ts'
 import { PrinterInventoryPanel } from './PrinterInventoryPanel.tsx'
 import type { PrinterInventoryPort } from './printerInventory.ts'
 import { ManualDrawerHistoryPanel, type ManualDrawerHistoryPort } from './ManualDrawerHistoryPanel.tsx'
+import { ManualDrawerAuditDeliveryPanel, type ManualDrawerAuditDeliveryPort } from './ManualDrawerAuditDeliveryPanel.tsx'
 import { ManualDrawerReadinessPanel, type ManualDrawerReadinessPort } from './ManualDrawerReadinessPanel.tsx'
 import type { ReportInvestigationTarget } from './reportInvestigation.ts'
 
@@ -31,7 +32,7 @@ export function DataFreshnessSidebar({ state }: { state: FreshnessState }) {
   </section>
 }
 
-export function DataFreshnessPanel({ state, onRefresh, printPort, outboxPort, replayPort, printerPort, drawerPort, readinessRead, closingReportPort, onOpenReports }: { state: FreshnessState; onRefresh: () => void; printPort?: PrintAttentionPort; outboxPort?: CloudOutboxPort; replayPort?: CloudReplayPort; printerPort?: PrinterInventoryPort; drawerPort?: ManualDrawerReadinessPort & ManualDrawerHistoryPort; readinessRead?: OrderingReadClient['branchReadiness']; closingReportPort?: Pick<OrderingReadClient, 'scope' | 'closingReportQueueStatus' | 'closingReportDelivery' | 'deliveryOverview'>; onOpenReports?: (target: ReportInvestigationTarget) => void }) {
+export function DataFreshnessPanel({ state, onRefresh, printPort, outboxPort, replayPort, printerPort, drawerPort, readinessRead, closingReportPort, onOpenReports }: { state: FreshnessState; onRefresh: () => void; printPort?: PrintAttentionPort; outboxPort?: CloudOutboxPort; replayPort?: CloudReplayPort; printerPort?: PrinterInventoryPort; drawerPort?: ManualDrawerReadinessPort & ManualDrawerHistoryPort & ManualDrawerAuditDeliveryPort; readinessRead?: OrderingReadClient['branchReadiness']; closingReportPort?: Pick<OrderingReadClient, 'scope' | 'closingReportQueueStatus' | 'closingReportDelivery' | 'deliveryOverview'>; onOpenReports?: (target: ReportInvestigationTarget) => void }) {
   const [refreshVersion, setRefreshVersion] = useState(0)
   const loading = state.synced.phase === 'loading' || state.sent.phase === 'loading'
   return <section className="system-status panel" aria-labelledby="system-status-title">
@@ -54,6 +55,7 @@ export function DataFreshnessPanel({ state, onRefresh, printPort, outboxPort, re
       {printerPort && <PrinterInventoryPanel port={printerPort} />}
       {drawerPort && <ManualDrawerReadinessPanel port={drawerPort} />}
       {drawerPort && <ManualDrawerHistoryPanel port={drawerPort} />}
+      {drawerPort && <ManualDrawerAuditDeliveryPanel port={drawerPort} />}
       {printPort && <PrintAttentionPanel port={printPort} />}
       {outboxPort && <CloudOutboxPanel port={outboxPort} />}
       {replayPort && <CloudReplayPanel port={replayPort} />}

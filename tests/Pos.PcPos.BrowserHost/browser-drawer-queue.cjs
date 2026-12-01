@@ -30,7 +30,7 @@ async function run(dist, caseName) {
       'store_lifecycle_commands', 'store_lifecycle_sessions', 'store_lifecycle_cash_snapshots', 'cloud_sync_outbox', 'printer_profiles',
       'kitchen_reprint_snapshots', 'kitchen_reprint_requests', 'kitchen_reprint_audit'].map(name => [name, db.prepare('SELECT * FROM "' + name + '" ORDER BY rowid').all()]))).digest('hex'))
   }
-  function counts() { return read(db => ['manual_drawer_events', 'manual_drawer_requests', 'manual_drawer_audit', 'manual_drawer_sync_outbox'].map(name => db.prepare('SELECT count(*) AS n FROM ' + name).get().n)) }
+  function counts() { return read(db => ['manual_drawer_events', 'manual_drawer_requests', 'manual_drawer_audit', 'manual_drawer_sync_outbox', 'manual_drawer_delivery'].map(name => db.prepare('SELECT count(*) AS n FROM ' + name).get().n)) }
   async function startHost() {
     const child = spawn('dotnet', [resolve(__dirname, 'bin/Debug/net10.0/Pos.PcPos.BrowserHost.dll'), resolve(dist), fixtureId],
       { env: { ...process.env, POS_BROWSER_HISTORY_FIXTURE: '1', POS_BROWSER_REPRINT_FIXTURE: '0', POS_BROWSER_REPRINT_HISTORY_FIXTURE: '0', POS_BROWSER_ALTERNATE_BRANCH: '0', POS_BROWSER_DRAWER_READINESS_FIXTURE: '1', POS_BROWSER_DRAWER_QUEUE_FIXTURE: '1' }, stdio: ['ignore', 'pipe', 'pipe'] })

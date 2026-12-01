@@ -1,5 +1,9 @@
 # Scoped manual drawer history workspace
 
+Successor: [0222 audit publication](0222-pc-pos-manual-drawer-audit-delivery.md)
+adds opt-in delivery and scoped acknowledgement counts. Physical opening remains
+disabled; the history behavior below stays read-only.
+
 Continues 0220 under D04.8. The durable request queue now has a discoverable,
 read-only PC POS history and recorded transition timeline. This lets the original
 requester inspect accepted requests after reload or Branch restart without

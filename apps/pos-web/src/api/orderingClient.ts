@@ -14,6 +14,7 @@ import { isOutboxSequence, parseCloudOutboxPage, type CloudOutboxPage } from './
 import { parseCloudReplayPage, type CloudReplayPage } from './cloudReplayContracts.ts'
 import { isPrinterId, parsePrinterInventoryPage, type PrinterInventoryPage } from './printerInventoryContracts.ts'
 import { parseManualDrawerReadiness, type ManualDrawerReadiness } from './manualDrawerReadinessContracts.ts'
+import { parseManualDrawerAuditDelivery, type ManualDrawerAuditDelivery } from './manualDrawerAuditDeliveryContracts.ts'
 import { parseManualDrawerHistory, validateManualDrawerHistoryQuery, type ManualDrawerHistoryQuery, type ManualDrawerHistoryPage } from './manualDrawerHistoryContracts.ts'
 import { validateKitchenReprintTarget, isKitchenReprintCommandId, isKitchenReprintReason, parseKitchenReprintReceipt, parseKitchenReprintStatus, type KitchenReprintTarget, type KitchenReprintStatus, type KitchenReprintResult } from './kitchenReprintContracts.ts'
 import { validateCashHistoryKitchenReprintQuery, parseCashHistoryKitchenReprintPage, parseCashHistoryKitchenReprintAttempts, type CashHistoryKitchenReprintQuery, type CashHistoryKitchenReprintPage, type CashHistoryKitchenReprintAttemptsPage } from './cashHistoryKitchenReprintContracts.ts'
@@ -273,6 +274,14 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
   }
   return {
     scope,
+    manualDrawerAuditDeliveryScope: Object.freeze({ ...scope, employeeId: identity.employeeId }),
+    async manualDrawerAuditDelivery(signal?: AbortSignal): Promise<QueryResult<ManualDrawerAuditDelivery>> {
+      const result = await request('/manual-drawer/audit-delivery', 'GET', undefined, signal)
+      if ('reason' in result) return { kind: 'unavailable', reason: result.reason }
+      if (result.status !== 200) return { kind: 'unavailable', reason: 'http', httpStatus: result.status }
+      try { return { kind: 'ok', value: parseManualDrawerAuditDelivery(result.body, identity.branchId) } }
+      catch { return { kind: 'unavailable', reason: 'protocol' } }
+    },
     manualDrawerReadinessScope: Object.freeze({ ...scope, employeeId: identity.employeeId }),
     manualDrawerHistoryScope: Object.freeze({ ...scope, employeeId: identity.employeeId }),
     async manualDrawerHistory(query: ManualDrawerHistoryQuery = {}, signal?: AbortSignal): Promise<QueryResult<ManualDrawerHistoryPage>> {
