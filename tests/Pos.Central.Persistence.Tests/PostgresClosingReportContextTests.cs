@@ -127,12 +127,12 @@ public sealed class PostgresClosingReportContextTests
     public void Migration_three_preserves_existing_versions_and_defines_parent_identity()
     {
         var migrations = PostgresCentralMigrationCatalog.GetMigrations();
-        Assert.Equal(new[] { 1, 2, 3 }, migrations.Select(migration => migration.Version));
+        Assert.Equal(new[] { 1, 2, 3, 4 }, migrations.Select(migration => migration.Version));
         var migration = migrations[2]; Assert.Equal("0003_closing_report_contexts", migration.Name);
         Assert.Contains("context_id text PRIMARY KEY", migration.Sql); Assert.Contains("UNIQUE (report_id)", migration.Sql);
         Assert.Contains("REFERENCES public.closing_reports(report_id)", migration.Sql);
         Assert.Contains("payload_json text", migration.Sql); Assert.DoesNotContain("jsonb", migration.Sql);
-        Assert.Equal(new[] { 3 }, PostgresCentralMigrationPlanner.Plan([new(1, "0001_branch_cloud_events"), new(2, "0002_closing_reports")]).Select(value => value.Version));
+        Assert.Equal(new[] { 3, 4 }, PostgresCentralMigrationPlanner.Plan([new(1, "0001_branch_cloud_events"), new(2, "0002_closing_reports")]).Select(value => value.Version));
     }
     [Fact]
     public void SQL_boundaries_are_parameterized_and_immutable()
