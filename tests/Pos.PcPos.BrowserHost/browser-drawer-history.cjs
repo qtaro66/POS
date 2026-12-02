@@ -73,6 +73,22 @@ async function run(dist, caseName) {
     const refreshAudit = () => auditPanel().getByRole('button', { name: 'อ่านสถานะส่งประวัติลิ้นชักใหม่', exact: true }).click()
     const auditPath = '/api/v1/ordering/manual-drawer/audit-delivery'
     const historyPath = '/api/v1/ordering/manual-drawer/history'
+    const overviewPath = '/api/v1/ordering/delivery-overview'
+    const overviewPanel = () => page.getByRole('region', { name: 'สรุปการส่งธุรกรรมและรายงาน', exact: true })
+    const dataSidebar = () => page.getByRole('region', { name: 'สถานะข้อมูลส่วนกลาง', exact: true })
+    async function inspectOverview() {
+      const response = page.waitForResponse(r => new URL(r.url()).pathname === overviewPath)
+      await button('อ่านสถานะใหม่').click()
+      const actual = await response, body = await actual.json()
+      check(actual.status() === 200 && actual.headers()['cache-control'] === 'no-store' && body.schemaVersion === 3, 'overview-version-no-store')
+      check(body.snapshot.drawerAudits.totalCount === 22 && body.snapshot.drawerAudits.pendingCount === 22 &&
+        body.snapshot.drawerAudits.deliveredCount === 0 && body.snapshot.state === 'Pending' &&
+        body.drawerAuditDeliveryEnabled === false, 'overview-retains-drawer-pending')
+      await dataSidebar().getByText(/ประวัติลิ้นชักรอ 22/).waitFor()
+      const channel = overviewPanel().getByRole('region', { name: 'ประวัติลิ้นชักไปส่วนกลาง', exact: true })
+      await channel.getByText('22 / 0 / 22', { exact: true }).waitFor()
+      check(!/"(?:pin|profile|payloadJson|contentJson|leaseOwner|host|pulse)"/i.test(JSON.stringify(body)), 'overview-public-counts-only')
+    }
     async function inspect(requestId) {
       const path = '/api/v1/ordering/manual-drawer/requests/' + requestId + '/audit-delivery'
       const pending = page.waitForResponse(response => new URL(response.url()).pathname === path)
@@ -97,6 +113,8 @@ async function run(dist, caseName) {
         check(accepted?.status === 200, 'fixture-api-accepted')
       }
       const before = fingerprint(), writesBefore = writes
+      result.Phase = 'delivery-overview'
+      await inspectOverview()
       result.Phase = 'audit-delivery'
       await refreshAudit(); await auditPanel().getByText(/ยังไม่ยืนยันจากส่วนกลาง: 22/).waitFor()
       const audit = await api('GET', auditPath)
@@ -114,8 +132,17 @@ async function run(dist, caseName) {
         await page.reload(); await login(setup, false); await rows().first().waitFor()
         check(await rows().count() === 20 && (await panel().innerText()).includes(ids[21]), 'history-restored-first-page')
         await inspect(ids[21])
+        await inspectOverview()
       }
       if (caseName === 'SourceFailure') {
+        await page.route('**/delivery-overview', route => route.fulfill({ status: 503, contentType: 'application/json', body: '{}' }))
+        await button('อ่านสถานะใหม่').click()
+        await overviewPanel().getByText('ยังยืนยันภาพรวมทุกคิวไม่ได้ ไม่ใช้เวลาธุรกรรมเดิมแทนจำนวนรายงานที่ค้างอยู่', { exact: true }).waitFor()
+        check(!(await dataSidebar().innerText()).includes('ประวัติลิ้นชักรอ 22'), 'overview-failure-clears-stale-drawer-counts')
+        await page.unroute('**/delivery-overview')
+        await inspectOverview()
+        await rows().first().waitFor()
+        await inspect(ids[21])
         const detailPanel = rows().first().getByRole('region', { name: 'การส่งประวัติคำขอนี้ไปส่วนกลาง', exact: true })
         const detailGlob = '**/manual-drawer/requests/*/audit-delivery'
         await page.route(detailGlob, route => route.fulfill({ status: 503, contentType: 'application/json', body: '{}' }))
@@ -138,6 +165,7 @@ async function run(dist, caseName) {
         const foreign = await api('GET', historyPath)
         const foreignAudit = await api('GET', auditPath)
         check(foreignAudit?.status === 200 && foreignAudit.body.pendingCount === 0 && foreignAudit.body.deliveredCount === 0, 'other-employee-audit-counts-hidden')
+        await inspectOverview() // Branch aggregates remain visible without exposing another employee's requests.
         check(foreign?.status === 200 && foreign.body.items.length === 0, 'other-employee-has-no-history')
         check((await api('GET', '/api/v1/ordering/manual-drawer/requests/' + ids[0]))?.status === 404, 'other-employee-no-detail')
         check((await api('GET', '/api/v1/ordering/manual-drawer/requests/' + ids[21] + '/audit-delivery'))?.status === 404, 'foreign-inspection-hidden')

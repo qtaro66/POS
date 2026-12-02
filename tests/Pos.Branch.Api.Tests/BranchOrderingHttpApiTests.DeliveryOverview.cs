@@ -93,7 +93,7 @@ public sealed partial class BranchOrderingHttpApiTests
         var response = await fixture.Call("GetDeliveryOverview", principal: LifecyclePrincipal());
         Assert.Equal(200, response.Status);
         Assert.Equal("no-store", response.CacheControl);
-        Assert.Equal(2, response.Body.GetProperty("schemaVersion").GetInt32());
+        Assert.Equal(3, response.Body.GetProperty("schemaVersion").GetInt32());
         Assert.False(response.Body.GetProperty("tableDeliveryEnabled").GetBoolean());
         Assert.False(response.Body.GetProperty("reportDeliveryEnabled").GetBoolean());
         var snapshot = response.Body.GetProperty("snapshot");
@@ -292,7 +292,7 @@ public sealed partial class BranchOrderingHttpApiTests
         Assert.Equal(expectedReports, value.ReportDeliveryEnabled);
         Assert.Equal("no-store", context.Response.Headers.CacheControl);
         var json = JsonSerializer.SerializeToElement(value);
-        Assert.Equal(5, json.EnumerateObject().Count());
+        Assert.Equal(6, json.EnumerateObject().Count());
         Assert.False(value.LifecycleDeliveryEnabled);
         Assert.DoesNotContain("PRIVATE", json.GetRawText(), StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(fixture.Path, json.GetRawText());

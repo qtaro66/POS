@@ -1,5 +1,8 @@
 # Branch delivery overview v1
 
+This is the historical v1 contract. The current contract is
+[delivery overview v3](branch-delivery-overview-v3.md).
+
 GET /api/v1/ordering/delivery-overview requires the existing complete Branch,
 employee and device identity policy plus PcPos role. The handler derives Branch
 scope from the principal, accepts no query parameters or request body and returns
