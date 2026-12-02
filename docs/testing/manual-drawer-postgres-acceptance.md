@@ -46,10 +46,17 @@ pwsh tools/Test-DrawerPostgresAcceptance.ps1 -PostgresBin C:/Users/kb/AppData/Lo
 | WrongAcknowledgementHash | Wrong ACK hash retains publication; identical replay deduplicates in SQL |
 | ExpiredLeaseRecovery | Exact-expiry reclaim rejects stale confirmation and persists one audit |
 | CancelledPublicationRecovery | Cancellation after SQL commit retains lease until expiry, then replays safely |
+| TransactionRollbackRecovery | Uncommitted insert is invisible, disposal rolls back, later retry commits once |
+| ConcurrentConflictRetention | Competing valid contents yield one immutable winner and explicit conflicts |
+| ConcurrentBranches | Identical request IDs across branches retain separate correctly attributed audits |
+| CrossBranchConflictIsolation | A conflict in one branch cannot mutate either branch's committed evidence |
+| DatabaseOutageRecovery | Actual server shutdown retains publication until readiness and durable delivery recover |
+| DatabaseRestartAfterLostAcknowledgement | SQL commit survives server restart; identical retry after lost ACK deduplicates |
+| CrossBranchReplayRejected | An identity changed to another branch cannot replay or mutate an existing audit |
 
 Require a completed saved report matching the exact final commit and a clean
-working tree, all 19 cases passed with RealPostgres=true and the observed server
-version. Exactly 14 cases have RealLoopbackTls=true; the four storage cases and
+working tree, all 26 cases passed with RealPostgres=true and the observed server
+version. Exactly 17 cases have RealLoopbackTls=true; the eight storage cases and
 HttpRejected are false. HttpRejected uses an actual migrated PostgreSQL database
 but deliberately sends plain HTTP. Dirty iteration
 or controlled-session reports are not interchangeable with this evidence. Missing
@@ -63,5 +70,7 @@ PostgreSQL installation and can be reused for later tests without retaining data
 See [architecture and operational boundaries](../architecture/0225-pc-pos-drawer-postgres-acceptance.md).
 The [security and recovery matrix](../architecture/0226-pc-pos-drawer-postgres-security-recovery.md)
 extends that original eight-case baseline.
+The [resilience and branch isolation matrix](../architecture/0227-pc-pos-drawer-postgres-resilience.md)
+extends the security/recovery baseline to the current 26-case plan.
 No deployment, backup/power-loss or hardware readiness is implied. D21.3 approval
 is required before merge for security/verification work.

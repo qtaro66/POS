@@ -128,6 +128,20 @@ internal sealed class DisposablePostgresCluster : IAsyncDisposable
         Phase = "PostgresStartup"; await StopAsync(); await StartAsync(); Phase = "Execution";
     }
 
+    internal async Task RunWhileStoppedAsync(Func<Task> action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        Phase = "PostgresStartup";
+        await StopAsync();
+        try { Phase = "Execution"; await action(); }
+        finally
+        {
+            Phase = "PostgresStartup";
+            await StartAsync();
+            Phase = "Execution";
+        }
+    }
+
     private async Task StartAsync()
     {
         EnsureOwnedDirectory();
