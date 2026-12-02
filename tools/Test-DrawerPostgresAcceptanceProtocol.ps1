@@ -24,12 +24,20 @@ try {
         'LostAcknowledgementRestart','ReadinessRecovery','ConflictRetention','PhysicalUnknownDelivered',
         'MissingCertificate','UnregisteredCertificate','DisabledCertificate','DuplicateCertificate','BranchMismatch',
         'HttpRejected','RedirectRejected','WrongAcknowledgementBranch','WrongAcknowledgementHash',
-        'ExpiredLeaseRecovery','CancelledPublicationRecovery')
-    $nonTlsCases=@('MigrationReadiness','ImmutableEvidence','ConcurrentIdempotency','PostgresRestart','HttpRejected')
-    Check { Equal 19 @(Get-DrawerPostgresCasePlan).Count }
+        'ExpiredLeaseRecovery','CancelledPublicationRecovery',
+        'TransactionRollbackRecovery','ConcurrentConflictRetention','ConcurrentBranches','CrossBranchConflictIsolation',
+        'DatabaseOutageRecovery','DatabaseRestartAfterLostAcknowledgement','CrossBranchReplayRejected')
+    $nonTlsCases=@('MigrationReadiness','ImmutableEvidence','ConcurrentIdempotency','PostgresRestart','HttpRejected',
+        'TransactionRollbackRecovery','ConcurrentConflictRetention','ConcurrentBranches','CrossBranchConflictIsolation')
+    Check { Equal 26 @(Get-DrawerPostgresCasePlan).Count }
     Check { Equal $expectedPlan @(Get-DrawerPostgresCasePlan) }
     Check { Equal $nonTlsCases @($expectedPlan | Where-Object { -not (Get-DrawerPostgresCaseSpec $_).RealLoopbackTls }) }
-    Check { Equal 14 @($expectedPlan | Where-Object { (Get-DrawerPostgresCaseSpec $_).RealLoopbackTls }).Count }
+    Check { Equal 17 @($expectedPlan | Where-Object { (Get-DrawerPostgresCaseSpec $_).RealLoopbackTls }).Count }
+    Check { Equal $expectedPlan[0..18] @(Get-DrawerPostgresCasePlan $expectedPlan[0..18]) }
+    Check { Equal @('CrossBranchReplayRejected','ConcurrentBranches','DatabaseOutageRecovery') @(Get-DrawerPostgresCasePlan @('CrossBranchReplayRejected','ConcurrentBranches','DatabaseOutageRecovery')) }
+    Check { Reject { Get-DrawerPostgresCasePlan @('DatabaseOutageRecovery','DatabaseOutageRecovery') } }
+    Check { Reject { Get-DrawerPostgresCasePlan @('crossbranchreplayrejected') } }
+    Check { Reject { Get-DrawerPostgresCasePlan @('CrossBranchReplayRejected|Other') } }
     Check { Equal 1 @(Get-DrawerPostgresCasePlan @('MigrationReadiness')).Count }
     Check { Equal @('PhysicalUnknownDelivered','PostgresRestart') @(Get-DrawerPostgresCasePlan @('PhysicalUnknownDelivered','PostgresRestart')) }
     Check { Equal @('CancelledPublicationRecovery','HttpRejected','MissingCertificate') @(Get-DrawerPostgresCasePlan @('CancelledPublicationRecovery','HttpRejected','MissingCertificate')) }
@@ -82,20 +90,35 @@ try {
     }
     Check { Equal 'Failed' (ConvertTo-DrawerPostgresCaseResult MissingCertificate 0 ((Fixture MissingCertificate).Replace('"RealLoopbackTls":true,','')) 1).State }
     Check { Equal 'Failed' (ConvertTo-DrawerPostgresCaseResult HttpRejected 0 ((Fixture HttpRejected).Replace('"RealPostgres":true','"RealPostgres":false')) 1).State }
+    foreach ($case in @('TransactionRollbackRecovery','ConcurrentConflictRetention','ConcurrentBranches','CrossBranchConflictIsolation')) {
+        Check { Equal 'Failed' (ConvertTo-DrawerPostgresCaseResult $case 0 ((Fixture $case).Replace('"RealLoopbackTls":false','"RealLoopbackTls":true')) 1).State }
+        Check { Equal 'Failed' (ConvertTo-DrawerPostgresCaseResult $case 0 ((Fixture $case).Replace('"RealPostgres":true','"RealPostgres":false')) 1).State }
+    }
+    foreach ($case in @('DatabaseOutageRecovery','DatabaseRestartAfterLostAcknowledgement','CrossBranchReplayRejected')) {
+        Check { Equal 'Failed' (ConvertTo-DrawerPostgresCaseResult $case 0 ((Fixture $case).Replace('"RealLoopbackTls":true','"RealLoopbackTls":false')) 1).State }
+        Check { Equal 'Failed' (ConvertTo-DrawerPostgresCaseResult $case 0 ((Fixture $case).Replace('"RealPostgres":true','"RealPostgres":false')) 1).State }
+    }
+    Check { Equal 'Failed' (ConvertTo-DrawerPostgresCaseResult DatabaseOutageRecovery 0 ((Fixture DatabaseOutageRecovery).Replace('"RealLoopbackTls":true,','')) 1).State }
     Check { Equal 'Failed' (ConvertTo-DrawerPostgresCaseResult MigrationReadiness 0 (Fixture) ([double]::NaN)).State }
     Check { Assert-DrawerPostgresReport (PassingReport) }
     Check { Assert-DrawerPostgresReport (PassingReport $expectedPlan[0..7]) }
+    Check { $report=PassingReport $expectedPlan[0..18]; Assert-DrawerPostgresReport $report; Equal 19 $report.Passed; Equal 14 @($report.Cases | Where-Object RealLoopbackTls -eq $true).Count }
     Check {
         $report=PassingReport $expectedPlan; Assert-DrawerPostgresReport $report
-        Equal 19 $report.Passed; Equal 19 @($report.Cases | Where-Object RealPostgres -eq $true).Count
-        Equal 14 @($report.Cases | Where-Object RealLoopbackTls -eq $true).Count
-        Equal 5 @($report.Cases | Where-Object RealLoopbackTls -eq $false).Count
+        Equal 26 $report.Passed; Equal 26 @($report.Cases | Where-Object RealPostgres -eq $true).Count
+        Equal 17 @($report.Cases | Where-Object RealLoopbackTls -eq $true).Count
+        Equal 9 @($report.Cases | Where-Object RealLoopbackTls -eq $false).Count
     }
     Check { $report=PassingReport $expectedPlan; $report.Cases[13].RealLoopbackTls=$true; Reject { Assert-DrawerPostgresReport $report } }
     Check { $report=PassingReport $expectedPlan; $report.Cases[8].RealLoopbackTls=$false; Reject { Assert-DrawerPostgresReport $report } }
     Check { $report=PassingReport $expectedPlan; $report.Cases[18].RealPostgres=$false; Reject { Assert-DrawerPostgresReport $report } }
     Check { $report=PassingReport $expectedPlan; $report.Cases=$report.Cases[0..17]; $report.Attempted=18; $report.Passed=18; Reject { Assert-DrawerPostgresReport $report } }
     Check { $report=PassingReport $expectedPlan; $report.Cases[8].Case='UnregisteredCertificate'; Reject { Assert-DrawerPostgresReport $report } }
+    Check { $report=PassingReport $expectedPlan; $report.Cases[19].RealLoopbackTls=$true; Reject { Assert-DrawerPostgresReport $report } }
+    Check { $report=PassingReport $expectedPlan; $report.Cases[23].RealLoopbackTls=$false; Reject { Assert-DrawerPostgresReport $report } }
+    Check { $report=PassingReport $expectedPlan; $report.Cases[25].RealPostgres=$false; Reject { Assert-DrawerPostgresReport $report } }
+    Check { $report=PassingReport $expectedPlan; $report.Cases=$report.Cases[0..24]; $report.Attempted=25; $report.Passed=25; Reject { Assert-DrawerPostgresReport $report } }
+    Check { $report=PassingReport $expectedPlan; $report.Cases[20].Case='ConcurrentBranches'; Reject { Assert-DrawerPostgresReport $report } }
     foreach ($fault in @('totals','commit','date','timeorder','rawfield','casephase','version','flags','duration','native','plan','tls')) {
         Check {
             $r=PassingReport
@@ -126,9 +149,10 @@ try {
         $path=Get-DrawerPostgresReportPath (Join-Path $root 'mixed-security-recovery.json') $root
         Write-DrawerPostgresReport $path (PassingReport $expectedPlan) $root
         $saved=Read-DrawerPostgresReport $path
-        Equal $expectedPlan @($saved.PlannedCases); Equal 19 $saved.Passed
-        Equal 14 @($saved.Cases | Where-Object RealLoopbackTls -eq $true).Count
+        Equal $expectedPlan @($saved.PlannedCases); Equal 26 $saved.Passed
+        Equal 17 @($saved.Cases | Where-Object RealLoopbackTls -eq $true).Count
         Equal $false $saved.Cases[13].RealLoopbackTls
+        Equal $false $saved.Cases[19].RealLoopbackTls; Equal $true $saved.Cases[23].RealLoopbackTls
     }
     Check { [IO.File]::WriteAllText((Join-Path $root 'file-parent'),'x'); Reject { Get-DrawerPostgresReportPath (Join-Path $root 'file-parent/result.json') $root } }
     Check {

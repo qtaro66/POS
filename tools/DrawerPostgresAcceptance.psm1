@@ -6,8 +6,10 @@ $script:DeliveryCases=@('LostAcknowledgementRestart','ReadinessRecovery','Confli
 $script:SecurityCases=@('MissingCertificate','UnregisteredCertificate','DisabledCertificate','DuplicateCertificate','BranchMismatch','HttpRejected','RedirectRejected','WrongAcknowledgementBranch','WrongAcknowledgementHash')
 $script:HttpCases=@('HttpRejected')
 $script:LeaseCases=@('ExpiredLeaseRecovery','CancelledPublicationRecovery')
-$script:TlsCases=$script:DeliveryCases+@($script:SecurityCases | Where-Object { $_ -cnotin $script:HttpCases })+$script:LeaseCases
-$script:Cases=$script:StorageCases+$script:DeliveryCases+$script:SecurityCases+$script:LeaseCases
+$script:IsolationCases=@('TransactionRollbackRecovery','ConcurrentConflictRetention','ConcurrentBranches','CrossBranchConflictIsolation')
+$script:ResilienceCases=@('DatabaseOutageRecovery','DatabaseRestartAfterLostAcknowledgement','CrossBranchReplayRejected')
+$script:TlsCases=$script:DeliveryCases+@($script:SecurityCases | Where-Object { $_ -cnotin $script:HttpCases })+$script:LeaseCases+$script:ResilienceCases
+$script:Cases=$script:StorageCases+$script:DeliveryCases+$script:SecurityCases+$script:LeaseCases+$script:IsolationCases+$script:ResilienceCases
 $script:HostPhases=@('Arguments','PostgresStartup','Migration','Execution','Cleanup')
 $script:Prefix='DRAWER_POSTGRES_RESULT_JSON: '
 

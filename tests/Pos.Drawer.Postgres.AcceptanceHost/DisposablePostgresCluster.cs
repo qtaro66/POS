@@ -128,6 +128,20 @@ internal sealed class DisposablePostgresCluster : IAsyncDisposable
         Phase = "PostgresStartup"; await StopAsync(); await StartAsync(); Phase = "Execution";
     }
 
+    internal async Task RunWhileStoppedAsync(Func<Task> action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        Phase = "PostgresStartup";
+        await StopAsync();
+        try { Phase = "Execution"; await action(); }
+        finally
+        {
+            Phase = "PostgresStartup";
+            await StartAsync();
+            Phase = "Execution";
+        }
+    }
+
     private async Task StartAsync()
     {
         EnsureOwnedDirectory();
@@ -295,10 +309,35 @@ internal sealed class DisposablePostgresCluster : IAsyncDisposable
         }
         if (Directory.Exists(_root))
         {
-            EnsureOwnedDirectory();
-            Directory.Delete(_root, recursive: true);
+            await DeleteOwnedDirectoryAsync();
         }
         _disposed = true;
+    }
+
+    private async Task DeleteOwnedDirectoryAsync()
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            EnsureOwnedDirectory();
+            try
+            {
+                // Keep ownership evidence until the potentially locked database
+                // and diagnostic files have gone. A partial recursive root delete
+                // can otherwise remove the marker before Windows releases files.
+                if (Directory.Exists(DataDirectory)) { Directory.Delete(DataDirectory, recursive: true); }
+                foreach (var file in Directory.EnumerateFiles(_root))
+                {
+                    if (!file.Equals(OwnerFile, StringComparison.OrdinalIgnoreCase)) { File.Delete(file); }
+                }
+                File.Delete(OwnerFile);
+                Directory.Delete(_root);
+                return;
+            }
+            catch (IOException) when (attempt < 29 && File.Exists(OwnerFile))
+            {
+                await Task.Delay(200);
+            }
+        }
     }
 
     [SupportedOSPlatform("windows")]
