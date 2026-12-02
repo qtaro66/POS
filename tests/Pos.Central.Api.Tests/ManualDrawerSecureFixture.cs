@@ -25,8 +25,9 @@ namespace Pos.Central.Api.Tests;
 
 internal enum ManualDrawerSecureCertificate { Registered, Unregistered, None }
 
-// Real loopback HTTP/HTTPS and certificate authentication; PostgreSQL sessions
-// and readiness are explicitly controlled fakes. No device transport is built.
+// Real loopback HTTP/HTTPS and certificate authentication. PostgreSQL sessions
+// and readiness default to controlled fakes; explicit factories can supply the
+// isolated native acceptance database. No device transport is built.
 internal sealed class ManualDrawerSecureFixture : IAsyncDisposable
 {
     internal const string BranchId = "branch";
@@ -36,6 +37,8 @@ internal sealed class ManualDrawerSecureFixture : IAsyncDisposable
     private readonly string _directory;
     private readonly List<X509Certificate2> _certificates = [];
     private readonly List<HttpClient> _clients = [];
+    private readonly Func<IManualDrawerAuditIngestionStore>? _storeFactory;
+    private readonly Func<IPostgresManualDrawerAuditReadinessProbe>? _readinessFactory;
     private X509Certificate2 _root = null!;
     private WebApplication _app = null!;
     internal IConfiguration Configuration => _app.Configuration;
@@ -45,6 +48,7 @@ internal sealed class ManualDrawerSecureFixture : IAsyncDisposable
     internal SqliteTableSessionCommandStore Store { get; private set; } = null!;
     internal MutableClock Clock { get; } = new();
     internal CentralSessions Sessions { get; } = new();
+    internal bool UsesControlledPostgres => _storeFactory is null;
     internal bool Ready { get; set; } = true;
     internal bool LoseNextAcknowledgement { get; set; }
     internal bool RedirectNext { get; set; }
@@ -58,15 +62,20 @@ internal sealed class ManualDrawerSecureFixture : IAsyncDisposable
     internal List<string> Acknowledgements { get; } = [];
     internal HttpClient Client { get; private set; } = null!;
 
-    private ManualDrawerSecureFixture()
+    private ManualDrawerSecureFixture(Func<IManualDrawerAuditIngestionStore>? storeFactory,
+        Func<IPostgresManualDrawerAuditReadinessProbe>? readinessFactory)
     {
+        _storeFactory = storeFactory; _readinessFactory = readinessFactory;
         _directory = Path.Combine(Path.GetTempPath(), _name);
         Directory.CreateDirectory(_directory);
     }
 
-    internal static async Task<ManualDrawerSecureFixture> CreateAsync()
+    internal static async Task<ManualDrawerSecureFixture> CreateAsync(Func<IManualDrawerAuditIngestionStore>? storeFactory = null,
+        Func<IPostgresManualDrawerAuditReadinessProbe>? readinessFactory = null)
     {
-        var fixture = new ManualDrawerSecureFixture();
+        if ((storeFactory is null) != (readinessFactory is null))
+        { throw new ArgumentException("Both PostgreSQL acceptance factories must be supplied together."); }
+        var fixture = new ManualDrawerSecureFixture(storeFactory, readinessFactory);
         try { await fixture.InitializeAsync(); return fixture; }
         catch { await fixture.DisposeAsync(); throw; }
     }
@@ -109,8 +118,12 @@ internal sealed class ManualDrawerSecureFixture : IAsyncDisposable
         builder.Services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, CentralBranchCertificateAuthentication>(CentralBranchCertificateAuthentication.SchemeName, _ => { });
         builder.Services.AddCentralCloudIngestionAuthorization(CentralBranchCertificateAuthentication.SchemeName);
         builder.Services.AddCentralManualDrawerAudits(builder.Configuration);
-        builder.Services.AddSingleton<IManualDrawerAuditIngestionStore>(new PostgresManualDrawerAuditIngestionStore(Sessions));
-        builder.Services.AddSingleton<IPostgresManualDrawerAuditReadinessProbe>(new Readiness(this));
+        builder.Services.AddSingleton<IManualDrawerAuditIngestionStore>(UsesControlledPostgres
+            ? new PostgresManualDrawerAuditIngestionStore(Sessions)
+            : _storeFactory!() ?? throw new InvalidOperationException("The PostgreSQL acceptance store was not supplied."));
+        builder.Services.AddSingleton<IPostgresManualDrawerAuditReadinessProbe>(UsesControlledPostgres
+            ? new Readiness(this)
+            : _readinessFactory!() ?? throw new InvalidOperationException("The PostgreSQL acceptance readiness probe was not supplied."));
         _app = builder.Build();
         _app.UseCentralManualDrawerAuditHttpsOnly(_app.Configuration);
         _app.UseHttpsRedirection();

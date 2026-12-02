@@ -324,6 +324,8 @@ Invoke-Step -Name 'manual-drawer-boundary' -Tool 'pwsh' -Display 'check-manual-d
     -Run { & $exe.pwsh -NoProfile -NonInteractive -File (Join-Path $repoRoot 'tools/check-manual-drawer-boundary.ps1') -SelfTest }
 Invoke-Step -Name 'drawer-secure-protocol' -Tool 'pwsh' -Display 'Test-DrawerSecureAcceptanceProtocol.ps1' `
     -Run { & $exe.pwsh -NoProfile -NonInteractive -File (Join-Path $repoRoot 'tools/Test-DrawerSecureAcceptanceProtocol.ps1') }
+Invoke-Step -Name 'drawer-postgres-protocol' -Tool 'pwsh' -Display 'Test-DrawerPostgresAcceptanceProtocol.ps1' `
+    -Run { & $exe.pwsh -NoProfile -NonInteractive -File (Join-Path $repoRoot 'tools/Test-DrawerPostgresAcceptanceProtocol.ps1') }
 
 # Same whitespace rule as ci.yml ("git diff --check origin/main...HEAD"), plus uncommitted changes.
 $diffBase = $null
