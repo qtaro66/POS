@@ -12,17 +12,28 @@ function Fixture([string]$Case='MigrationReadiness',[string]$State='Passed',[str
     'DRAWER_POSTGRES_RESULT_JSON: '+([ordered]@{ Case=$Case; State=$State; Phase=$Phase; ServerVersion=if ($State -ceq 'Passed') { '17.12' } else { $null };
         RealPostgres=($State -ceq 'Passed'); RealLoopbackTls=($State -ceq 'Passed' -and $tls); HardwareFree=($State -ceq 'Passed') } | ConvertTo-Json -Compress)
 }
-function PassingReport {
+function PassingReport([string[]]$Plan=@('MigrationReadiness')) {
     [pscustomobject]@{ SchemaVersion=1; Suite='DrawerPostgres'; State='Completed'; Commit=('a'*40); WorkingTreeClean=$true;
-        StartedUtc='2026-12-01T01:00:00Z'; UpdatedUtc='2026-12-01T01:00:01Z'; PlannedCases=@('MigrationReadiness'); Selected=1; Attempted=1;
-        Passed=1; Failed=0; Cases=@((ConvertTo-DrawerPostgresCaseResult MigrationReadiness 0 (Fixture) 1)) }
+        StartedUtc='2026-12-01T01:00:00Z'; UpdatedUtc='2026-12-01T01:00:01Z'; PlannedCases=@($Plan); Selected=$Plan.Count; Attempted=$Plan.Count;
+        Passed=$Plan.Count; Failed=0; Cases=@($Plan | ForEach-Object { ConvertTo-DrawerPostgresCaseResult $_ 0 (Fixture $_) 1 }) }
 }
 $root=Join-Path ([IO.Path]::GetTempPath()) ('drawer-postgres-protocol-'+[Guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($root)
 try {
-    Check { Equal 8 @(Get-DrawerPostgresCasePlan).Count }
+    $expectedPlan=@('MigrationReadiness','ImmutableEvidence','ConcurrentIdempotency','PostgresRestart',
+        'LostAcknowledgementRestart','ReadinessRecovery','ConflictRetention','PhysicalUnknownDelivered',
+        'MissingCertificate','UnregisteredCertificate','DisabledCertificate','DuplicateCertificate','BranchMismatch',
+        'HttpRejected','RedirectRejected','WrongAcknowledgementBranch','WrongAcknowledgementHash',
+        'ExpiredLeaseRecovery','CancelledPublicationRecovery')
+    $nonTlsCases=@('MigrationReadiness','ImmutableEvidence','ConcurrentIdempotency','PostgresRestart','HttpRejected')
+    Check { Equal 19 @(Get-DrawerPostgresCasePlan).Count }
+    Check { Equal $expectedPlan @(Get-DrawerPostgresCasePlan) }
+    Check { Equal $nonTlsCases @($expectedPlan | Where-Object { -not (Get-DrawerPostgresCaseSpec $_).RealLoopbackTls }) }
+    Check { Equal 14 @($expectedPlan | Where-Object { (Get-DrawerPostgresCaseSpec $_).RealLoopbackTls }).Count }
     Check { Equal 1 @(Get-DrawerPostgresCasePlan @('MigrationReadiness')).Count }
     Check { Equal @('PhysicalUnknownDelivered','PostgresRestart') @(Get-DrawerPostgresCasePlan @('PhysicalUnknownDelivered','PostgresRestart')) }
+    Check { Equal @('CancelledPublicationRecovery','HttpRejected','MissingCertificate') @(Get-DrawerPostgresCasePlan @('CancelledPublicationRecovery','HttpRejected','MissingCertificate')) }
+    Check { Reject { Get-DrawerPostgresCasePlan @('httprejected') } }
     Check { Reject { Get-DrawerPostgresCasePlan @() } }
     Check { Reject { Get-DrawerPostgresCasePlan @('MigrationReadiness','MigrationReadiness') } }
     Check { Reject { Get-DrawerPostgresCasePlan @('migrationReadiness') } }
@@ -63,8 +74,28 @@ try {
     }
     Check { Equal 'Failed' (ConvertTo-DrawerPostgresCaseResult MigrationReadiness 0 (Fixture PostgresRestart) 1).State }
     Check { Equal 'Failed' (ConvertTo-DrawerPostgresCaseResult LostAcknowledgementRestart 0 ((Fixture LostAcknowledgementRestart).Replace('"RealLoopbackTls":true','"RealLoopbackTls":false')) 1).State }
+    Check { $r=ConvertTo-DrawerPostgresCaseResult HttpRejected 0 (Fixture HttpRejected) 1; Equal 'Passed' $r.State; Equal $false $r.RealLoopbackTls; Equal $true $r.RealPostgres }
+    Check { Equal 'Failed' (ConvertTo-DrawerPostgresCaseResult HttpRejected 0 ((Fixture HttpRejected).Replace('"RealLoopbackTls":false','"RealLoopbackTls":true')) 1).State }
+    foreach ($case in @('MissingCertificate','UnregisteredCertificate','DisabledCertificate','DuplicateCertificate','BranchMismatch',
+        'RedirectRejected','WrongAcknowledgementBranch','WrongAcknowledgementHash','ExpiredLeaseRecovery','CancelledPublicationRecovery')) {
+        Check { Equal 'Failed' (ConvertTo-DrawerPostgresCaseResult $case 0 ((Fixture $case).Replace('"RealLoopbackTls":true','"RealLoopbackTls":false')) 1).State }
+    }
+    Check { Equal 'Failed' (ConvertTo-DrawerPostgresCaseResult MissingCertificate 0 ((Fixture MissingCertificate).Replace('"RealLoopbackTls":true,','')) 1).State }
+    Check { Equal 'Failed' (ConvertTo-DrawerPostgresCaseResult HttpRejected 0 ((Fixture HttpRejected).Replace('"RealPostgres":true','"RealPostgres":false')) 1).State }
     Check { Equal 'Failed' (ConvertTo-DrawerPostgresCaseResult MigrationReadiness 0 (Fixture) ([double]::NaN)).State }
     Check { Assert-DrawerPostgresReport (PassingReport) }
+    Check { Assert-DrawerPostgresReport (PassingReport $expectedPlan[0..7]) }
+    Check {
+        $report=PassingReport $expectedPlan; Assert-DrawerPostgresReport $report
+        Equal 19 $report.Passed; Equal 19 @($report.Cases | Where-Object RealPostgres -eq $true).Count
+        Equal 14 @($report.Cases | Where-Object RealLoopbackTls -eq $true).Count
+        Equal 5 @($report.Cases | Where-Object RealLoopbackTls -eq $false).Count
+    }
+    Check { $report=PassingReport $expectedPlan; $report.Cases[13].RealLoopbackTls=$true; Reject { Assert-DrawerPostgresReport $report } }
+    Check { $report=PassingReport $expectedPlan; $report.Cases[8].RealLoopbackTls=$false; Reject { Assert-DrawerPostgresReport $report } }
+    Check { $report=PassingReport $expectedPlan; $report.Cases[18].RealPostgres=$false; Reject { Assert-DrawerPostgresReport $report } }
+    Check { $report=PassingReport $expectedPlan; $report.Cases=$report.Cases[0..17]; $report.Attempted=18; $report.Passed=18; Reject { Assert-DrawerPostgresReport $report } }
+    Check { $report=PassingReport $expectedPlan; $report.Cases[8].Case='UnregisteredCertificate'; Reject { Assert-DrawerPostgresReport $report } }
     foreach ($fault in @('totals','commit','date','timeorder','rawfield','casephase','version','flags','duration','native','plan','tls')) {
         Check {
             $r=PassingReport
@@ -90,6 +121,14 @@ try {
         $bytes=[IO.File]::ReadAllBytes($path); if ($bytes[0] -eq 239 -or $bytes -contains 13) { throw 'Invalid report encoding.' }
         $saved=[IO.File]::ReadAllText($path); Reject { Write-DrawerPostgresReport $path (PassingReport) $root }
         Equal $saved ([IO.File]::ReadAllText($path)); Reject { Get-DrawerPostgresReportPath $path $root }
+    }
+    Check {
+        $path=Get-DrawerPostgresReportPath (Join-Path $root 'mixed-security-recovery.json') $root
+        Write-DrawerPostgresReport $path (PassingReport $expectedPlan) $root
+        $saved=Read-DrawerPostgresReport $path
+        Equal $expectedPlan @($saved.PlannedCases); Equal 19 $saved.Passed
+        Equal 14 @($saved.Cases | Where-Object RealLoopbackTls -eq $true).Count
+        Equal $false $saved.Cases[13].RealLoopbackTls
     }
     Check { [IO.File]::WriteAllText((Join-Path $root 'file-parent'),'x'); Reject { Get-DrawerPostgresReportPath (Join-Path $root 'file-parent/result.json') $root } }
     Check {
