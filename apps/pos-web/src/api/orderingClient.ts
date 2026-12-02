@@ -296,12 +296,16 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
     manualDrawerHistoryScope: Object.freeze({ ...scope, employeeId: identity.employeeId }),
     async manualDrawerHistory(query: ManualDrawerHistoryQuery = {}, signal?: AbortSignal): Promise<QueryResult<ManualDrawerHistoryPage>> {
       try { validateManualDrawerHistoryQuery(query) } catch { return { kind: 'unavailable', reason: 'protocol' } }
-      const parameters = new URLSearchParams({ limit: String(query.limit ?? 20) })
-      if (query.cursor !== undefined) parameters.set('cursor', query.cursor)
+      const observation: ManualDrawerHistoryQuery = { limit: query.limit ?? 20,
+        ...(query.cursor !== undefined ? { cursor: query.cursor } : {}),
+        ...(query.publication !== undefined ? { publication: query.publication } : {}) }
+      const parameters = new URLSearchParams({ limit: String(observation.limit) })
+      if (observation.cursor !== undefined) parameters.set('cursor', observation.cursor)
+      if (observation.publication !== undefined) parameters.set('publication', observation.publication)
       const result = await request(`/manual-drawer/history?${parameters}`, 'GET', undefined, signal)
       if ('reason' in result) return { kind: 'unavailable', reason: result.reason }
       if (result.status !== 200) return { kind: 'unavailable', reason: 'http', httpStatus: result.status }
-      try { return { kind: 'ok', value: parseManualDrawerHistory(result.body, identity.branchId, query) } }
+      try { return { kind: 'ok', value: parseManualDrawerHistory(result.body, identity.branchId, observation) } }
       catch { return { kind: 'unavailable', reason: 'protocol' } }
     },
     async manualDrawerReadiness(signal?: AbortSignal): Promise<QueryResult<ManualDrawerReadiness>> {

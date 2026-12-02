@@ -130,6 +130,22 @@ async function run(dist, caseName) {
       check((await panel().innerText()).includes(ids[21]) && !(await panel().innerText()).includes(ids[0]), 'newest-first-page')
       await more().click(); await rows().nth(21).waitFor()
       check(await rows().count() === 22 && (await panel().innerText()).includes(ids[0]), 'next-page-no-duplicates')
+      result.Phase = 'publication-filter'
+      await panel().getByLabel('การส่งประวัติ', { exact: true }).selectOption('Pending')
+      await rows().nth(19).waitFor()
+      const pendingPage = await api('GET', historyPath + '?limit=20&publication=Pending')
+      check(pendingPage?.status === 200 && pendingPage.body.publication === 'Pending' && pendingPage.body.items.length === 20 &&
+        pendingPage.body.items.every(item => item.auditDelivery.pendingCount > 0), 'pending-filter-is-server-confirmed')
+      await more().click(); await rows().nth(21).waitFor()
+      check(await rows().count() === 22, 'pending-filter-pages-remain-scoped')
+      await panel().getByLabel('การส่งประวัติ', { exact: true }).selectOption('Delivered')
+      await panel().getByText('ยังไม่มีรายการยืนยันครบในตัวกรองนี้', { exact: true }).waitFor()
+      const deliveredPage = await api('GET', historyPath + '?limit=20&publication=Delivered')
+      check(deliveredPage?.status === 200 && deliveredPage.body.publication === 'Delivered' && deliveredPage.body.items.length === 0 &&
+        await rows().count() === 0, 'delivered-filter-empty-is-not-all-history')
+      await panel().getByLabel('การส่งประวัติ', { exact: true }).selectOption('')
+      await rows().nth(19).waitFor(); await more().click(); await rows().nth(21).waitFor()
+      check(await rows().count() === 22, 'all-filter-restores-owned-pages')
       await inspect(ids[21])
       check((await rows().first().innerText()).includes('Pending'), 'durable-timeline-visible')
       if (caseName === 'Reload' || caseName === 'BranchRestart') {
@@ -169,7 +185,9 @@ async function run(dist, caseName) {
         check(await rows().count() === 20, 'history-recovers-after-failure')
       }
       if (caseName === 'OwnerIsolation') {
+        await panel().getByLabel('การส่งประวัติ', { exact: true }).selectOption('Pending'); await rows().first().waitFor()
         await button('ล็อกหน้าจอ').click(); await login({ ...setup, pin: '000001' }, false)
+        check(await panel().getByLabel('การส่งประวัติ', { exact: true }).inputValue() === '', 'new-owner-starts-unfiltered')
         const foreign = await api('GET', historyPath)
         const foreignAudit = await api('GET', auditPath)
         check(foreignAudit?.status === 200 && foreignAudit.body.pendingCount === 0 && foreignAudit.body.deliveredCount === 0, 'other-employee-audit-counts-hidden')
@@ -183,7 +201,7 @@ async function run(dist, caseName) {
       }
       const status = await api('GET', historyPath)
       check(status?.status === 200 && status.cache === 'no-store', 'history-no-store')
-      check(status.body.schemaVersion === 1 && status.body.items.length === 20 && status.body.items.every(item =>
+      check(status.body.schemaVersion === 1 && status.body.publication === null && status.body.items.length === 20 && status.body.items.every(item =>
         item.auditDelivery?.totalCount === 1 && item.auditDelivery.pendingCount === 1 && item.auditDelivery.deliveredCount === 0 &&
         item.auditDelivery.leasedCount === 0 && item.auditDelivery.lastAcknowledgedAt === null), 'history-publication-summary-is-owned-current-evidence')
       check(!/"(?:pin|profile|host|port|pulse|workerId|leaseToken)"/i.test(JSON.stringify(status.body)), 'no-private-history-fields')

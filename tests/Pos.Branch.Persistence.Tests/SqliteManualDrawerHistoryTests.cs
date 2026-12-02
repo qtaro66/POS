@@ -4,7 +4,7 @@ using Pos.Branch.Infrastructure.Sqlite;
 
 namespace Pos.Branch.Persistence.Tests;
 
-public sealed class SqliteManualDrawerHistoryTests : IDisposable
+public sealed partial class SqliteManualDrawerHistoryTests : IDisposable
 {
     private readonly string _path = Path.Combine(Path.GetTempPath(), "drawer-event-" + Guid.NewGuid().ToString("N") + ".db");
     private static readonly DateTimeOffset Now = new(2026, 11, 30, 4, 0, 0, TimeSpan.Zero);
