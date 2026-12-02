@@ -3,18 +3,23 @@ using Pos.Drawer.Postgres.AcceptanceHost;
 
 var storageCases = new[] { "MigrationReadiness", "ImmutableEvidence", "ConcurrentIdempotency", "PostgresRestart" };
 var secureCases = new[] { "LostAcknowledgementRestart", "ReadinessRecovery", "ConflictRetention", "PhysicalUnknownDelivered" };
+var securityCases = new[] { "MissingCertificate", "UnregisteredCertificate", "DisabledCertificate", "DuplicateCertificate", "BranchMismatch", "HttpRejected", "RedirectRejected", "WrongAcknowledgementBranch", "WrongAcknowledgementHash" };
+var leaseCases = new[] { "ExpiredLeaseRecovery", "CancelledPublicationRecovery" };
 var scenario = "Invalid"; var phase = "Arguments"; var success = false; var tls = false;
 DisposablePostgresCluster? cluster = null; string? version = null;
 try
 {
     if (args.Length != 4 || args[0] != "--case" || args[2] != "--postgres-bin" ||
-        !storageCases.Contains(args[1], StringComparer.Ordinal) && !secureCases.Contains(args[1], StringComparer.Ordinal))
+        !storageCases.Contains(args[1], StringComparer.Ordinal) && !secureCases.Contains(args[1], StringComparer.Ordinal) &&
+        !securityCases.Contains(args[1], StringComparer.Ordinal) && !leaseCases.Contains(args[1], StringComparer.Ordinal))
     { throw new ArgumentException("Select one canonical explicit PostgreSQL acceptance case."); }
     scenario = args[1]; phase = "PostgresStartup";
     cluster = await DisposablePostgresCluster.CreateAsync(args[3]); version = cluster.ServerVersion;
     phase = "Execution";
     if (storageCases.Contains(scenario, StringComparer.Ordinal)) { await PostgresStorageCases.RunAsync(scenario, cluster); }
-    else { await SecurePostgresDeliveryCases.RunAsync(scenario, cluster); tls = true; }
+    else if (secureCases.Contains(scenario, StringComparer.Ordinal)) { await SecurePostgresDeliveryCases.RunAsync(scenario, cluster); tls = true; }
+    else if (securityCases.Contains(scenario, StringComparer.Ordinal)) { await SecurePostgresSecurityCases.RunAsync(scenario, cluster); tls = scenario != "HttpRejected"; }
+    else { await SecurePostgresLeaseCases.RunAsync(scenario, cluster); tls = true; }
     success = true; phase = "Completed";
 }
 catch { phase = cluster?.Phase ?? phase; }

@@ -2,8 +2,12 @@
 Set-StrictMode -Version Latest
 Import-Module (Join-Path $PSScriptRoot 'DrawerSecureAcceptance.psm1') -Force
 $script:StorageCases=@('MigrationReadiness','ImmutableEvidence','ConcurrentIdempotency','PostgresRestart')
-$script:TlsCases=@('LostAcknowledgementRestart','ReadinessRecovery','ConflictRetention','PhysicalUnknownDelivered')
-$script:Cases=$script:StorageCases+$script:TlsCases
+$script:DeliveryCases=@('LostAcknowledgementRestart','ReadinessRecovery','ConflictRetention','PhysicalUnknownDelivered')
+$script:SecurityCases=@('MissingCertificate','UnregisteredCertificate','DisabledCertificate','DuplicateCertificate','BranchMismatch','HttpRejected','RedirectRejected','WrongAcknowledgementBranch','WrongAcknowledgementHash')
+$script:HttpCases=@('HttpRejected')
+$script:LeaseCases=@('ExpiredLeaseRecovery','CancelledPublicationRecovery')
+$script:TlsCases=$script:DeliveryCases+@($script:SecurityCases | Where-Object { $_ -cnotin $script:HttpCases })+$script:LeaseCases
+$script:Cases=$script:StorageCases+$script:DeliveryCases+$script:SecurityCases+$script:LeaseCases
 $script:HostPhases=@('Arguments','PostgresStartup','Migration','Execution','Cleanup')
 $script:Prefix='DRAWER_POSTGRES_RESULT_JSON: '
 

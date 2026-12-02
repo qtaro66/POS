@@ -35,10 +35,23 @@ pwsh tools/Test-DrawerPostgresAcceptance.ps1 -PostgresBin C:/Users/kb/AppData/Lo
 | ReadinessRecovery | Actual trigger/readiness failure retains the audit until restoration |
 | ConflictRetention | Real HTTPS conflict preserves existing Central evidence and pending Branch audit |
 | PhysicalUnknownDelivered | Three actual SQL acknowledgements cannot change a physical Unknown |
+| MissingCertificate | No certificate cannot insert or acknowledge an audit |
+| UnregisteredCertificate | Unregistered client certificate cannot insert an audit |
+| DisabledCertificate | Disabled registration rejects publication without SQL mutation |
+| DuplicateCertificate | Ambiguous registration is rejected without SQL mutation |
+| BranchMismatch | Registered identity cannot publish another Branch's audit |
+| HttpRejected | Spoofed forwarded protocol over plain HTTP cannot bypass HTTPS enforcement |
+| RedirectRejected | Redirect is not followed and the publication remains pending |
+| WrongAcknowledgementBranch | Wrong ACK Branch retains publication; identical replay deduplicates in SQL |
+| WrongAcknowledgementHash | Wrong ACK hash retains publication; identical replay deduplicates in SQL |
+| ExpiredLeaseRecovery | Exact-expiry reclaim rejects stale confirmation and persists one audit |
+| CancelledPublicationRecovery | Cancellation after SQL commit retains lease until expiry, then replays safely |
 
 Require a completed saved report matching the exact final commit and a clean
-working tree, all eight cases passed with RealPostgres=true, the observed server
-version, and RealLoopbackTls=true only for the four network cases. Dirty iteration
+working tree, all 19 cases passed with RealPostgres=true and the observed server
+version. Exactly 14 cases have RealLoopbackTls=true; the four storage cases and
+HttpRejected are false. HttpRejected uses an actual migrated PostgreSQL database
+but deliberately sends plain HTTP. Dirty iteration
 or controlled-session reports are not interchangeable with this evidence. Missing
 binaries and failed/partial native runs must fail closed, not be skipped or faked.
 
@@ -48,5 +61,7 @@ directories into a commit/handoff. The public runtime cache is not a deployed
 PostgreSQL installation and can be reused for later tests without retaining data.
 
 See [architecture and operational boundaries](../architecture/0225-pc-pos-drawer-postgres-acceptance.md).
+The [security and recovery matrix](../architecture/0226-pc-pos-drawer-postgres-security-recovery.md)
+extends that original eight-case baseline.
 No deployment, backup/power-loss or hardware readiness is implied. D21.3 approval
 is required before merge for security/verification work.
