@@ -8,8 +8,10 @@ $script:HttpCases=@('HttpRejected')
 $script:LeaseCases=@('ExpiredLeaseRecovery','CancelledPublicationRecovery')
 $script:IsolationCases=@('TransactionRollbackRecovery','ConcurrentConflictRetention','ConcurrentBranches','CrossBranchConflictIsolation')
 $script:ResilienceCases=@('DatabaseOutageRecovery','DatabaseRestartAfterLostAcknowledgement','CrossBranchReplayRejected')
-$script:TlsCases=$script:DeliveryCases+@($script:SecurityCases | Where-Object { $_ -cnotin $script:HttpCases })+$script:LeaseCases+$script:ResilienceCases
-$script:Cases=$script:StorageCases+$script:DeliveryCases+$script:SecurityCases+$script:LeaseCases+$script:IsolationCases+$script:ResilienceCases
+$script:RuntimeStorageCases=@('RuntimeRoleReadiness','RuntimeRoleDuplicateConflict','RuntimeRoleMutationDenied','RuntimeRoleSchemaDenied')
+$script:RuntimeTlsCases=@('RuntimeRoleDelivery','RuntimeRoleRestartReplay','RuntimeRoleInsertPermissionRecovery','RuntimeRoleReadPermissionRecovery')
+$script:TlsCases=$script:DeliveryCases+@($script:SecurityCases | Where-Object { $_ -cnotin $script:HttpCases })+$script:LeaseCases+$script:ResilienceCases+$script:RuntimeTlsCases
+$script:Cases=$script:StorageCases+$script:DeliveryCases+$script:SecurityCases+$script:LeaseCases+$script:IsolationCases+$script:ResilienceCases+$script:RuntimeStorageCases+$script:RuntimeTlsCases
 $script:HostPhases=@('Arguments','PostgresStartup','Migration','Execution','Cleanup')
 $script:Prefix='DRAWER_POSTGRES_RESULT_JSON: '
 
