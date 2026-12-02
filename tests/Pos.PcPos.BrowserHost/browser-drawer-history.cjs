@@ -136,7 +136,10 @@ async function run(dist, caseName) {
       }
       if (caseName === 'SourceFailure') {
         await page.route('**/delivery-overview', route => route.fulfill({ status: 503, contentType: 'application/json', body: '{}' }))
+        const unavailable = page.waitForResponse(response => new URL(response.url()).pathname === overviewPath && response.status() === 503)
         await button('อ่านสถานะใหม่').click()
+        await (await unavailable).finished()
+        await dataSidebar().locator('div').filter({ has: page.getByText('Data Sent', { exact: true }) }).getByText('อ่านข้อมูลไม่ได้', { exact: true }).waitFor()
         await overviewPanel().getByText('ยังยืนยันภาพรวมทุกคิวไม่ได้ ไม่ใช้เวลาธุรกรรมเดิมแทนจำนวนรายงานที่ค้างอยู่', { exact: true }).waitFor()
         check(!(await dataSidebar().innerText()).includes('ประวัติลิ้นชักรอ 22'), 'overview-failure-clears-stale-drawer-counts')
         await page.unroute('**/delivery-overview')
