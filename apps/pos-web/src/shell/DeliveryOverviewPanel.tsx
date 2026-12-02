@@ -43,13 +43,17 @@ function ConfigurationWarnings({ view }: { view: DeliveryOverview }) {
       {view.schemaVersion === 3 && <> · ประวัติลิ้นชัก {view.drawerAuditDeliveryEnabled ? 'เปิด' : 'ยังไม่เปิด'}</>} — ไม่ใช่การยืนยันว่าส่วนกลางพร้อมใช้งาน</p>
   </>
 }
-export function DeliveryOverviewPanel({ reading, onOpenReports }: { reading: FreshnessReading; onOpenReports?: (target: ReportInvestigationTarget) => void }) {
+export function DeliveryOverviewPanel({ reading, onOpenReports, onOpenDrawerHistory }: { reading: FreshnessReading; onOpenReports?: (target: ReportInvestigationTarget) => void; onOpenDrawerHistory?: () => void }) {
   const view = reading.phase === 'ready' ? reading.overview : undefined
   return <section className="delivery-overview panel" aria-label="สรุปการส่งธุรกรรมและรายงาน">
     <h3>สรุปการส่งธุรกรรมและรายงาน</h3><DataSentSummary reading={reading} />
     {view ? <><ConfigurationWarnings view={view} />
       <Channel name="ธุรกรรมโต๊ะ" value={view.snapshot.tableEvents} /><Channel name="รายงานปิดกะและปิดร้าน" value={view.snapshot.closingReports} /><Channel name="ข้อมูลเปิดร้านและกะ" value={view.snapshot.lifecycleReports} />
       {view.schemaVersion === 3 && <Channel name="ประวัติลิ้นชักไปส่วนกลาง" value={view.snapshot.drawerAudits} />}
+      {view.schemaVersion === 3 && onOpenDrawerHistory && <>
+        <p>ยอดประวัติลิ้นชักข้างต้นรวมทั้งสาขา ส่วนประวัติของฉันแสดงเฉพาะพนักงานและเครื่องนี้</p>
+        <button type="button" onClick={onOpenDrawerHistory}>ตรวจสอบประวัติของฉันบนเครื่องนี้</button>
+      </>}
       {onOpenReports && view.snapshot.closingReports.pendingCount > 0 && <button type="button" onClick={() => onOpenReports('base-pending')}>ตรวจสอบรายงานหลักที่รอยืนยัน</button>}
       {onOpenReports && view.snapshot.lifecycleReports.pendingCount > 0 && <button type="button" onClick={() => onOpenReports('lifecycle-pending')}>ตรวจสอบข้อมูลเปิดร้านและกะที่รอยืนยัน</button>}
       <section aria-label="งานกู้ลำดับข้อมูล"><h4>งานกู้ลำดับข้อมูล</h4><dl className="store-attribution">

@@ -8,8 +8,12 @@ export interface ManualDrawerHistoryReceipt {
   storeSessionId: string; shiftId: string; queuedAt: string
 }
 export interface ManualDrawerHistoryTransition { status: ManualDrawerHistoryStatus; attemptCount: number; occurredAt: string }
+export interface ManualDrawerHistoryPublication {
+  totalCount: number; pendingCount: number; deliveredCount: number; leasedCount: number; lastAcknowledgedAt: string | null
+}
 export interface ManualDrawerHistoryItem {
   receipt: ManualDrawerHistoryReceipt; status: ManualDrawerHistoryStatus; attemptCount: number; transitions: ManualDrawerHistoryTransition[]
+  auditDelivery?: ManualDrawerHistoryPublication
 }
 export interface ManualDrawerHistoryPage {
   schemaVersion: 1; branchId: string; asOf: string; items: ManualDrawerHistoryItem[]; nextCursor: string | null
@@ -27,6 +31,18 @@ export function validateManualDrawerHistoryQuery(query: ManualDrawerHistoryQuery
 function status(value: unknown, count: unknown): value is ManualDrawerHistoryStatus {
   return ['Pending', 'Dispatching', 'Dispatched', 'Failed', 'Unknown'].includes(value as string) &&
     count === (value === 'Pending' || value === 'Failed' ? 0 : 1)
+}
+function publication(value: unknown, transitions: number): ManualDrawerHistoryPublication {
+  if (!object(value) || ![value.totalCount, value.pendingCount, value.deliveredCount, value.leasedCount]
+    .every(count => typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 && count <= 3) ||
+    value.totalCount !== transitions || value.totalCount < 1 ||
+    (value.pendingCount as number) + (value.deliveredCount as number) !== value.totalCount ||
+    (value.leasedCount as number) > (value.pendingCount as number) ||
+    !(value.lastAcknowledgedAt === null || isUtcTimestamp(value.lastAcknowledgedAt)) ||
+    ((value.deliveredCount === 0) !== (value.lastAcknowledgedAt === null))) invalid()
+  return { totalCount: value.totalCount, pendingCount: value.pendingCount as number,
+    deliveredCount: value.deliveredCount as number, leasedCount: value.leasedCount as number,
+    lastAcknowledgedAt: value.lastAcknowledgedAt }
 }
 export function parseManualDrawerHistory(value: unknown, branchId: string, query: ManualDrawerHistoryQuery = {}): ManualDrawerHistoryPage {
   validateManualDrawerHistoryQuery(query)
@@ -50,7 +66,8 @@ export function parseManualDrawerHistory(value: unknown, branchId: string, query
       instant(transitions[0].occurredAt) !== instant(saved.queuedAt)) invalid()
     return { receipt: { schemaVersion: 1 as const, branchId, requestId: saved.requestId, drawerEventId: saved.drawerEventId,
       storeSessionId: saved.storeSessionId, shiftId: saved.shiftId, queuedAt: saved.queuedAt }, status: raw.status,
-      attemptCount: raw.attemptCount as number, transitions }
+      attemptCount: raw.attemptCount as number, transitions,
+      ...(Object.prototype.hasOwnProperty.call(raw, 'auditDelivery') ? { auditDelivery: publication(raw.auditDelivery, transitions.length) } : {}) }
   })
   if (new Set(items.map(item => item.receipt.requestId)).size !== items.length ||
     new Set(items.map(item => item.receipt.drawerEventId)).size !== items.length) invalid()

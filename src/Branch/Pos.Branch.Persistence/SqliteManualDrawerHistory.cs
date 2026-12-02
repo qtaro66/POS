@@ -71,7 +71,18 @@ internal sealed partial class SqliteTableSessionCommandTransaction
                 }
             }
             if (transitions.Count is < 1 or > 3) { throw InvalidDrawerEvent(); }
-            items.Add(new(record.Receipt, record.Status, record.Count, transitions));
+            var delivery = await ReadManualDrawerAuditRequestDeliveryAsync(branchId, requesterEmployeeId,
+                deviceId, request, now, token) ?? throw InvalidDrawerEvent();
+            if (delivery.Receipt != record.Receipt || delivery.EventStatus != record.Status ||
+                delivery.EventAttemptCount != record.Count || delivery.Items.Count != transitions.Count ||
+                delivery.Items.Where((entry, index) => entry.EventStatus != transitions[index].Status ||
+                    entry.OccurredAt != transitions[index].OccurredAt).Any())
+            { throw InvalidDrawerEvent(); }
+            var delivered = delivery.Items.Count(entry => entry.DeliveryStatus == "Delivered");
+            var publication = new ManualDrawerHistoryPublication(delivery.Items.Count, delivery.Items.Count - delivered,
+                delivered, delivery.Items.Count(entry => entry.DeliveryStatus == "Leased"),
+                delivery.Items.Select(entry => entry.AcknowledgedAt).Max());
+            items.Add(new(record.Receipt, record.Status, record.Count, transitions, publication));
         }
         return new(1, branchId, now, items, next);
     }

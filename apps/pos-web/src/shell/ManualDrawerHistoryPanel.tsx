@@ -14,6 +14,12 @@ function Row({ item, port }: { item: ManualDrawerHistoryItem; port: ManualDrawer
     <p>บันทึกเมื่อ <time dateTime={item.receipt.queuedAt}>{clock.format(new Date(item.receipt.queuedAt))}</time></p>
     {item.status === 'Unknown' && <p>อาจส่งคำสั่งแล้ว จึงไม่ส่งซ้ำอัตโนมัติ</p>}
     {item.status === 'Dispatched' && <p>ส่งคำสั่งแล้ว ไม่ยืนยันว่าลิ้นชักเปิดจริง</p>}
+    {item.auditDelivery ? <section aria-label="การส่งประวัติรายการนี้" data-testid="drawer-history-publication">
+      <p>ประวัติรายการนี้รอยืนยัน {item.auditDelivery.pendingCount} · ยืนยันแล้ว {item.auditDelivery.deliveredCount} · อยู่ระหว่างส่ง {item.auditDelivery.leasedCount}</p>
+      <p>ยืนยันประวัติล่าสุด: {item.auditDelivery.lastAcknowledgedAt === null ? 'ยังไม่มีบันทึก' :
+        <time dateTime={item.auditDelivery.lastAcknowledgedAt}>{clock.format(new Date(item.auditDelivery.lastAcknowledgedAt))}</time>}</p>
+      <p>การยืนยันประวัติไม่ใช่การยืนยันว่าลิ้นชักเปิดจริง</p>
+    </section> : <p>ยังไม่มีข้อมูลการส่งประวัติในรายการนี้</p>}
     <button type="button" aria-expanded={expanded} onClick={() => setExpanded(v => !v)}>ดูลำดับสถานะคำขอนี้</button>
     {expanded && <><ol aria-label="ลำดับสถานะคำขอ">{item.transitions.map(entry => <li key={entry.status}>{entry.status} · จำนวนครั้งที่เริ่มส่ง {entry.attemptCount} · <time dateTime={entry.occurredAt}>{clock.format(new Date(entry.occurredAt))}</time></li>)}</ol>
       <ManualDrawerAuditRequestDeliveryPanel port={port} receipt={item.receipt} /></>}

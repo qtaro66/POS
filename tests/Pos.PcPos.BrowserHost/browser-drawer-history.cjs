@@ -87,6 +87,8 @@ async function run(dist, caseName) {
       await dataSidebar().getByText(/ประวัติลิ้นชักรอ 22/).waitFor()
       const channel = overviewPanel().getByRole('region', { name: 'ประวัติลิ้นชักไปส่วนกลาง', exact: true })
       await channel.getByText('22 / 0 / 22', { exact: true }).waitFor()
+      await overviewPanel().getByRole('button', { name: 'ตรวจสอบประวัติของฉันบนเครื่องนี้', exact: true }).click()
+      check(await page.getByTestId('drawer-history-target').evaluate(element => element === document.activeElement), 'overview-opens-own-history-with-focus')
       check(!/"(?:pin|profile|payloadJson|contentJson|leaseOwner|host|pulse)"/i.test(JSON.stringify(body)), 'overview-public-counts-only')
     }
     async function inspect(requestId) {
@@ -122,6 +124,9 @@ async function run(dist, caseName) {
       result.Phase = 'history'
       await refresh(); await rows().first().waitFor()
       check(await rows().count() === 20, 'first-page-bounded')
+      const publication = rows().first().getByTestId('drawer-history-publication')
+      await publication.getByText(/รอยืนยัน 1/).waitFor()
+      check((await publication.innerText()).includes('ยืนยันแล้ว 0'), 'history-keeps-physical-and-publication-separate')
       check((await panel().innerText()).includes(ids[21]) && !(await panel().innerText()).includes(ids[0]), 'newest-first-page')
       await more().click(); await rows().nth(21).waitFor()
       check(await rows().count() === 22 && (await panel().innerText()).includes(ids[0]), 'next-page-no-duplicates')
@@ -178,6 +183,9 @@ async function run(dist, caseName) {
       }
       const status = await api('GET', historyPath)
       check(status?.status === 200 && status.cache === 'no-store', 'history-no-store')
+      check(status.body.schemaVersion === 1 && status.body.items.length === 20 && status.body.items.every(item =>
+        item.auditDelivery?.totalCount === 1 && item.auditDelivery.pendingCount === 1 && item.auditDelivery.deliveredCount === 0 &&
+        item.auditDelivery.leasedCount === 0 && item.auditDelivery.lastAcknowledgedAt === null), 'history-publication-summary-is-owned-current-evidence')
       check(!/"(?:pin|profile|host|port|pulse|workerId|leaseToken)"/i.test(JSON.stringify(status.body)), 'no-private-history-fields')
       check(writes === writesBefore, 'no-history-command-writes'); check(fingerprint() === before, 'history-business-read-only'); check(lockWrites === (caseName === 'OwnerIsolation' ? 2 : 0), 'explicit-session-locks-only')
       check(await button('🔒 เปิดลิ้นชักด้วยตนเอง').isDisabled(), 'hardware-control-stays-disabled')
