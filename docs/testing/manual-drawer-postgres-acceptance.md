@@ -53,10 +53,18 @@ pwsh tools/Test-DrawerPostgresAcceptance.ps1 -PostgresBin C:/Users/kb/AppData/Lo
 | DatabaseOutageRecovery | Actual server shutdown retains publication until readiness and durable delivery recover |
 | DatabaseRestartAfterLostAcknowledgement | SQL commit survives server restart; identical retry after lost ACK deduplicates |
 | CrossBranchReplayRejected | An identity changed to another branch cannot replay or mutate an existing audit |
+| RuntimeRoleReadiness | Restricted table/column grants work; missing required SELECT/INSERT makes readiness false |
+| RuntimeRoleDuplicateConflict | Restricted-role idempotency and conflicts preserve both Branch audits |
+| RuntimeRoleMutationDenied | UPDATE/DELETE/TRUNCATE fail with actual privilege denial |
+| RuntimeRoleSchemaDenied | DDL and administrator role escalation are denied |
+| RuntimeRoleDelivery | Actual HTTPS/mTLS delivery persists through the restricted Central role |
+| RuntimeRoleRestartReplay | Restricted role/grants survive restart and identical lost-ACK replay |
+| RuntimeRoleInsertPermissionRecovery | Lost INSERT permission blocks readiness/publication until restored |
+| RuntimeRoleReadPermissionRecovery | Lost SELECT after commit/lost ACK retains publication until restored |
 
 Require a completed saved report matching the exact final commit and a clean
-working tree, all 26 cases passed with RealPostgres=true and the observed server
-version. Exactly 17 cases have RealLoopbackTls=true; the eight storage cases and
+working tree, all 34 cases passed with RealPostgres=true and the observed server
+version. Exactly 21 cases have RealLoopbackTls=true; the 12 storage cases and
 HttpRejected are false. HttpRejected uses an actual migrated PostgreSQL database
 but deliberately sends plain HTTP. Dirty iteration
 or controlled-session reports are not interchangeable with this evidence. Missing
@@ -72,5 +80,7 @@ The [security and recovery matrix](../architecture/0226-pc-pos-drawer-postgres-s
 extends that original eight-case baseline.
 The [resilience and branch isolation matrix](../architecture/0227-pc-pos-drawer-postgres-resilience.md)
 extends the security/recovery baseline to the current 26-case plan.
+The [restricted runtime role matrix](../architecture/0228-pc-pos-drawer-runtime-readiness.md)
+extends that baseline to the current 34-case plan.
 No deployment, backup/power-loss or hardware readiness is implied. D21.3 approval
 is required before merge for security/verification work.
