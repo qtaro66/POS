@@ -58,3 +58,10 @@ D13 acceptance. Test-only local database trust and TLS settings remain as in 022
 No production source, schema, HTTP contract, dependencies, business rules or default
 feature flags change. Branch schema remains 38 and Central migration 4. D21.3
 explicit approval is required before merge for security/verification work.
+
+Windows may temporarily retain fixture files after server shutdown. Cleanup now
+retains the nonce/host ownership marker until database and diagnostic files are
+removed, retries transient IO failures for at most 30 attempts with 200 ms waits,
+and revalidates ownership on every attempt. Missing or mismatched ownership is
+not repaired or bypassed. Unverified leftovers are retained rather than selected
+from a scan for deletion; the final matrix requires successful owned cleanup.
