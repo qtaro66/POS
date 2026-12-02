@@ -18,6 +18,8 @@ details. An owner with no requests receives a valid empty page.
 
 200 returns schemaVersion=1, branchId, asOf, items and nullable nextCursor.
 Each item contains the original receipt, status, attemptCount and transitions.
+Current responses additionally include auditDelivery, an additive publication
+summary described below. SchemaVersion remains1; the route, query and cursor rules are unchanged.
 Receipt has schemaVersion=1, branchId, requestId, drawerEventId, storeSessionId,
 shiftId and queuedAt. Each transition has status, attemptCount and occurredAt.
 There are no PINs, private printer configuration, pulse bytes, lease details,
@@ -29,6 +31,27 @@ an ongoing page sequence; refresh starts a new sequence. Status and timeline
 are read from validated current evidence on each page, not frozen by the cursor.
 Reading never recovers leases, changes event state, appends audit/outbox rows
 or sends anything to a device.
+
+## Additive publication summary
+
+auditDelivery contains totalCount, pendingCount, deliveredCount, leasedCount and
+nullable lastAcknowledgedAt. It is computed from validated selected request audit
+delivery evidence in the same transaction as the history page. totalCount equals
+the physical transition count (1..3); pendingCount+deliveredCount=totalCount and
+leasedCount is included in pendingCount. lastAcknowledgedAt is non-null exactly
+when at least one transition publication has a durable acknowledgement.
+
+This summary is independent of physical status and physical attemptCount. A
+physical Unknown can have every audit transition acknowledged. An expired
+publication lease remains pending and is never recovered by reading. Missing or
+corrupt selected metadata makes the page unavailable rather than yielding zeros;
+foreign-owner evidence is not inspected or exposed.
+
+Older responses may omit auditDelivery. The updated client preserves that absence
+as unknown coverage, never as an empty/acknowledged queue. A present malformed or
+null summary is rejected. Existing clients project the original fields and ignore
+the additive extension. Pages can observe different publication times even though
+their request high-water boundary is stable; refresh starts a new observation.
 
 The timeline is Pending(0), optionally Dispatching(1), then Dispatched(1) or
 Unknown(1); pre-send Failed(0) follows Pending(0). A nonterminal timeline ends
