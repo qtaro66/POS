@@ -1,0 +1,52 @@
+# Real PostgreSQL drawer audit acceptance
+
+The runner starts and cleans its own disposable PostgreSQL 17 cluster. It cannot
+accept or target an existing connection string/database service. Never repoint the
+host at production data; use only an explicit binary directory.
+
+For Windows x64, an optional pinned bootstrap is available:
+
+```powershell
+pwsh tools/Get-PostgresAcceptanceRuntime.ps1 -Destination C:/Users/kb/AppData/Local/CodexAcceptanceTools/postgresql-17.12-2
+```
+
+The destination must be a dedicated owned cache named postgresql-17.12-2. This
+downloads public binaries only and does not install a service. PostgreSQL's
+[Windows downloads](https://www.postgresql.org/download/windows/) link to the
+[EDB binary archives](https://www.enterprisedb.com/download-postgresql-binaries).
+The pinned archive is postgresql-17.12-2-windows-x64-binaries.zip and its
+[published checksum](https://get.enterprisedb.com/postgresql/postgresql-17.12-2-windows-x64-binaries.zip.sha256)
+is `520c8c6f19abb3b31fa83ec5e486e2f769eedd7593d94e60a7cda8a5bfb4df91`.
+Do not bypass hash verification or substitute an unreviewed runtime.
+
+```powershell
+pwsh tools/Test-DrawerPostgresAcceptanceProtocol.ps1
+pwsh tools/Test-DrawerPostgresAcceptance.ps1 -ListCases
+pwsh tools/Test-DrawerPostgresAcceptance.ps1 -PostgresBin C:/Users/kb/AppData/Local/CodexAcceptanceTools/postgresql-17.12-2/pgsql/bin -ReportPath .handoff/<branch-directory>/postgres-acceptance.json
+```
+
+| Canonical case | Real acceptance |
+| --- | --- |
+| MigrationReadiness | Actual migrations 1–4 and readiness SQL |
+| ImmutableEvidence | Exact duplicates/conflicts and actual immutable SQL triggers |
+| ConcurrentIdempotency | Concurrent actual sessions produce one logical audit |
+| PostgresRestart | Owned server restart retains audit and idempotency |
+| LostAcknowledgementRestart | Real SQL commit, lost HTTPS ACK, identical retry with recreated publisher/store |
+| ReadinessRecovery | Actual trigger/readiness failure retains the audit until restoration |
+| ConflictRetention | Real HTTPS conflict preserves existing Central evidence and pending Branch audit |
+| PhysicalUnknownDelivered | Three actual SQL acknowledgements cannot change a physical Unknown |
+
+Require a completed saved report matching the exact final commit and a clean
+working tree, all eight cases passed with RealPostgres=true, the observed server
+version, and RealLoopbackTls=true only for the four network cases. Dirty iteration
+or controlled-session reports are not interchangeable with this evidence. Missing
+binaries and failed/partial native runs must fail closed, not be skipped or faked.
+
+Only sanitized reports beneath ignored .handoff are retained. Do not copy native
+logs, TRX, temporary certificate/private-key files, connection strings or database
+directories into a commit/handoff. The public runtime cache is not a deployed
+PostgreSQL installation and can be reused for later tests without retaining data.
+
+See [architecture and operational boundaries](../architecture/0225-pc-pos-drawer-postgres-acceptance.md).
+No deployment, backup/power-loss or hardware readiness is implied. D21.3 approval
+is required before merge for security/verification work.
