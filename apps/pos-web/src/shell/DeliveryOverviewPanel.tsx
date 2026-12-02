@@ -8,11 +8,17 @@ const stateLabels = { Pending: 'ยังมีรายการรอยืน
 export function DataSentSummary({ reading }: { reading: FreshnessReading }) {
   if (reading.phase !== 'ready') return <span>{({ loading: 'กำลังอ่านข้อมูล', unavailable: 'อ่านข้อมูลไม่ได้', unsupported: 'ยังไม่เชื่อมต่อ' })[reading.phase]}</span>
   if (!reading.overview) return <><Timestamp value={reading.timestamp} /><small>เวลาธุรกรรมโต๊ะเดิมเท่านั้น ยังไม่ครอบคลุมคิวรายงานและงานกู้ลำดับ</small></>
-  const view = reading.overview.snapshot
-  return <div className={`delivery-summary delivery-${view.state}`}>
-    <span role="status">{stateLabels[view.state]}</span>
+  const overview = reading.overview
+  const view = overview.snapshot
+  const complete = overview.schemaVersion === 3
+  const label = complete || view.state === 'Pending' ? stateLabels[view.state] :
+    view.state === 'Current' ? 'คิวเดิมที่อ่านได้รับการยืนยันแล้ว' : 'ยังไม่มีประวัติในคิวเดิมที่อ่าน'
+  return <div className={`delivery-summary delivery-${complete ? view.state : 'partial'}`}>
+    <span role="status">{label}</span>
     <small>ธุรกรรมโต๊ะรอ {view.tableEvents.pendingCount} · รายงานรอ {view.closingReports.pendingCount} · กู้ลำดับรอ {view.replayPendingCount} · บริบทกะรอ {view.lifecycleReports.pendingCount}</small>
-    <small>ยืนยันรับล่าสุด <Timestamp value={view.lastConfirmedAt} /></small>
+    {overview.schemaVersion === 3 ? <small>ประวัติลิ้นชักรอ {overview.snapshot.drawerAudits.pendingCount}</small> :
+      <small>ภาพรวมจากบริการรุ่นเดิม ยังไม่รวม audit ลิ้นชัก</small>}
+    <small>{complete ? 'ยืนยันรับล่าสุด' : 'ยืนยันรับล่าสุดของคิวเดิม'} <Timestamp value={view.lastConfirmedAt} /></small>
     <small>อ่านคิวเมื่อ <Timestamp value={view.asOf} /></small>
   </div>
 }
@@ -31,7 +37,10 @@ function ConfigurationWarnings({ view }: { view: DeliveryOverview }) {
     {!view.tableDeliveryEnabled && (snapshot.tableEvents.pendingCount > 0 || snapshot.replayPendingCount > 0) && <p role="status">มีธุรกรรมหรืองานกู้ลำดับรอยืนยัน แต่ยังไม่ได้ตั้งค่าเปิดส่งจากฐานข้อมูลสาขานี้</p>}
     {!view.reportDeliveryEnabled && snapshot.closingReports.pendingCount > 0 && <p role="status">มีรายงานรอยืนยัน แต่ยังไม่ได้ตั้งค่าเปิดส่งรายงานของสาขานี้</p>}
     {!view.lifecycleDeliveryEnabled && snapshot.lifecycleReports.pendingCount > 0 && <p role="status">มีข้อมูลเปิดร้านและกะรอยืนยัน แต่ยังไม่ได้ตั้งค่าเปิดส่งข้อมูลส่วนนี้</p>}
-    <p>การตั้งค่าตัวส่ง: ธุรกรรมโต๊ะ {view.tableDeliveryEnabled ? 'เปิด' : 'ยังไม่เปิด'} · รายงาน {view.reportDeliveryEnabled ? 'เปิด' : 'ยังไม่เปิด'} · บริบทกะ {view.lifecycleDeliveryEnabled ? 'เปิด' : 'ยังไม่เปิด'} — ไม่ใช่การยืนยันว่าส่วนกลางพร้อมใช้งาน</p>
+    {view.schemaVersion === 3 && !view.drawerAuditDeliveryEnabled && view.snapshot.drawerAudits.pendingCount > 0 &&
+      <p role="status">มีประวัติลิ้นชักรอยืนยัน แต่ยังไม่ได้ตั้งค่าเปิดส่งประวัติของสาขานี้</p>}
+    <p>การตั้งค่าตัวส่ง: ธุรกรรมโต๊ะ {view.tableDeliveryEnabled ? 'เปิด' : 'ยังไม่เปิด'} · รายงาน {view.reportDeliveryEnabled ? 'เปิด' : 'ยังไม่เปิด'} · บริบทกะ {view.lifecycleDeliveryEnabled ? 'เปิด' : 'ยังไม่เปิด'}
+      {view.schemaVersion === 3 && <> · ประวัติลิ้นชัก {view.drawerAuditDeliveryEnabled ? 'เปิด' : 'ยังไม่เปิด'}</>} — ไม่ใช่การยืนยันว่าส่วนกลางพร้อมใช้งาน</p>
   </>
 }
 export function DeliveryOverviewPanel({ reading, onOpenReports }: { reading: FreshnessReading; onOpenReports?: (target: ReportInvestigationTarget) => void }) {
@@ -40,6 +49,7 @@ export function DeliveryOverviewPanel({ reading, onOpenReports }: { reading: Fre
     <h3>สรุปการส่งธุรกรรมและรายงาน</h3><DataSentSummary reading={reading} />
     {view ? <><ConfigurationWarnings view={view} />
       <Channel name="ธุรกรรมโต๊ะ" value={view.snapshot.tableEvents} /><Channel name="รายงานปิดกะและปิดร้าน" value={view.snapshot.closingReports} /><Channel name="ข้อมูลเปิดร้านและกะ" value={view.snapshot.lifecycleReports} />
+      {view.schemaVersion === 3 && <Channel name="ประวัติลิ้นชักไปส่วนกลาง" value={view.snapshot.drawerAudits} />}
       {onOpenReports && view.snapshot.closingReports.pendingCount > 0 && <button type="button" onClick={() => onOpenReports('base-pending')}>ตรวจสอบรายงานหลักที่รอยืนยัน</button>}
       {onOpenReports && view.snapshot.lifecycleReports.pendingCount > 0 && <button type="button" onClick={() => onOpenReports('lifecycle-pending')}>ตรวจสอบข้อมูลเปิดร้านและกะที่รอยืนยัน</button>}
       <section aria-label="งานกู้ลำดับข้อมูล"><h4>งานกู้ลำดับข้อมูล</h4><dl className="store-attribution">
@@ -48,6 +58,7 @@ export function DeliveryOverviewPanel({ reading, onOpenReports }: { reading: Fre
         <div><dt>ยืนยันรับล่าสุดของงานกู้ลำดับ</dt><dd><Timestamp value={view.snapshot.replayLastConfirmedAt} /></dd></div>
       </dl></section></> : <p>ยังยืนยันภาพรวมทุกคิวไม่ได้ ไม่ใช้เวลาธุรกรรมเดิมแทนจำนวนรายงานที่ค้างอยู่</p>}
     <p>เวลาในรายการเป็นเวลาที่บันทึกไว้ รายการอาจเปลี่ยนหลังอ่านข้อมูล และการรอหรือหมดเวลาส่งไม่ได้พิสูจน์ว่าส่วนกลางยังไม่ได้รับข้อมูล</p>
-    <p>สรุปนี้ครอบคลุมคิวธุรกรรมโต๊ะ รายงานปิดกะ/ปิดร้าน ข้อมูลเปิดร้านและกะ และงานกู้ลำดับเท่านั้น ไม่ใช่สถานะเครือข่ายหรือการซิงก์ข้อมูลทั้งหมด</p>
+    <p>สรุปนี้ครอบคลุมคิวธุรกรรมโต๊ะ รายงานปิดกะ/ปิดร้าน ข้อมูลเปิดร้านและกะ งานกู้ลำดับ{view?.schemaVersion === 2 ? ' เฉพาะส่วนที่บริการรุ่นเดิมรายงาน' : ' และบันทึกตรวจสอบลิ้นชัก'}เท่านั้น ไม่ใช่สถานะเครือข่ายหรือการซิงก์ข้อมูลทั้งหมด</p>
+    {view?.schemaVersion === 3 && <p>การยืนยันรับบันทึกลิ้นชักไม่ใช่การยืนยันว่าลิ้นชักเปิดจริง และไม่อนุญาตให้เปิดซ้ำอัตโนมัติ</p>}
   </section>
 }
