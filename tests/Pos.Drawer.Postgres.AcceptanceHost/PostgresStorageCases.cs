@@ -82,9 +82,15 @@ internal static class PostgresStorageCases
         var now = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
         var content = JsonSerializer.Serialize(new
         {
-            SchemaVersion = 1, Kind = "ManualOpen",
+            SchemaVersion = 1,
+            Kind = "ManualOpen",
             Receipt = new { SchemaVersion = 1, BranchId = branch, RequestId = request, DrawerEventId = drawer, StoreSessionId = "store", ShiftId = "shift", QueuedAt = now },
-            RequesterEmployeeId = "requester", ApproverEmployeeId = approver, DeviceId = "device", Status = "Pending", AttemptCount = 0, OccurredAt = now
+            RequesterEmployeeId = "requester",
+            ApproverEmployeeId = approver,
+            DeviceId = "device",
+            Status = "Pending",
+            AttemptCount = 0,
+            OccurredAt = now
         });
         return ManualDrawerAuditEnvelope.Create(branch, drawer + ":Pending", content,
             Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content))));
