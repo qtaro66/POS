@@ -27,6 +27,8 @@ var drawerQueueFixture = historyFixture && Environment.GetEnvironmentVariable("P
 var drawerPublicationFixture = drawerQueueFixture &&
     Environment.GetEnvironmentVariable("POS_BROWSER_DRAWER_READINESS_FIXTURE") == "1" &&
     Environment.GetEnvironmentVariable("POS_BROWSER_DRAWER_PUBLICATION_FIXTURE") == "1";
+var drawerOutcomeFixture = drawerPublicationFixture &&
+    Environment.GetEnvironmentVariable("POS_BROWSER_DRAWER_OUTCOME_FIXTURE") == "1";
 var reprintHistoryFixture = reprintFixture && Environment.GetEnvironmentVariable("POS_BROWSER_REPRINT_HISTORY_FIXTURE") == "1";
 var branch = alternate ? "BROWSER-TEST-B" : "BROWSER-TEST";
 var port = alternate ? 17445 : 17443;
@@ -164,7 +166,8 @@ try
             if (drawerPublicationFixture)
             {
                 if (fixtureDevices.Count != 1) { throw new InvalidOperationException("Publication fixture requires exactly one paired terminal."); }
-                await DrawerPublicationFixture.SeedAsync(database, branch, Employee, fixtureDevices[0]);
+                if (drawerOutcomeFixture) { await DrawerOutcomeFixture.SeedAsync(database, branch, Employee, fixtureDevices[0]); }
+                else { await DrawerPublicationFixture.SeedAsync(database, branch, Employee, fixtureDevices[0]); }
             }
         }
         await next(context);
