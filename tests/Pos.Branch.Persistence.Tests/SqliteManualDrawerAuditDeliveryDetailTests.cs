@@ -69,7 +69,7 @@ public sealed class SqliteManualDrawerAuditDeliveryDetailTests : IDisposable
         Assert.Null(await Detail(store, requester: "foreign")); Assert.Null(await Detail(store, device: "foreign")); Assert.Null(await Detail(store, branch: "foreign"));
         Assert.Null(await Detail(store, request: "00000000-0000-4000-8000-000000000099"));
         Assert.Equal(business, await Business()); Assert.Equal(before, await File.ReadAllBytesAsync(_path));
-        Assert.Equal("38", await Scalar("PRAGMA user_version;"));
+        Assert.Equal("39", await Scalar("PRAGMA user_version;"));
     }
 
     [Fact]

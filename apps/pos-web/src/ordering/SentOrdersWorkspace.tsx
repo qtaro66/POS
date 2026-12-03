@@ -6,6 +6,7 @@ import { CashReloadRecovery } from './CashReloadRecovery.tsx'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { TestCashShift } from './TestCashShift.tsx'
 import { CashSaleForm } from './CashSaleForm.tsx'
+import { CancelPaymentActions } from './CancelPaymentActions.tsx'
 import type { AcceptedBatch, SessionDetail, SessionStatus } from '../api/orderingContracts.ts'
 import { createOrderingReadController } from './readController.ts'
 import type { OrderingReadClient } from './readController.ts'
@@ -111,7 +112,12 @@ export function SentOrdersWorkspace({ client, branchLabel, preview, onLock, reco
       {!inSession && <button className="workspace-open" onClick={() => { moveFocus.current = true; setEntry({ owner: controller, sessionId: detail.session.tableSessionId }) }}>{s.openTableWorkspace}</button>}</header>
       {detail.hasOpenCancellationRequest && <p className="cancellation-notice" role="status">{s.cancellationPending}</p>}
       <div className="batch-list" role="region" aria-label={s.batches} tabIndex={0}>{detail.batches.length === 0 ? <p className="empty-state">{s.noOrders}</p> : detail.batches.map((batch, index) => <Batch key={batch.orderBatchId} batch={batch} index={index} />)}</div>
-      {!preview && client.cashStep && detail.billPreviewTotals && <CashSaleForm key={detail.session.tableSessionId}
+      {!preview && ordering && <CancelPaymentActions key={reportScope + ':' + detail.session.tableSessionId}
+        port={ordering} detail={detail} refresh={() => { void controller.refresh(); void freshness.refresh() }}>
+        {client.cashStep && detail.billPreviewTotals && <CashSaleForm key={detail.session.tableSessionId}
+          detail={detail} send={client.cashRecovery?.submit ?? client.cashStep} simulateReceipt={client.simulateReceipt} refresh={() => { void controller.refresh(); void freshness.refresh() }} />}
+      </CancelPaymentActions>}
+      {!preview && !ordering && client.cashStep && detail.billPreviewTotals && <CashSaleForm key={detail.session.tableSessionId}
         detail={detail} send={client.cashRecovery?.submit ?? client.cashStep} simulateReceipt={client.simulateReceipt} refresh={() => { void controller.refresh(); void freshness.refresh() }} />}
       <Totals detail={detail} compact={inSession} /></>}
   </section>

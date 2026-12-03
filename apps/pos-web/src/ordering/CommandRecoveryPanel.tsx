@@ -41,12 +41,12 @@ function Panel({ port, onClose }: { port: RecoveryReadPort; onClose: () => void 
     <div className="recovery-rows">{state.rows.map(row => {
       const command = row.entry.command, body = JSON.parse(command.body)
       return <article className="recovery-row" key={command.requestId} aria-label={`คำขอ ${command.requestId}`}>
-        <h3>{command.action === 'OpenTable' ? 'เปิดโต๊ะ' : 'ส่งออเดอร์'}</h3>
+        <h3>{command.action === 'OpenTable' ? 'เปิดโต๊ะ' : command.action === 'CancelPaymentRequest' ? 'ยกเลิกคำขอชำระเงิน' : 'ส่งออเดอร์'}</h3>
         <dl><div><dt>Request ID</dt><dd>{command.requestId}</dd></div>
           <div><dt>Session เดิม</dt><dd>{command.tableSessionId}</dd></div>
           <div><dt>พนักงานเดิม</dt><dd>{command.employeeId}</dd></div>
           <div><dt>เวลาสร้างคำขอ</dt><dd><time dateTime={body.context.clientCreatedAt}>{body.context.clientCreatedAt}</time></dd></div></dl>
-        {command.action === 'OpenTable' ? <p>โต๊ะที่ขอเปิด: {body.tableId}</p> : <ul aria-label="รายการในคำขอเดิม">{(body.lines as readonly OrderLine[]).map((line, index) =>
+        {command.action === 'OpenTable' ? <p>โต๊ะที่ขอเปิด: {body.tableId}</p> : command.action === 'CancelPaymentRequest' ? <p>เวอร์ชันโต๊ะเดิม: {String(body.expectedVersion)}</p> : <ul aria-label="รายการในคำขอเดิม">{(body.lines as readonly OrderLine[]).map((line, index) =>
           <li key={index}>รหัสสินค้า {line.sellableItemId} × {line.quantity} · {line.fulfillmentType === 'DineIn' ? 'ทานที่ร้าน' : 'กลับบ้าน'}
             {line.options?.map((option, optionIndex) => <p key={optionIndex}>+ {option.sellableItemId} × {option.quantity} ({option.optionGroupId})</p>)}
             {line.comment && <p>หมายเหตุ: {line.comment}</p>}

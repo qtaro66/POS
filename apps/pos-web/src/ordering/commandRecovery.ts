@@ -1,4 +1,4 @@
-import { type createOrderingClient, type CommandQueryResult, type CommandResult, type CommandSnapshot, type PreparedCommand } from '../api/orderingClient.ts'
+import { validateCommandReceipt, type createOrderingClient, type CommandQueryResult, type CommandResult, type CommandSnapshot, type PreparedCommand } from '../api/orderingClient.ts'
 import type { CommandJournal } from './commandJournal.ts'
 
 type Client = ReturnType<typeof createOrderingClient>
@@ -18,8 +18,9 @@ export function createCommandRecovery(client: Client, journal: CommandJournal) {
   }
   async function lookup(command: CommandSnapshot, signal?: AbortSignal): Promise<RecoveryOutcome<CommandQueryResult>> {
     const result = await client.commandStatus(command.requestId, signal)
-    if (result.kind === 'durable' && command.action === 'SubmitOrder' && result.response.result.tableSessionId !== command.tableSessionId) {
-      return { result: { kind: 'unavailable', reason: 'protocol' }, recoveryRecorded: true }
+    if (result.kind === 'durable') {
+      try { validateCommandReceipt(result.response, command) }
+      catch { return { result: { kind: 'unavailable', reason: 'protocol' }, recoveryRecorded: true } }
     }
     return record(command, result)
   }

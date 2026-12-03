@@ -72,6 +72,22 @@ public static class BranchOrderingHttpHandlers
         return Receipt(await runtime.Commands.RequestPaymentAsync(command, cancellationToken));
     }
 
+    public static async Task<IResult> CancelPaymentRequestAsync(ClaimsPrincipal principal, BranchCancelPaymentRequest request,
+        BranchOrderingRuntime runtime, CancellationToken cancellationToken)
+    {
+        if (!AuthenticatedBranchRequestIdentityResolver.TryResolve(principal, out var identity)) { return TypedResults.Unauthorized(); }
+        if (!AuthenticatedBranchRequestIdentityResolver.TryGetProvisionedDeviceRole(principal, out var role) || role != "PcPos")
+        {
+            return TypedResults.StatusCode(403);
+        }
+        if (request.ExpectedVersion < 1) { return InvalidRequest(); }
+        CancelPaymentRequestCommand command;
+        try { command = new(Context(request.SchemaVersion, request.Context, identity), request.ExpectedVersion); }
+        catch (ArgumentException) { return InvalidRequest(); }
+        try { return Receipt(await runtime.Commands.CancelPaymentRequestAsync(command, cancellationToken)); }
+        catch (CancelPaymentRequestIdConflictException) { return TypedResults.Conflict(new BranchOrderingError(1, "RequestIdConflict")); }
+    }
+
     public static async Task<IResult> SubmitAsync(ClaimsPrincipal principal, BranchSubmitOrderRequest request,
         BranchOrderingRuntime runtime, CancellationToken cancellationToken)
     {

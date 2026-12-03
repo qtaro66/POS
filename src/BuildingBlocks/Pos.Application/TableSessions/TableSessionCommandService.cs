@@ -8,7 +8,7 @@ using Pos.Domain.TableSessions;
 
 namespace Pos.Application.TableSessions;
 
-public sealed class TableSessionCommandService
+public sealed partial class TableSessionCommandService
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {

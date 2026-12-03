@@ -38,6 +38,8 @@ public static class SqliteBranchOrderingReadinessProbe
                 SELECT snapshot_id FROM production_order_snapshots LIMIT 0;
                 SELECT print_job_id FROM print_jobs LIMIT 0;
                 SELECT status, table_session_id FROM cancellation_requests LIMIT 0;
+                SELECT branch_id, request_id, request_json FROM cancel_payment_requests LIMIT 0;
+                SELECT branch_id, table_session_id FROM cash_sales LIMIT 0;
                 """;
             using var reader = command.ExecuteReader();
             while (reader.NextResult()) { }

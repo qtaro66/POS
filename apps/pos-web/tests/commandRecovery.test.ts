@@ -31,6 +31,51 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const missing = () => json(response('NoDurableResult'), 404)
 const command = (client: ReturnType<typeof createOrderingClient>) => client.prepareSubmitOrder('SESSION-01', [line])
 
+test('cancel-payment reload retries the same version, identity and timestamp on its own route', async () => {
+  const factory = new IDBFactory(), first = harness([new Error('Lost')])
+  const original = first.client.prepareCancelPaymentRequest('SESSION-01', 2)
+  const snapshot = first.client.snapshot(original)
+  assert.equal(snapshot.action, 'CancelPaymentRequest')
+  assert.equal(JSON.parse(snapshot.body).expectedVersion, 2)
+  await createCommandRecovery(first.client, createCommandJournal(factory)).send(original)
+  const accepted = response()
+  accepted.result.tableVersion = 3
+  const second = harness([missing(), json(accepted)])
+  const recovery = createCommandRecovery(second.client, createCommandJournal(factory))
+  assert.equal((await recovery.list()).length, 1)
+  assert.equal(second.calls.length, 0)
+  assert.equal((await recovery.retry('REQUEST-01')).result.kind, 'durable')
+  assert.equal(second.calls[1].init.body, snapshot.body)
+  assert.ok(second.calls[1].url.endsWith('/tables/cancel-payment-request'))
+  await recovery.finalize('REQUEST-01')
+  assert.equal((await recovery.list()).length, 0)
+})
+
+test('cancel-payment snapshot rejects invalid versions, injected fields and alternate actions', () => {
+  const { client } = harness(), saved = client.snapshot(client.prepareCancelPaymentRequest('SESSION-01', 2))
+  for (const expectedVersion of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, '2']) {
+    const body = JSON.stringify({ ...JSON.parse(saved.body), expectedVersion })
+    assert.throws(() => validateCommandSnapshot({ ...saved, body }))
+  }
+  assert.throws(() => validateCommandSnapshot({ ...saved, body: JSON.stringify({ ...JSON.parse(saved.body), lines: [line] }) }))
+  assert.throws(() => validateCommandSnapshot({ ...saved, action: 'SubmitOrder' }))
+})
+
+test('cancel-payment never resolves an accepted receipt with the wrong resulting state or version', async () => {
+  for (const [tableSessionStatus, tableVersion] of [['PaymentPending', 3], ['Ordering', 2], ['Completed', 3]] as const) {
+    const accepted = response()
+    accepted.result.tableSessionStatus = tableSessionStatus
+    accepted.result.tableVersion = tableVersion
+    const h = harness([json(accepted), json(accepted)]), journal = createCommandJournal(new IDBFactory())
+    const recovery = createCommandRecovery(h.client, journal)
+    assert.equal((await recovery.send(h.client.prepareCancelPaymentRequest('SESSION-01', 2))).result.kind, 'uncertain')
+    assert.equal((await recovery.recover('REQUEST-01')).result.kind, 'unavailable')
+    assert.equal((await recovery.list())[0].state, 'pending')
+    await assert.rejects(() => recovery.finalize('REQUEST-01'))
+    assert.deepEqual(h.calls.map(call => call.init.method), ['POST', 'GET'])
+  }
+})
+
 test('reload restores original bytes and credentials never enter the journal', async () => {
   const factory = new IDBFactory(), store = createCommandJournal(factory)
   const first = harness([new Error('Connection lost')])

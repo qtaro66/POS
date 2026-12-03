@@ -32,9 +32,12 @@ internal sealed partial class SqliteTableSessionCommandTransaction
             FROM table_sessions session
             JOIN bill_preview_snapshots preview ON preview.branch_id = session.branch_id
                 AND preview.table_session_id = session.table_session_id
+            JOIN command_receipts receipt ON receipt.branch_id = preview.branch_id
+                AND receipt.request_id = preview.request_id AND receipt.outcome = 'BranchAccepted'
+                AND receipt.table_version = session.version AND receipt.session_status = 'PaymentPending'
             WHERE session.branch_id = $branch AND session.table_session_id = $session
                 AND session.status = 'PaymentPending' AND session.version = $version
-            ORDER BY preview.created_at DESC, preview.snapshot_id DESC LIMIT 1;
+            LIMIT 1;
             """;
         read.Parameters.AddWithValue("$session", sessionId);
         read.Parameters.AddWithValue("$version", expectedVersion);
