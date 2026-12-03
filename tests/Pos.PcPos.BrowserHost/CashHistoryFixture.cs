@@ -10,13 +10,17 @@ using Pos.Printing.Abstractions;
 // Runs only inside the disposable BrowserTest host, before it begins accepting requests.
 internal static class CashHistoryFixture
 {
-    public static async Task SeedAsync(string database, string branch, string employee)
+    public static async Task SeedAsync(string database, string branch, string employee, int additionalCaptures = 0)
     {
+        if (additionalCaptures is not (0 or 23)) { throw new ArgumentOutOfRangeException(nameof(additionalCaptures)); }
         const string device = "TEST-HISTORY-DEVICE";
         const string originalStore = "HISTORY-STORE-ONE";
         const string firstShift = "HISTORY-SHIFT-ONE";
         const string secondShift = "HISTORY-SHIFT-TWO";
-        var clock = new FixtureClock();
+        // The larger historical dataset uses one past Bangkok day, avoiding midnight seed races.
+        var historicalDay = BranchDate(DateTimeOffset.UtcNow).AddDays(-1);
+        var clock = new FixtureClock(additionalCaptures == 0 ? null :
+            new DateTimeOffset(historicalDay.ToDateTime(new TimeOnly(12, 0)), TimeSpan.FromHours(7)).ToUniversalTime());
         var store = new SqliteTableSessionCommandStore(database);
         var commands = new TableSessionCommandService(store, clock);
         BranchCommandMetadata Metadata(string request, string session) =>
@@ -34,6 +38,16 @@ internal static class CashHistoryFixture
         await store.ExecuteStoreLifecycleAsync(branch, Lifecycle("HISTORY-CLOSE-STORE", secondShift, StoreLifecycleAction.CloseStore, 790));
         await store.ExecuteStoreLifecycleAsync(branch, Lifecycle("HISTORY-OPEN-CURRENT", "HISTORY-SHIFT-CURRENT",
             StoreLifecycleAction.OpenStore, 50, "HISTORY-STORE-CURRENT"));
+        for (var index = 1; index <= additionalCaptures; index++)
+        {
+            await Capture("PAGING-" + index.ToString("D2", CultureInfo.InvariantCulture), index % 2 == 0 ? "A02" : "A01",
+                [new("ITEM-1", 2, FulfillmentType.DineIn, "Synthetic paging capture")], false);
+        }
+        if (additionalCaptures != 0)
+        {
+            await store.ExecuteStoreLifecycleAsync(branch, Lifecycle("HISTORY-CLOSE-PAGING", "HISTORY-SHIFT-CURRENT",
+                StoreLifecycleAction.CloseStore, 50 + additionalCaptures * 200, "HISTORY-STORE-CURRENT"));
+        }
 
         await Sql("""
             INSERT INTO printer_profiles (
@@ -110,9 +124,9 @@ internal static class CashHistoryFixture
         { throw new InvalidOperationException("History fixture command rejected: " + receipt.ErrorCode); }
     }
     private static DateOnly BranchDate(DateTimeOffset now) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(now, "Asia/Bangkok").DateTime);
-    private sealed class FixtureClock : IBranchClock
+    private sealed class FixtureClock(DateTimeOffset? initial = null) : IBranchClock
     {
-        public DateTimeOffset UtcNow { get; private set; } = DateTimeOffset.UtcNow;
+        public DateTimeOffset UtcNow { get; private set; } = initial ?? DateTimeOffset.UtcNow;
         public DateTimeOffset Advance() => UtcNow = UtcNow.AddMilliseconds(10);
     }
 }

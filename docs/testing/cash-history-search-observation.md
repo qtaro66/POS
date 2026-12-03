@@ -46,6 +46,10 @@ neither layer claims transport/device proof.
 
 ## Applied-criteria extension
 
+For actual cash transaction pagination beyond the original two-capture fixture,
+also use [the dedicated paging plan](cash-history-paging-acceptance.md). The
+original seven cases below retain their separate detail/print/lock regressions.
+
 Every browser case now requires the initial successful list to show Branch
 confirmation. SourceFailure submits an empty receipt search, checks all eight
 criteria properties and then injects missing, wrong, null and ignored-receipt

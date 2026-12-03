@@ -70,7 +70,11 @@ try
             new TableRegistry(1, branch, "TEST",
                 [new("A01", "Browser table A01", "Test zone", 1), new("A02", "Browser table A02", "Test zone", 2)]),
             CancellationToken.None);
-        if (historyFixture) { await CashHistoryFixture.SeedAsync(database, branch, Employee); }
+        if (historyFixture)
+        {
+            await CashHistoryFixture.SeedAsync(database, branch, Employee,
+                Environment.GetEnvironmentVariable("POS_BROWSER_CASH_PAGING_FIXTURE") == "1" ? 23 : 0);
+        }
         if (historyFixture && Environment.GetEnvironmentVariable("POS_BROWSER_DRAWER_READINESS_FIXTURE") == "1")
         { await DrawerReadinessFixture.SeedAsync(database, branch); }
         if (reprintHistoryFixture) { await KitchenReprintHistoryFixture.SeedAsync(database, branch, SecondEmployee, Employee); }
