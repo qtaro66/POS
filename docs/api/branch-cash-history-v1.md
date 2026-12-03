@@ -29,6 +29,16 @@ or invalid values return 400. Identifiers support the existing canonical text
 IDs; a new GUID-only restriction is not imposed. Path identifiers are URL encoded.
 Receipt search is literal: percent and underscore are not SQL wildcard syntax.
 
+The PC POS client captures the supported query values before awaiting a read and
+uses that same observation to validate the response. Caller mutation cannot relax
+the original selected filters. Malformed/nonobject or unknown client query fields
+are rejected before transport. No server contract/version change is introduced.
+
+The workspace identifies the applied criteria and effective Branch-returned day
+beside successful results. Edited form controls remain an unapplied draft until
+Search; Refresh and continuation keep the applied query. Clear returns to the
+Branch-default day, and retired/failed reads cannot restore an older summary.
+
 Page shape: schemaVersion=1, branchId, asOf, effective businessDate, items and
 nullable nextCursor. Each item contains requestId, tableSessionId, receiptNumber,
 businessDate, storeSessionId, shiftId, employeeId, deviceId, capturedAt,

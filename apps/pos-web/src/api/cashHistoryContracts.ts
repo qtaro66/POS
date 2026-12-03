@@ -24,13 +24,14 @@ const amount = (value: unknown): value is number => typeof value === 'number' &&
 const equalAmount = (left: number, right: number) => Math.abs(left - right) <= 0.0000001
 function invalid(): never { throw new Error('Invalid cash history response.') }
 export function validateCashHistoryQuery(query: CashHistoryQuery): void {
-  if ((query.businessDate !== undefined && !isClosingReportDate(query.businessDate)) ||
+  if (!object(query) || Object.keys(query).some(key => !['businessDate', 'receiptNumber', 'tableSessionId', 'tableId', 'orderBatchId', 'paymentMethod', 'status', 'limit', 'cursor'].includes(key)) ||
+    (query.businessDate !== undefined && !isClosingReportDate(query.businessDate)) ||
     (query.receiptNumber !== undefined && !text(query.receiptNumber, 128)) ||
     (query.tableSessionId !== undefined && !text(query.tableSessionId)) ||
     (query.tableId !== undefined && !text(query.tableId)) || (query.orderBatchId !== undefined && !text(query.orderBatchId)) ||
-    !['All', 'Cash'].includes(query.paymentMethod === undefined ? 'All' : query.paymentMethod) ||
-    !['All', 'Completed'].includes(query.status === undefined ? 'All' : query.status) ||
-    (query.limit !== undefined && !Number.isSafeInteger(query.limit)) || (query.limit ?? 20) < 1 || (query.limit ?? 20) > 50 ||
+    (query.paymentMethod !== undefined && query.paymentMethod !== 'All' && query.paymentMethod !== 'Cash') ||
+    (query.status !== undefined && query.status !== 'All' && query.status !== 'Completed') ||
+    (query.limit !== undefined && (typeof query.limit !== 'number' || !Number.isSafeInteger(query.limit) || query.limit < 1 || query.limit > 50)) ||
     (query.cursor !== undefined && !cursor(query.cursor))) invalid()
 }
 export function parseCashHistoryItem(value: unknown): CashHistoryItem {
