@@ -10,7 +10,8 @@ and remains available when manual queue acceptance is disabled.
 
 The response is Cache-Control: no-store. No request body is accepted. Exact,
 unique query names are limit (canonical decimal 1..50, default 20), optional
-publication (exactly Pending or Delivered), and cursor
+publication (exactly Pending or Delivered), optional status (exactly Pending,
+Dispatching, Dispatched, Failed or Unknown), and cursor
 (the opaque value from the preceding page, at most 2048 characters). Unknown
 names, aliases, duplicates, empty/noncanonical values or foreign cursors return
 400 InvalidManualDrawerHistoryQuery. Incomplete/non-PcPos identity is 403.
@@ -20,7 +21,8 @@ details. An owner with no requests receives a valid empty page.
 200 returns schemaVersion=1, branchId, asOf, items and nullable nextCursor.
 Each item contains the original receipt, status, attemptCount and transitions.
 Current responses additionally include auditDelivery, an additive publication
-summary described below. SchemaVersion remains1; the route, query and cursor rules are unchanged.
+summary described below. SchemaVersion remains1; the route and existing cursor
+bindings are preserved when the new status criterion is absent.
 Receipt has schemaVersion=1, branchId, requestId, drawerEventId, storeSessionId,
 shiftId and queuedAt. Each transition has status, attemptCount and occurredAt.
 There are no PINs, private printer configuration, pulse bytes, lease details,
@@ -54,6 +56,35 @@ membership. Later pages may observe newly recorded ACKs; refresh starts a new
 filtered observation. Obvious missing audit/outbox/delivery evidence remains a
 candidate for validation in both filters, so damage cannot become a false empty
 page. This is a bounded selected-history view, not a global audit integrity scan.
+
+## Recorded command status filters
+
+Optional status selects the current validated command ledger state, independently
+of publication. When both criteria are present they are combined with AND before
+LIMIT. For example status=Unknown&publication=Delivered selects uncertain device
+commands whose audit transitions are all acknowledged. It never authorizes retry
+or proves a mechanical opening. Absence selects all current command states.
+
+Responses add nullable status echo. A client selecting status requires an exact
+echo, even on an empty page, and matching item states. Missing/mismatching echo or
+membership is unavailable; there is no silent fallback. Older responses without
+status are supported when status was not selected. Both optional echoes validate
+their own criterion; adding one does not relax the other.
+
+Status binds the cursor along with publication, owner, limit and insertion
+boundary. Exchanging, omitting or changing either selected criterion rejects the
+cursor. Absent status uses the previous publication-only cursor binding exactly.
+Command state and ACKs remain current observations within the insertion boundary,
+not an immutable snapshot; reading does not expire/recover physical leases.
+Missing selected event records fail closed rather than becoming an empty status
+result. This remains bounded selected evidence, not a global integrity scan.
+
+The UI keeps both criteria on load-more/local refresh, clears prior accumulated
+rows, expanded details and cursors on either change, and ignores late responses.
+Each selector remains usable while loading. Explicit Clear restores both to All;
+global status remount/reload and a replacement owner also start both at All.
+Combined empty results have a distinct message and unsupported filters can be
+recovered by explicitly clearing, without changing permissions or issuing a POST.
 
 ## Additive publication summary
 

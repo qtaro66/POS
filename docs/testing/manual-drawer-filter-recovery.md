@@ -41,6 +41,14 @@ An iteration report with dirty state is not final handoff evidence.
 
 ## What the plan establishes
 
+The six-case plan also covers the outcome extension in architecture0233. Every
+case combines status=Unknown with both publication groups, pages each combination,
+refreshes without losing either criterion, rejects a cursor when status is
+omitted, displays an empty Pending-command/Delivered-publication combination and
+explicitly clears both. SourceFailure rejects missing/wrong status echo and wrong
+item membership. These checks use the same46 synthetic Unknown requests; they do
+not establish that a physical device action occurred.
+
 - Pending has23 requests, including one partially acknowledged request with a
   live lease; Delivered has23 older requests behind the pending page boundary.
 - Both filtered lists page20+3; All pages20+20+6, with exact IDs/order and no
