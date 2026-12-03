@@ -9,7 +9,11 @@ export interface CashHistoryItem {
   tenderedAmount: number; appliedAmount: number; changeAmount: number; capturedPrintStatus: 'QueuedForSimulation'
   tableId?: string | null; orderBatchIds?: string[] | null
 }
-export interface CashHistoryPage { schemaVersion: 1; branchId: string; asOf: string; businessDate: string; items: CashHistoryItem[]; nextCursor: string | null }
+export interface CashHistoryCriteria {
+  businessDate: string | null; receiptNumber: string | null; tableSessionId: string | null; tableId: string | null; orderBatchId: string | null
+  paymentMethod: 'All' | 'Cash'; status: 'All' | 'Completed'; limit: number
+}
+export interface CashHistoryPage { schemaVersion: 1; branchId: string; asOf: string; businessDate: string; items: CashHistoryItem[]; nextCursor: string | null; criteria?: CashHistoryCriteria }
 export interface CashHistoryDiscount { kind: 'Percentage' | 'FixedAmount'; requestedValue: number; requestedAmount: number; appliedAmount: number }
 export interface CashHistoryBillOption { optionId: string; displayName: string; quantityPerItem: number; unitPrice: number }
 export interface CashHistoryBillLine { orderLineId: string; orderBatchId: string; sellableItemId: string; displayName: string; quantity: number; unitPrice: number; fulfillmentType: 'DineIn' | 'Takeaway'; comment: string | null; options: CashHistoryBillOption[]; grossAmount: number; discount: CashHistoryDiscount | null; netAmount: number }
@@ -61,12 +65,24 @@ export function parseCashHistoryPage(value: unknown, branchId: string, query: Ca
     !isClosingReportDate(value.businessDate) || (query.businessDate !== undefined && value.businessDate !== query.businessDate) ||
     !Array.isArray(value.items) || value.items.length > (query.limit ?? 20) || !(value.nextCursor === null || cursor(value.nextCursor)) ||
     (value.nextCursor !== null && value.items.length === 0)) invalid()
+  const expected: CashHistoryCriteria = { businessDate: query.businessDate ?? null, receiptNumber: query.receiptNumber ?? null,
+    tableSessionId: query.tableSessionId ?? null, tableId: query.tableId ?? null, orderBatchId: query.orderBatchId ?? null,
+    paymentMethod: query.paymentMethod ?? 'All', status: query.status ?? 'All', limit: query.limit ?? 20 }
+  const hasCriteria = Object.prototype.hasOwnProperty.call(value, 'criteria')
+  const filtered = expected.businessDate !== null || expected.receiptNumber !== null || expected.tableSessionId !== null ||
+    expected.tableId !== null || expected.orderBatchId !== null || expected.paymentMethod !== 'All' || expected.status !== 'All'
+  if (hasCriteria) {
+    const actual = value.criteria
+    if (!object(actual) || Object.keys(actual).length !== 8 ||
+      (Object.keys(expected) as (keyof CashHistoryCriteria)[]).some(key => !Object.prototype.hasOwnProperty.call(actual, key) || actual[key] !== expected[key])) invalid()
+  } else if (filtered) invalid()
   const items = value.items.map(parseCashHistoryItem)
   if (new Set(items.map(item => item.requestId)).size !== items.length || items.some(item => item.businessDate !== value.businessDate ||
     (query.receiptNumber !== undefined && !item.receiptNumber.includes(query.receiptNumber)) ||
     (query.tableSessionId !== undefined && item.tableSessionId !== query.tableSessionId) ||
     (query.tableId !== undefined && item.tableId !== query.tableId) || (query.orderBatchId !== undefined && !item.orderBatchIds?.includes(query.orderBatchId)))) invalid()
-  return { schemaVersion: 1, branchId, asOf: value.asOf, businessDate: value.businessDate, items, nextCursor: value.nextCursor }
+  return { schemaVersion: 1, branchId, asOf: value.asOf, businessDate: value.businessDate, items, nextCursor: value.nextCursor,
+    ...(hasCriteria ? { criteria: expected } : {}) }
 }
 export function parseCashHistoryDetail(value: unknown, branchId: string, requestId: string): CashHistoryDetail {
   if (!object(value) || value.schemaVersion !== 1 || value.branchId !== branchId || !isUtcTimestamp(value.asOf)) invalid()

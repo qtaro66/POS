@@ -7,7 +7,7 @@ it('binds original table and order batch filters to authenticated URLs and every
   const detail = cashItemizedDetail(), urls: URL[] = []
   const fetcher = vi.fn(async (url: string | URL | Request) => {
     urls.push(new URL(String(url)))
-    return new Response(JSON.stringify(cashPage([detail.transaction])), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    return new Response(JSON.stringify(cashPage([detail.transaction], null, { tableId: 'A01', orderBatchId: 'ORDER-1' })), { status: 200, headers: { 'Content-Type': 'application/json' } })
   })
   const client = createOrderingClient({ serviceOrigin: 'https://branch.example', branchId: 'branch', employeeId: 'employee', deviceId: 'device', deviceCredential: 'credential', employeeSessionToken: 'token' }, { fetch: fetcher as typeof fetch })
   expect((await client.cashHistory({ tableId: 'A01', orderBatchId: 'ORDER-1' })).kind).toBe('ok')
@@ -23,12 +23,12 @@ it.each([{ tableId: '' }, { tableId: null }, { tableId: 'x'.repeat(257) }, { ord
 })
 it('verifies filtered row metadata and keeps omitted or null legacy metadata unknown', () => {
   const detail = cashItemizedDetail()
-  expect(parseCashHistoryPage(cashPage([detail.transaction]), 'branch', { tableId: 'A01', orderBatchId: 'ORDER-1' }).items[0].orderBatchIds).toEqual(['ORDER-1'])
+  expect(parseCashHistoryPage(cashPage([detail.transaction], null, { tableId: 'A01', orderBatchId: 'ORDER-1' }), 'branch', { tableId: 'A01', orderBatchId: 'ORDER-1' }).items[0].orderBatchIds).toEqual(['ORDER-1'])
   expect(parseCashHistoryPage(cashPage(), 'branch', {}).items[0].tableId).toBeUndefined()
   expect(parseCashHistoryPage(cashPage([cashItem({ tableId: null, orderBatchIds: null })]), 'branch', {}).items[0].tableId).toBeNull()
   for (const item of [cashItem(), cashItem({ tableId: null, orderBatchIds: null }), detail.transaction]) {
-    expect(() => parseCashHistoryPage(cashPage([item]), 'branch', { tableId: 'wrong' })).toThrow()
-    expect(() => parseCashHistoryPage(cashPage([item]), 'branch', { orderBatchId: 'wrong' })).toThrow()
+    expect(() => parseCashHistoryPage(cashPage([item], null, { tableId: 'wrong' }), 'branch', { tableId: 'wrong' })).toThrow()
+    expect(() => parseCashHistoryPage(cashPage([item], null, { orderBatchId: 'wrong' }), 'branch', { orderBatchId: 'wrong' })).toThrow()
   }
   expect(() => parseCashHistoryPage(cashPage([cashItem({ orderBatchIds: ['ORDER-1', 'ORDER-1'] })]), 'branch', {})).toThrow()
 })

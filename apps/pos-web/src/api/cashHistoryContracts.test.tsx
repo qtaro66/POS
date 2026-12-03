@@ -36,7 +36,7 @@ it.each([
   { items: [cashItem({ capturedPrintStatus: 'Printed' as never })] }, { items: [cashItem({ capturedAt: 'bad' })] }, { items: [cashItem({ employeeId: 'x\u0080y' })] },
 ])('rejects ambiguous or foreign history pages %j', change => { expect(() => parseCashHistoryPage({ ...cashPage(), ...change }, 'branch', {})).toThrow() })
 it('requires returned rows to match the effective day, literal receipt filter and table filter', () => {
-  for (const query of [{ businessDate: '2026-11-23' }, { receiptNumber: '%_' }, { tableSessionId: 'other' }]) expect(() => parseCashHistoryPage(cashPage(), 'branch', query)).toThrow()
+  for (const query of [{ businessDate: '2026-11-23' }, { receiptNumber: '%_' }, { tableSessionId: 'other' }]) expect(() => parseCashHistoryPage(cashPage(undefined, null, query), 'branch', query)).toThrow()
   expect(() => parseCashHistoryPage(cashPage([], 'cursor'), 'branch', {})).toThrow()
 })
 it('rejects wrong detail identity and inconsistent captured financials instead of recomputing', () => {

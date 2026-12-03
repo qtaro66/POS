@@ -91,7 +91,9 @@ internal sealed partial class SqliteTableSessionCommandTransaction
             next = EncodeCashHistoryCursor(new(2, branchId, schemaCookie, query.BusinessDate, date, query.ReceiptNumber,
                 query.TableSessionId, query.PaymentMethod, query.Status, query.Limit, highWater, rows[^1].Sequence, query.TableId, query.OrderBatchId));
         }
-        return new(1, branchId, now, date, rows.Select(row => row.Item).ToArray(), next);
+        return new(1, branchId, now, date, rows.Select(row => row.Item).ToArray(), next,
+            new(query.BusinessDate, query.ReceiptNumber, query.TableSessionId, query.TableId, query.OrderBatchId,
+                query.PaymentMethod, query.Status, query.Limit));
     }
 
     internal async Task<CashHistoryDetail?> ReadCashHistoryDetailAsync(string branchId, string requestId,

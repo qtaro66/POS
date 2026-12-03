@@ -32,12 +32,41 @@ Receipt search is literal: percent and underscore are not SQL wildcard syntax.
 The PC POS client captures the supported query values before awaiting a read and
 uses that same observation to validate the response. Caller mutation cannot relax
 the original selected filters. Malformed/nonobject or unknown client query fields
-are rejected before transport. No server contract/version change is introduced.
+are rejected before transport. The criteria extension below keeps schemaVersion1
+and the existing route/query/cursor rules.
 
 The workspace identifies the applied criteria and effective Branch-returned day
 beside successful results. Edited form controls remain an unapplied draft until
 Search; Refresh and continuation keep the applied query. Clear returns to the
 Branch-default day, and retired/failed reads cannot restore an older summary.
+
+## Applied criteria evidence
+
+New pages add criteria with exactly eight properties:
+
+| Property | Value |
+| --- | --- |
+| businessDate | Requested date or null for Branch-default mode |
+| receiptNumber | Requested literal substring or null |
+| tableSessionId | Requested original session ID or null |
+| tableId | Requested original table ID or null |
+| orderBatchId | Requested original order batch ID or null |
+| paymentMethod | All or Cash, default All |
+| status | All or Completed, default All |
+| limit | Effective page limit, default20 |
+
+Criteria is present even on an empty page. The top-level businessDate is the
+effective observed date; criteria.businessDate remains null for an implicit query
+whose continuation is pinned to that date. The cursor and credentials are not
+criteria fields. This declaration neither changes selection nor authorizes reads.
+
+Updated clients require matching criteria whenever any search filter is selected,
+including paymentMethod=Cash or status=Completed. Missing/malformed/mismatching
+evidence is unavailable without an unfiltered fallback or automatic retry. Item
+membership and monetary checks still apply. Legacy omission is supported for All
+queries only and is shown without claiming Branch confirmation. A present null
+or malformed object is rejected even for All. Explicit Clear lets an older
+service recover to All; filtered use requires an updated service.
 
 Page shape: schemaVersion=1, branchId, asOf, effective businessDate, items and
 nullable nextCursor. Each item contains requestId, tableSessionId, receiptNumber,

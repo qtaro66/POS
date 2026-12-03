@@ -33,7 +33,7 @@ async function run(dist, caseName) {
   const directory = join(tmpdir(), 'pc-pos-browser-' + fixtureId)
   const databasePath = join(directory, 'branch.db')
   let host, browser, context, page, before, watchdog
-  let expectedSessionEnd = false, sessionEnds = 0
+  let expectedSessionEnd = false, sessionEnds = 0, cashListReads = 0
   const holds = []
   const businessWrites = [], badCache = [], external = [], pageErrors = []
   const failedCheck = code => { result.Phase = ('check-' + code.replace(/[^A-Za-z0-9._-]+/g, '-')).slice(0, 64) }
@@ -124,6 +124,7 @@ async function run(dist, caseName) {
     await list().locator(':scope > ol > li').nth(1).waitFor()
     equal(await list().locator(':scope > ol > li').count(), 2, 'two isolated history captures')
     await hasText(history().getByTestId('cash-history-applied-search'), data.one.sale.BusinessDate)
+    await hasText(history().getByTestId('cash-history-applied-search'), 'สาขายืนยันเงื่อนไขการค้นหานี้แล้ว')
     check(!(await history().innerText()).includes('ยังไม่ได้ใช้ตัวกรองที่แก้ไข'), 'initial applied search has no edited criteria')
     await hasText(history(), 'อ่านอย่างเดียว')
   }
@@ -194,6 +195,7 @@ async function run(dist, caseName) {
     page.on('pageerror', () => pageErrors.push('page error'))
     page.on('request', request => {
       const path = new URL(request.url()).pathname
+      if (path === '/api/v1/ordering/transaction-history/cash-sales') cashListReads++
       if (path === '/api/v1/ordering/session/end' && request.method() === 'POST' && expectedSessionEnd) sessionEnds++
       else if (path.startsWith('/api/v1/ordering/') && request.method() !== 'GET') businessWrites.push('ordering mutation')
     })
@@ -310,6 +312,37 @@ async function run(dist, caseName) {
         await page.unroute(printPattern, corrupt); await page.unroute(receiptPattern, fail)
         await button(print(), 'อ่านหลักฐานงานพิมพ์ใหม่').click(); await hasText(print(), 'ห้ามส่งซ้ำอัตโนมัติ')
         await button(receipt(), 'อ่านหลักฐานใบเสร็จใหม่').click(); await hasText(receipt(), 'ผลจำลองที่บันทึก: จำลองสำเร็จ')
+        stage('source-empty-criteria')
+        const listPath = '/api/v1/ordering/transaction-history/cash-sales'
+        await history().getByLabel('วันธุรกิจ', { exact: true }).fill(data.one.sale.BusinessDate)
+        await history().getByLabel('เลขใบเสร็จ', { exact: true }).fill('CRITERIA-NO-MATCH')
+        const searched = page.waitForResponse(value => new URL(value.url()).pathname === listPath)
+        await button(history(), 'ค้นหาธุรกรรม').click(); const searchedBody = await (await searched).json()
+        await hasText(list(), 'ไม่พบธุรกรรมตามตัวกรองนี้')
+        check(searchedBody.items.length === 0 && searchedBody.criteria.receiptNumber === 'CRITERIA-NO-MATCH' &&
+          searchedBody.criteria.businessDate === data.one.sale.BusinessDate && searchedBody.criteria.limit === 20 &&
+          Object.keys(searchedBody.criteria).length === 8, 'empty filtered page has complete applied criteria')
+        await hasText(history().getByTestId('cash-history-applied-search'), 'สาขายืนยันเงื่อนไขการค้นหานี้แล้ว')
+        for (const fault of ['missing-criteria', 'wrong-criteria', 'null-criteria', 'ignored-receipt']) {
+          stage('source-' + fault)
+          const pattern = /\/transaction-history\/cash-sales\?/
+          const corruptCriteria = async route => {
+            const url = new URL(route.request().url()); if (fault === 'ignored-receipt') url.searchParams.delete('receiptNumber')
+            const response = await route.fetch({ url: url.toString() }), body = await response.json()
+            if (fault === 'missing-criteria') delete body.criteria
+            if (fault === 'wrong-criteria') body.criteria.receiptNumber = 'OTHER'
+            if (fault === 'null-criteria') body.criteria = null
+            await route.fulfill({ response, json: body })
+          }
+          await page.route(pattern, corruptCriteria)
+          const reads = cashListReads
+          await button(history(), 'อ่านประวัติใหม่').click(); await hasText(list(), 'ยังอ่านประวัติธุรกรรมไม่ได้')
+          equal(await history().getByTestId('cash-history-applied-search').count(), 0, 'invalid criteria is not a successful empty result')
+          equal(cashListReads, reads + 1, 'invalid criteria does not retry or fall back')
+          await page.unroute(pattern, corruptCriteria)
+          await button(history(), 'อ่านประวัติใหม่').click(); await hasText(list(), 'ไม่พบธุรกรรมตามตัวกรองนี้')
+          await hasText(history().getByTestId('cash-history-applied-search'), 'สาขายืนยันเงื่อนไขการค้นหานี้แล้ว')
+        }
       } else if (caseName === 'StaleRead') {
         stage('stale-search-criteria')
         const oldSearch = await holdNext(/\/cash-sales\?[^#]*receiptNumber=OLD-SEARCH/)

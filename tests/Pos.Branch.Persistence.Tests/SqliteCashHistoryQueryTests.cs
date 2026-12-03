@@ -8,7 +8,7 @@ using Xunit.Abstractions;
 
 namespace Pos.Branch.Persistence.Tests;
 
-public sealed class SqliteCashHistoryQueryTests(ITestOutputHelper output) : IDisposable
+public sealed partial class SqliteCashHistoryQueryTests(ITestOutputHelper output) : IDisposable
 {
     private readonly string _path = Path.Combine(Path.GetTempPath(), $"cash-history-{Guid.NewGuid():N}.db");
     private static readonly DateTimeOffset Now = new(2026, 11, 24, 3, 0, 0, TimeSpan.Zero);
