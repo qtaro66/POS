@@ -101,7 +101,17 @@ function Results({ port, query }: { port: Port; query: CashHistoryQuery }) {
   return <div className="cash-history-split"><section aria-label="รายการธุรกรรมเงินสด">
     <h3>รายการล่าสุดก่อน</h3>
     {!read ? <p>ยังไม่เชื่อมต่อประวัติธุรกรรม</p> : !current ? <p role="status">กำลังอ่านประวัติธุรกรรม</p> : !page ? <p role="alert">ยังอ่านประวัติธุรกรรมไม่ได้ กรุณาค้นหาใหม่</p> : <>
-      <p>วันธุรกิจ {page.businessDate} · อ่านเมื่อ <Time value={page.asOf} /></p>
+      <section aria-label="เงื่อนไขผลการค้นหาที่แสดง" data-testid="cash-history-applied-search">
+        <h4>เงื่อนไขผลการค้นหาที่แสดง</h4>
+        <p>วันธุรกิจ {page.businessDate} · {query.businessDate === undefined ? 'วันเริ่มค้นหาจากสาขา' : 'วันที่ระบุในการค้นหา'} · เริ่มอ่านเมื่อ <Time value={page.asOf} /></p>
+        <p>หน้าถัดไปใช้วันธุรกิจและเงื่อนไขเดิม แต่แต่ละหน้าอาจอ่านคนละเวลา</p>
+        <dl className="store-attribution">{([
+          ['เลขใบเสร็จ', query.receiptNumber ?? 'ไม่จำกัด'], ['รหัสรอบโต๊ะ', query.tableSessionId ?? 'ไม่จำกัด'],
+          ['รหัสโต๊ะ ณ คิดเงิน', query.tableId ?? 'ไม่จำกัด'], ['รหัสชุดออเดอร์เดิม', query.orderBatchId ?? 'ไม่จำกัด'],
+          ['ช่องทางชำระ', query.paymentMethod === 'Cash' ? 'เงินสด' : 'ทั้งหมดที่รองรับ'],
+          ['สถานะธุรกรรม', query.status === 'Completed' ? 'ชำระสำเร็จ' : 'ทั้งหมดที่รองรับ'],
+        ] as const).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+      </section>
       {page.items.length === 0 ? <p>ไม่พบธุรกรรมตามตัวกรองนี้</p> : <ol className="cash-history-list">{page.items.map(item => <li key={item.requestId}>
         <button type="button" aria-pressed={selected?.requestId === item.requestId} onClick={() => setSelected(item)}>
           <strong>{item.receiptNumber}</strong><span>เงินสด · ชำระสำเร็จ · {money(item.appliedAmount)} บาท</span>
@@ -119,10 +129,14 @@ function Workspace({ port }: { port: Port }) {
   const [recordedTable, setRecordedTable] = useState(''), [batch, setBatch] = useState('')
   const [method, setMethod] = useState<'All' | 'Cash'>('All'), [status, setStatus] = useState<'All' | 'Completed'>('All')
   const [query, setQuery] = useState<CashHistoryQuery>({ limit: 20 }), [revision, setRevision] = useState(0)
+  const draft: CashHistoryQuery = { limit: 20, paymentMethod: method, status,
+    ...(day ? { businessDate: day } : {}), ...(receipt.trim() ? { receiptNumber: receipt.trim() } : {}), ...(table.trim() ? { tableSessionId: table.trim() } : {}),
+    ...(recordedTable.trim() ? { tableId: recordedTable.trim() } : {}), ...(batch.trim() ? { orderBatchId: batch.trim() } : {}) }
+  const dirty = (['businessDate', 'receiptNumber', 'tableSessionId', 'tableId', 'orderBatchId', 'paymentMethod', 'status'] as const)
+    .some(key => (draft[key] ?? (key === 'paymentMethod' || key === 'status' ? 'All' : '')) !==
+      (query[key] ?? (key === 'paymentMethod' || key === 'status' ? 'All' : '')))
   function apply(event: FormEvent) {
-    event.preventDefault(); setQuery({ limit: 20, paymentMethod: method, status,
-      ...(day ? { businessDate: day } : {}), ...(receipt.trim() ? { receiptNumber: receipt.trim() } : {}), ...(table.trim() ? { tableSessionId: table.trim() } : {}),
-      ...(recordedTable.trim() ? { tableId: recordedTable.trim() } : {}), ...(batch.trim() ? { orderBatchId: batch.trim() } : {}) }); setRevision(value => value + 1)
+    event.preventDefault(); setQuery(draft); setRevision(value => value + 1)
   }
   return <section className="panel cash-history-workspace" aria-label="ประวัติรายการชำระเงินสด">
     <header className="page-header"><h2>ประวัติธุรกรรม</h2><button type="button" onClick={() => setRevision(value => value + 1)}>อ่านประวัติใหม่</button></header>
@@ -138,6 +152,7 @@ function Workspace({ port }: { port: Port }) {
       <label>สถานะธุรกรรม<select value={status} onChange={event => setStatus(event.target.value as 'All' | 'Completed')}><option value="All">ทั้งหมดที่รองรับ</option><option value="Completed">ชำระสำเร็จ</option></select></label>
       <button type="submit">ค้นหาธุรกรรม</button><button type="button" onClick={() => { setDay(''); setReceipt(''); setTable(''); setRecordedTable(''); setBatch(''); setMethod('All'); setStatus('All'); setQuery({ limit: 20 }); setRevision(value => value + 1) }}>ล้างตัวกรองธุรกรรม</button>
     </form>
+    {dirty && <p role="status">ยังไม่ได้ใช้ตัวกรองที่แก้ไข กดค้นหาธุรกรรมเพื่อเปลี่ยนผลลัพธ์ การอ่านประวัติใหม่ยังใช้เงื่อนไขเดิม</p>}
     <Results key={JSON.stringify(query) + ':' + revision} port={port} query={query} />
   </section>
 }
