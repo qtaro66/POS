@@ -2,7 +2,8 @@ import { isCashHistoryId } from './cashHistoryContracts.ts'
 import { isUtcTimestamp } from './printAttentionContracts.ts'
 
 export type ManualDrawerHistoryStatus = 'Pending' | 'Dispatching' | 'Dispatched' | 'Failed' | 'Unknown'
-export interface ManualDrawerHistoryQuery { limit?: number; cursor?: string }
+export type ManualDrawerPublicationFilter = 'Pending' | 'Delivered'
+export interface ManualDrawerHistoryQuery { limit?: number; cursor?: string; publication?: ManualDrawerPublicationFilter }
 export interface ManualDrawerHistoryReceipt {
   schemaVersion: 1; branchId: string; requestId: string; drawerEventId: string
   storeSessionId: string; shiftId: string; queuedAt: string
@@ -17,6 +18,7 @@ export interface ManualDrawerHistoryItem {
 }
 export interface ManualDrawerHistoryPage {
   schemaVersion: 1; branchId: string; asOf: string; items: ManualDrawerHistoryItem[]; nextCursor: string | null
+  publication?: ManualDrawerPublicationFilter | null
 }
 const object = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
 const uuid = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v)
@@ -24,9 +26,10 @@ const cursor = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-
 const instant = (v: string) => v.replace(/\+00:00$/, 'Z').replace(/(?:\.(\d{1,7}))?Z$/, (_match, fraction: string | undefined) => '.' + (fraction ?? '').padEnd(7, '0') + 'Z')
 function invalid(): never { throw new Error('Invalid manual drawer history.') }
 export function validateManualDrawerHistoryQuery(query: ManualDrawerHistoryQuery) {
-  if (!object(query) || Object.keys(query).some(key => !['limit', 'cursor'].includes(key)) ||
+  if (!object(query) || Object.keys(query).some(key => !['limit', 'cursor', 'publication'].includes(key)) ||
     query.limit !== undefined && (typeof query.limit !== 'number' || !Number.isInteger(query.limit) || query.limit < 1 || query.limit > 50) ||
-    query.cursor !== undefined && !cursor(query.cursor)) invalid()
+    query.cursor !== undefined && !cursor(query.cursor) ||
+    query.publication !== undefined && query.publication !== 'Pending' && query.publication !== 'Delivered') invalid()
 }
 function status(value: unknown, count: unknown): value is ManualDrawerHistoryStatus {
   return ['Pending', 'Dispatching', 'Dispatched', 'Failed', 'Unknown'].includes(value as string) &&
@@ -49,6 +52,9 @@ export function parseManualDrawerHistory(value: unknown, branchId: string, query
   if (!isCashHistoryId(branchId) || !object(value) || value.schemaVersion !== 1 || value.branchId !== branchId ||
     !isUtcTimestamp(value.asOf) || !Array.isArray(value.items) || value.items.length > (query.limit ?? 20) ||
     !(value.nextCursor === null || cursor(value.nextCursor)) || value.nextCursor !== null && value.items.length === 0) invalid()
+  const hasPublication = Object.prototype.hasOwnProperty.call(value, 'publication')
+  const selected = query.publication ?? null
+  if (hasPublication ? value.publication !== selected : selected !== null) invalid()
   const items = value.items.map(raw => {
     if (!object(raw) || !object(raw.receipt) || !status(raw.status, raw.attemptCount) ||
       !Array.isArray(raw.transitions) || raw.transitions.length < 1 || raw.transitions.length > 3) invalid()
@@ -71,5 +77,8 @@ export function parseManualDrawerHistory(value: unknown, branchId: string, query
   })
   if (new Set(items.map(item => item.receipt.requestId)).size !== items.length ||
     new Set(items.map(item => item.receipt.drawerEventId)).size !== items.length) invalid()
-  return { schemaVersion: 1, branchId, asOf: value.asOf, items, nextCursor: value.nextCursor }
+  if (selected !== null && items.some(item => !item.auditDelivery ||
+    (selected === 'Pending' ? item.auditDelivery.pendingCount === 0 : item.auditDelivery.pendingCount !== 0))) invalid()
+  return { schemaVersion: 1, branchId, asOf: value.asOf, items, nextCursor: value.nextCursor,
+    ...(hasPublication ? { publication: selected } : {}) }
 }

@@ -9,7 +9,8 @@ status, not a manager-wide or cross-terminal audit search. Reading needs no PIN
 and remains available when manual queue acceptance is disabled.
 
 The response is Cache-Control: no-store. No request body is accepted. Exact,
-unique query names are limit (canonical decimal 1..50, default 20) and cursor
+unique query names are limit (canonical decimal 1..50, default 20), optional
+publication (exactly Pending or Delivered), and cursor
 (the opaque value from the preceding page, at most 2048 characters). Unknown
 names, aliases, duplicates, empty/noncanonical values or foreign cursors return
 400 InvalidManualDrawerHistoryQuery. Incomplete/non-PcPos identity is 403.
@@ -31,6 +32,28 @@ an ongoing page sequence; refresh starts a new sequence. Status and timeline
 are read from validated current evidence on each page, not frozen by the cursor.
 Reading never recovers leases, changes event state, appends audit/outbox rows
 or sends anything to a device.
+
+## Publication filters
+
+Omitting publication selects all owned requests. Pending selects a request with
+at least one unacknowledged audit publication, including leased/expired attempts.
+Delivered selects only requests whose audit publications are all acknowledged.
+These criteria do not select physical states: physical Unknown may be Delivered.
+Filtering is performed before the page limit, not on a partly loaded browser list.
+
+New responses echo publication as null for All or the selected canonical value.
+A filtered client requires the matching echo even on an empty page and validates
+each selected item's auditDelivery. Missing/mismatching echo, absent required
+summary or inconsistent membership is unavailable, never an unfiltered fallback.
+Legacy unfiltered responses without the echo remain readable.
+
+The cursor also binds publication. Pending, Delivered and All cursors cannot be
+exchanged; the absent/All binding remains identical to the earlier contract.
+High-water freezes request insertion boundaries, not mutable acknowledgement
+membership. Later pages may observe newly recorded ACKs; refresh starts a new
+filtered observation. Obvious missing audit/outbox/delivery evidence remains a
+candidate for validation in both filters, so damage cannot become a false empty
+page. This is a bounded selected-history view, not a global audit integrity scan.
 
 ## Additive publication summary
 
