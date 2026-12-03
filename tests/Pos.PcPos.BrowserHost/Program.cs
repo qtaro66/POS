@@ -24,6 +24,9 @@ var alternate = Environment.GetEnvironmentVariable("POS_BROWSER_ALTERNATE_BRANCH
 var historyFixture = Environment.GetEnvironmentVariable("POS_BROWSER_HISTORY_FIXTURE") == "1";
 var reprintFixture = historyFixture && Environment.GetEnvironmentVariable("POS_BROWSER_REPRINT_FIXTURE") == "1";
 var drawerQueueFixture = historyFixture && Environment.GetEnvironmentVariable("POS_BROWSER_DRAWER_QUEUE_FIXTURE") == "1";
+var drawerPublicationFixture = drawerQueueFixture &&
+    Environment.GetEnvironmentVariable("POS_BROWSER_DRAWER_READINESS_FIXTURE") == "1" &&
+    Environment.GetEnvironmentVariable("POS_BROWSER_DRAWER_PUBLICATION_FIXTURE") == "1";
 var reprintHistoryFixture = reprintFixture && Environment.GetEnvironmentVariable("POS_BROWSER_REPRINT_HISTORY_FIXTURE") == "1";
 var branch = alternate ? "BROWSER-TEST-B" : "BROWSER-TEST";
 var port = alternate ? 17445 : 17443;
@@ -144,14 +147,24 @@ try
             await using var command = connection.CreateCommand();
             command.CommandText = "SELECT device_id FROM branch_devices WHERE branch_id = $branch ORDER BY device_id;";
             command.Parameters.AddWithValue("$branch", branch);
-            await using var devices = await command.ExecuteReaderAsync(context.RequestAborted);
-            var index = 0;
-            while (await devices.ReadAsync(context.RequestAborted))
+            var fixtureDevices = new List<string>();
+            await using (var devices = await command.ExecuteReaderAsync(context.RequestAborted))
             {
-                var entry = $"BranchDeviceAuthentication:ProvisionedRoles:{index++}:";
-                builder.Configuration[entry + "BranchId"] = branch;
-                builder.Configuration[entry + "DeviceId"] = devices.GetString(0);
-                builder.Configuration[entry + "Role"] = "PcPos";
+                var index = 0;
+                while (await devices.ReadAsync(context.RequestAborted))
+                {
+                    var device = devices.GetString(0);
+                    var entry = $"BranchDeviceAuthentication:ProvisionedRoles:{index++}:";
+                    builder.Configuration[entry + "BranchId"] = branch;
+                    builder.Configuration[entry + "DeviceId"] = device;
+                    builder.Configuration[entry + "Role"] = "PcPos";
+                    fixtureDevices.Add(device);
+                }
+            }
+            if (drawerPublicationFixture)
+            {
+                if (fixtureDevices.Count != 1) { throw new InvalidOperationException("Publication fixture requires exactly one paired terminal."); }
+                await DrawerPublicationFixture.SeedAsync(database, branch, Employee, fixtureDevices[0]);
             }
         }
         await next(context);
