@@ -6,6 +6,14 @@ namespace Pos.Branch.Infrastructure.Sqlite;
 
 internal sealed partial class SqliteTableSessionCommandTransaction : ICancelPaymentRequestTransaction
 {
+    public async Task<bool> HasCashSaleRequestAsync(string branchId, string requestId, CancellationToken token)
+    {
+        using var command = CreateCommand("SELECT EXISTS(SELECT 1 FROM cash_sales WHERE branch_id = $branch AND request_id = $request);");
+        command.Parameters.AddWithValue("$branch", branchId);
+        command.Parameters.AddWithValue("$request", requestId);
+        return Convert.ToInt64(await command.ExecuteScalarAsync(token)) != 0;
+    }
+
     public async Task<bool> MatchesCancelPaymentRequestAsync(CancelPaymentRequestCommand request, CancellationToken token)
     {
         using var command = CreateCommand("SELECT request_json FROM cancel_payment_requests WHERE branch_id = $branch AND request_id = $request;");

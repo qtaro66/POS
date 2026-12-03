@@ -105,7 +105,10 @@ Business rejections use the standard durable 409 envelope, with
 `TableSessionNotFound`, `TableVersionConflict`, `InvalidTableSessionState`, or
 `PaymentAlreadyReceived`. Exact retries replay the original result after restart.
 Request bindings include the original action, identities, session, UTC timestamp
-and expected version. A reused ID with a different binding, or an ID belonging to
+and expected version. IDs already owned by a cash sale in the same branch are
+excluded, including cash sales for a different table session. Checking cash ID
+ownership and recording a new binding are atomic.
+A reused ID with a different binding, or an ID belonging to
 another action, returns 409 `{ "schemaVersion": 1, "errorCode": "RequestIdConflict" }`
 without a `result` envelope. This conflict is not a new durable receipt: the old
 record remains unchanged, and clients must not treat it as completed recovery.
