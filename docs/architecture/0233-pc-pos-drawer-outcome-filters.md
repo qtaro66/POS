@@ -15,10 +15,12 @@ Legacy responses without status remain usable for status-unfiltered requests.
 Publication and status predicates combine before LIMIT in parameterized SQL.
 No first-page client filtering or unbounded managed scan is introduced.
 
-Status is incorporated in the existing signed cursor context along with
+Status is incorporated in the existing scope-hashed cursor context along with
 publication. When absent, the context is exactly the prior publication-only
 binding, preserving old All and publication cursors. Changed/omitted status,
-publication, owner or limit cannot reuse a filtered cursor. The request high-water
+publication, owner or limit cannot reuse a filtered cursor. This hash is a
+consistency check, not a signature or authorization grant; authenticated owner
+predicates remain authoritative. The request high-water
 is stable across restart; current command state and acknowledgement membership
 can change between reads. Reads never expire/recover device or publisher leases.
 
