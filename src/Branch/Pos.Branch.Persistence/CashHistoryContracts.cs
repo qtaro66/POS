@@ -7,7 +7,9 @@ public sealed record CashHistoryItem(string RequestId, string TableSessionId, st
     string StoreSessionId, string ShiftId, string EmployeeId, string DeviceId, DateTimeOffset CapturedAt,
     string PaymentMethod, string Status, decimal TenderedAmount, decimal AppliedAmount, decimal ChangeAmount,
     string CapturedPrintStatus, string? TableId = null, IReadOnlyList<string>? OrderBatchIds = null);
+public sealed record CashHistoryCriteria(string? BusinessDate, string? ReceiptNumber, string? TableSessionId,
+    string? TableId, string? OrderBatchId, string PaymentMethod, string Status, int Limit);
 public sealed record CashHistoryPage(int SchemaVersion, string BranchId, DateTimeOffset AsOf, string BusinessDate,
-    IReadOnlyList<CashHistoryItem> Items, string? NextCursor);
+    IReadOnlyList<CashHistoryItem> Items, string? NextCursor, CashHistoryCriteria? Criteria = null);
 public sealed record CashHistoryDetail(int SchemaVersion, string BranchId, DateTimeOffset AsOf,
     CashHistoryItem Transaction, StoreBillTotals? Financials, CashHistoryBill? Bill = null);

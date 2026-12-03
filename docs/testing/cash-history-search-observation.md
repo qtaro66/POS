@@ -40,7 +40,25 @@ UI tests separately exercise cash-list pagination while controls are edited,
 first-page observation time, failed refreshed searches, canonical whitespace and
 owner replacement. Client tests hold transport and mutate/relax original queries;
 wire encoding and response checks must retain the original observation. These
-checks do not claim a new server filter echo or transport/device proof.
+checks originally did not require server filter echo. The additive evidence
+extension in architecture0236 now validates the declaration described below;
+neither layer claims transport/device proof.
+
+## Applied-criteria extension
+
+Every browser case now requires the initial successful list to show Branch
+confirmation. SourceFailure submits an empty receipt search, checks all eight
+criteria properties and then injects missing, wrong, null and ignored-receipt
+declarations. Each must remove the applied summary, show unavailable rather than
+successful empty results, issue exactly one read and recover only on explicit
+refresh. The ignored-filter case fetches a real unfiltered response from Branch
+before returning it, rather than inventing the dropped criterion's contents.
+
+Client/UI tests additionally use a legacy service response. All searches remain
+readable without fabricated confirmation; filtered empty responses are unavailable
+and explicit Clear recovers All. Present malformed evidence is never accepted as
+legacy. Persistence/API tests cover the requested/effective date distinction and
+complete echo across continuation, midnight and restart without modifying data.
 
 The browser plan retains unchanged original business/schema fingerprints, zero
 ordering mutations except the explicit session lock, no extra command PIN request,

@@ -103,6 +103,7 @@ function Results({ port, query }: { port: Port; query: CashHistoryQuery }) {
     {!read ? <p>ยังไม่เชื่อมต่อประวัติธุรกรรม</p> : !current ? <p role="status">กำลังอ่านประวัติธุรกรรม</p> : !page ? <p role="alert">ยังอ่านประวัติธุรกรรมไม่ได้ กรุณาค้นหาใหม่</p> : <>
       <section aria-label="เงื่อนไขผลการค้นหาที่แสดง" data-testid="cash-history-applied-search">
         <h4>เงื่อนไขผลการค้นหาที่แสดง</h4>
+        <p>{page.criteria ? 'สาขายืนยันเงื่อนไขการค้นหานี้แล้ว' : 'ยังไม่มีข้อมูลยืนยันเงื่อนไขการค้นหาจากสาขา'}</p>
         <p>วันธุรกิจ {page.businessDate} · {query.businessDate === undefined ? 'วันเริ่มค้นหาจากสาขา' : 'วันที่ระบุในการค้นหา'} · เริ่มอ่านเมื่อ <Time value={page.asOf} /></p>
         <p>หน้าถัดไปใช้วันธุรกิจและเงื่อนไขเดิม แต่แต่ละหน้าอาจอ่านคนละเวลา</p>
         <dl className="store-attribution">{([

@@ -22,7 +22,7 @@ it('validates against exactly the search sent even if the caller mutates every f
   const result = createOrderingClient(session, { fetch }).cashHistory(query)
   Object.assign(query, { businessDate: '2026-11-23', receiptNumber: 'OTHER', tableSessionId: 'OTHER', tableId: 'OTHER',
     orderBatchId: 'OTHER', paymentMethod: 'All', status: 'All', limit: 1, cursor: 'changed' })
-  release(response(cashPage([cashItem({ tableId: 'A01', orderBatchIds: ['ORDER-1'] })])))
+  release(response(cashPage([cashItem({ tableId: 'A01', orderBatchIds: ['ORDER-1'] })], null, original)))
   expect((await result).kind).toBe('ok')
   const url = new URL(fetch.mock.calls[0][0])
   for (const [key, value] of Object.entries(original)) expect(url.searchParams.get(key)).toBe(String(value))
@@ -33,10 +33,11 @@ it.each(['businessDate', 'receiptNumber', 'tableSessionId', 'tableId', 'orderBat
   let release!: (value: Response) => void
   const fetch = vi.fn((_url: string, _init: RequestInit) => new Promise<Response>(resolve => { release = resolve }))
   const query: CashHistoryQuery = { [key]: key === 'limit' ? 1 : key === 'businessDate' ? '2026-11-23' : 'OTHER' }
+  const original = { ...query }
   const result = createOrderingClient(session, { fetch }).cashHistory(query)
   delete query[key]
   const items = key === 'limit' ? [cashItem(), cashItem({ requestId: 'SECOND' })] : [cashItem({ tableId: 'A01', orderBatchIds: ['ORDER-1'] })]
-  release(response(cashPage(items)))
+  release(response(cashPage(items, null, original)))
   expect((await result).kind).toBe('unavailable')
   expect(fetch).toHaveBeenCalledTimes(1)
 })
