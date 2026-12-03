@@ -28,7 +28,7 @@ export interface OrderingSession {
   readonly deviceCredential: string
   readonly employeeSessionToken: string
 }
-export interface PreparedCommand { readonly requestId: string; readonly tableSessionId: string; readonly action: 'OpenTable' | 'SubmitOrder' }
+export interface PreparedCommand { readonly requestId: string; readonly tableSessionId: string; readonly action: 'OpenTable' | 'SubmitOrder' | 'CancelPaymentRequest' }
 export interface CommandScope { readonly serviceOrigin: string; readonly branchId: string; readonly deviceId: string }
 export interface CommandSnapshot extends CommandScope, PreparedCommand {
   readonly formatVersion: 1
@@ -79,7 +79,7 @@ export function snapshotOrderLines(lines: readonly OrderLine[]) {
 
 /** Local recovery format, not a Branch DTO. Reject unknown fields and noncanonical payloads. */
 export function validateCommandSnapshot(value: unknown): CommandSnapshot {
-  if (!record(value) || value.formatVersion !== 1 || !['OpenTable', 'SubmitOrder'].includes(value.action as string) || ![value.branchId, value.deviceId, value.employeeId, value.requestId, value.tableSessionId].every(id) || typeof value.serviceOrigin !== 'string' || typeof value.body !== 'string') throw new Error('Invalid command snapshot.')
+  if (!record(value) || value.formatVersion !== 1 || !['OpenTable', 'SubmitOrder', 'CancelPaymentRequest'].includes(value.action as string) || ![value.branchId, value.deviceId, value.employeeId, value.requestId, value.tableSessionId].every(id) || typeof value.serviceOrigin !== 'string' || typeof value.body !== 'string') throw new Error('Invalid command snapshot.')
   const origin = new URL(value.serviceOrigin)
   if (origin.protocol !== 'https:' || origin.origin !== value.serviceOrigin || new TextEncoder().encode(value.body).byteLength > 64 * 1024) throw new Error('Invalid command snapshot.')
   const payload: unknown = JSON.parse(value.body)
@@ -89,7 +89,9 @@ export function validateCommandSnapshot(value: unknown): CommandSnapshot {
   if (typeof clientCreatedAt !== 'string' || new Date(clientCreatedAt).toISOString() !== clientCreatedAt) throw new Error('Invalid command timestamp.')
   const fields = value.action === 'OpenTable'
     ? (id(payload.tableId) ? { tableId: payload.tableId } : null)
-    : { lines: snapshotOrderLines(payload.lines as OrderLine[]) }
+    : value.action === 'CancelPaymentRequest'
+      ? (integer(payload.expectedVersion) ? { expectedVersion: payload.expectedVersion } : null)
+      : { lines: snapshotOrderLines(payload.lines as OrderLine[]) }
   if (!fields || value.body !== JSON.stringify({ schemaVersion: 1, context: { requestId, branchId, deviceId, employeeId, tableSessionId, clientCreatedAt }, ...fields })) throw new Error('Invalid command payload.')
   const result = { formatVersion: 1 as const, serviceOrigin: value.serviceOrigin, branchId: branchId as string, deviceId: deviceId as string, employeeId: employeeId as string, requestId: requestId as string, tableSessionId: tableSessionId as string, action: value.action as PreparedCommand['action'], body: value.body }
   if (Object.keys(value).length !== Object.keys(result).length || Object.keys(value).some(key => !(key in result))) throw new Error('Invalid command snapshot fields.')
@@ -118,7 +120,12 @@ function commandResponse(body: unknown, requestId: string, expected: 'BranchAcce
 /** Validate a durable receipt before applying it to local basket state. */
 export function validateCommandReceipt(body: unknown, command: CommandSnapshot): CommandResponse {
   requireValid(record(body) && record(body.result) && (body.result.status === 'BranchAccepted' || body.result.status === 'Rejected'))
-  return commandResponse(body, command.requestId, body.result.status, command.action === 'SubmitOrder' ? command.tableSessionId : undefined)
+  const response = commandResponse(body, command.requestId, body.result.status, command.action !== 'OpenTable' ? command.tableSessionId : undefined)
+  if (command.action === 'CancelPaymentRequest' && response.result.status === 'BranchAccepted') {
+    const payload = JSON.parse(command.body) as { expectedVersion: number }
+    requireValid(response.result.tableSessionStatus === 'Ordering' && response.result.tableVersion === payload.expectedVersion + 1)
+  }
+  return response
 }
 function tables(body: unknown): ActiveTables {
   requireValid(record(body) && body.schemaVersion === 1 && body.includesAvailableTables === false && Array.isArray(body.sessions))
@@ -270,7 +277,7 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
     const body = JSON.stringify({ schemaVersion: 1, context: { requestId, ...identity, tableSessionId, clientCreatedAt: now().toISOString() }, ...payload })
     if (new TextEncoder().encode(body).byteLength > 64 * 1024) throw new Error('Ordering request exceeds 64 KiB.')
     issuedBodies.set(requestId, body)
-    prepared.set(command, { path: action === 'OpenTable' ? '/tables/open' : '/orders', body })
+    prepared.set(command, { path: action === 'OpenTable' ? '/tables/open' : action === 'CancelPaymentRequest' ? '/tables/cancel-payment-request' : '/orders', body })
     return command
   }
   return {
@@ -473,12 +480,16 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
       if (existing !== undefined && existing !== snapshot.body) throw new Error('Request identifier already has another payload.')
       const command = Object.freeze({ requestId: snapshot.requestId, tableSessionId: snapshot.tableSessionId, action: snapshot.action })
       issuedBodies.set(command.requestId, snapshot.body)
-      prepared.set(command, { path: command.action === 'OpenTable' ? '/tables/open' : '/orders', body: snapshot.body })
+      prepared.set(command, { path: command.action === 'OpenTable' ? '/tables/open' : command.action === 'CancelPaymentRequest' ? '/tables/cancel-payment-request' : '/orders', body: snapshot.body })
       return command
     },
     prepareOpenTable(tableId: string, proposedSessionId: string) {
       if (!id(tableId)) throw new Error('Invalid table identifier.')
       return prepare('OpenTable', proposedSessionId, { tableId })
+    },
+    prepareCancelPaymentRequest(tableSessionId: string, expectedVersion: number) {
+      if (!integer(expectedVersion)) throw new Error('Invalid table version.')
+      return prepare('CancelPaymentRequest', tableSessionId, { expectedVersion })
     },
     prepareSubmitOrder(tableSessionId: string, lines: readonly OrderLine[]) {
       return prepare('SubmitOrder', tableSessionId, { lines: snapshotOrderLines(lines) })
@@ -491,7 +502,8 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
       if ([400, 401, 403, 413].includes(result.status)) return { kind: 'blocked', requestId: command.requestId, httpStatus: result.status }
       if (result.status !== 200 && result.status !== 409) return { kind: 'uncertain', requestId: command.requestId, reason: 'http', httpStatus: result.status }
       try {
-        return { kind: 'durable', response: commandResponse(result.body, command.requestId, result.status === 200 ? 'BranchAccepted' : 'Rejected', command.action === 'SubmitOrder' ? command.tableSessionId : undefined) }
+        const response = commandResponse(result.body, command.requestId, result.status === 200 ? 'BranchAccepted' : 'Rejected', command.action !== 'OpenTable' ? command.tableSessionId : undefined)
+        return { kind: 'durable', response: validateCommandReceipt(response, { formatVersion: 1, ...scope, employeeId: identity.employeeId, ...command, body: saved.body }) }
       } catch { return { kind: 'uncertain', requestId: command.requestId, reason: 'protocol' } }
     },
     async commandStatus(requestId: string, signal?: AbortSignal): Promise<CommandQueryResult> {

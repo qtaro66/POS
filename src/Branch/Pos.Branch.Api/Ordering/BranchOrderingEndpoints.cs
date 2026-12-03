@@ -140,6 +140,10 @@ public static class BranchOrderingEndpoints
             .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBodySize))
             .Produces<BranchOrderingCommandResponse>().Produces<BranchOrderingCommandResponse>(409)
             .WithName("RequestBranchTablePayment");
+        group.MapPost("/tables/cancel-payment-request", BranchOrderingHttpHandlers.CancelPaymentRequestAsync)
+            .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBodySize))
+            .Produces<BranchOrderingCommandResponse>().Produces<BranchOrderingCommandResponse>(409)
+            .WithName("CancelBranchTablePaymentRequest");
         group.MapPost("/orders", BranchOrderingHttpHandlers.SubmitAsync)
             .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBodySize))
             .Produces<BranchOrderingCommandResponse>().Produces<BranchOrderingCommandResponse>(409)

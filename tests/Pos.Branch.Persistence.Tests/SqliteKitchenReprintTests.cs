@@ -225,7 +225,7 @@ public sealed partial class SqliteKitchenReprintTests : IDisposable
             DROP TABLE kitchen_reprint_audit; DROP TABLE kitchen_reprint_requests; DROP TABLE kitchen_reprint_snapshots;
             PRAGMA user_version=35;
             """));
-        await store.InitializeAsync(); Assert.Equal("38", await Scalar("PRAGMA user_version;")); Assert.Equal(before, await Business());
+        await store.InitializeAsync(); Assert.Equal("39", await Scalar("PRAGMA user_version;")); Assert.Equal(before, await Business());
         var receipt = (await store.WriteKitchenReprintAsync("branch", Command()))!;
         await Assert.ThrowsAsync<SqliteException>(() => Sql($"UPDATE print_jobs SET is_reprint=0 WHERE print_job_id='{receipt.ReprintPrintJobId}';"));
         await Assert.ThrowsAsync<SqliteException>(() => Sql($"UPDATE print_jobs SET original_print_job_id=NULL WHERE print_job_id='{receipt.ReprintPrintJobId}';"));

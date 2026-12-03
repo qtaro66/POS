@@ -12,6 +12,7 @@ per command. Responses use `Cache-Control: no-store`.
 | --- | --- | --- |
 | POST | `/tables/open` | Open or return the existing table session |
 | POST | `/orders` | Submit the entire basket as one atomic order batch |
+| POST | `/tables/cancel-payment-request` | PC POS returns an unpaid PaymentPending session to Ordering |
 | GET | `/commands/{requestId}` | Query a durable result, including line rejection details |
 | GET | `/table-sessions` | List active sessions within the authenticated branch |
 | GET | `/table-sessions/{tableSessionId}/menu` | Frozen item/option prices plus current availability |
@@ -79,6 +80,48 @@ whole batch and supplies authoritative frozen prices and routing. It continues
 to enforce current Sold Out/activation rules and the `PaymentPending` lock.
 
 ## Durable results and retry
+
+### Cancel payment request
+
+`POST /tables/cancel-payment-request` uses schema version 1, the same authenticated
+`context`, and a positive integer `expectedVersion`. It requires a provisioned
+`PcPos` terminal and the current active employee session, without another PIN.
+The server verifies branch/device/employee claims before invoking the command.
+It is available with the ordering API; the cash-sale test flag is not required.
+
+Only `PaymentPending` at exactly that table version can return to `Ordering`.
+Existing received-cash evidence blocks reopening independently of the session
+status. All other states, including `PaymentInProgress`, `PartiallyPaid` and
+`Completed`, are rejected. This command never reverses a payment or closes a table.
+
+The Branch transaction commits the request binding, durable receipt, versioned
+state transition, employee/device audit and Cloud outbox together. It preserves
+old bill-preview snapshots and queued print evidence; it creates no new print
+job, receipt, cash sale or physical action. A later `RequestPayment` captures
+a new preview after additional orders.
+
+Accepted results use the standard 200 envelope (`Ordering`, `expectedVersion + 1`).
+Business rejections use the standard durable 409 envelope, with
+`TableSessionNotFound`, `TableVersionConflict`, `InvalidTableSessionState`, or
+`PaymentAlreadyReceived`. Exact retries replay the original result after restart.
+Request bindings include the original action, identities, session, UTC timestamp
+and expected version. A reused ID with a different binding, or an ID belonging to
+another action, returns 409 `{ "schemaVersion": 1, "errorCode": "RequestIdConflict" }`
+without a `result` envelope. This conflict is not a new durable receipt: the old
+record remains unchanged, and clients must not treat it as completed recovery.
+
+The POS saves canonical request bytes in its existing credential-free IndexedDB
+journal before POST. Reload performs no mutation. The employee explicitly checks
+`GET /commands/{requestId}`; `NoDurableResult` remains unresolved. Only a subsequent
+explicit retry permits a POST, preceded by another status read, reusing the same
+bytes. Unavailable, malformed or mismatched results do not resolve the journal.
+Another employee cannot take over the pending command through this workspace.
+
+Branch schema 39 adds `cancel_payment_requests` for immutable request bindings;
+Central schema and the wire envelope version remain unchanged. Initialize the
+Branch database through the normal Branch writer before using the new route.
+
+### Existing ordering results
 
 - HTTP 200: `result.status = BranchAccepted`, returned after the existing
   transaction commits. This does not mean a printer has printed the order.
