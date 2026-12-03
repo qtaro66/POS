@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { createOrderingClient } from '../api/orderingClient.ts'
-import { parseManualDrawerHistory, type ManualDrawerHistoryItem, type ManualDrawerHistoryPage, type ManualDrawerPublicationFilter } from '../api/manualDrawerHistoryContracts.ts'
+import { parseManualDrawerHistory, type ManualDrawerHistoryItem, type ManualDrawerHistoryPage, type ManualDrawerHistoryQuery, type ManualDrawerHistoryStatus, type ManualDrawerPublicationFilter } from '../api/manualDrawerHistoryContracts.ts'
 import { ManualDrawerAuditRequestDeliveryPanel, type ManualDrawerAuditRequestDeliveryPort } from './ManualDrawerAuditRequestDeliveryPanel.tsx'
 
 export type ManualDrawerHistoryPort = Partial<Pick<ReturnType<typeof createOrderingClient>, 'manualDrawerHistory' | 'manualDrawerHistoryScope'>> & ManualDrawerAuditRequestDeliveryPort
@@ -26,7 +26,7 @@ function Row({ item, port }: { item: ManualDrawerHistoryItem; port: ManualDrawer
   </li>
 }
 function Panel({ port }: { port: ManualDrawerHistoryPort }) {
-  const [request, setRequest] = useState<{ revision: number; cursor?: string; publication?: ManualDrawerPublicationFilter }>({ revision: 0 })
+  const [request, setRequest] = useState<ManualDrawerHistoryQuery & { revision: number }>({ revision: 0 })
   const [page, setPage] = useState<ManualDrawerHistoryPage | null>(null)
   const [pending, setPending] = useState(true)
   const [failed, setFailed] = useState(false)
@@ -44,7 +44,7 @@ function Panel({ port }: { port: ManualDrawerHistoryPort }) {
       let next: ManualDrawerHistoryPage | null = null
       try {
         const query = { limit: 20, ...(request.cursor ? { cursor: request.cursor } : {}),
-          ...(request.publication ? { publication: request.publication } : {}) }
+          ...(request.publication ? { publication: request.publication } : {}), ...(request.status ? { status: request.status } : {}) }
         const result = await port.manualDrawerHistory!(query, abort.signal)
         if (result.kind === 'ok') {
           next = parseManualDrawerHistory(result.value, port.manualDrawerHistoryScope!.branchId, query)
@@ -67,26 +67,32 @@ function Panel({ port }: { port: ManualDrawerHistoryPort }) {
     generation.current++
     busy.current = true; setPending(true); setFailed(false)
     if (!cursor) { accumulated.current = null; setPage(null) }
-    setRequest(old => ({ revision: old.revision + 1, cursor, publication: old.publication }))
+    setRequest(old => ({ ...old, revision: old.revision + 1, cursor }))
   }
-  function filter(publication?: ManualDrawerPublicationFilter) {
+  function filter(criteria: Pick<ManualDrawerHistoryQuery, 'publication' | 'status'>) {
     generation.current++
     busy.current = true; setPending(true); setFailed(false)
     accumulated.current = null; setPage(null)
-    setRequest(old => ({ revision: old.revision + 1, publication }))
+    setRequest(old => ({ ...old, ...criteria, revision: old.revision + 1, cursor: undefined }))
   }
   return <section aria-label="ประวัติคำขอลิ้นชักของเครื่องนี้" className="panel" aria-busy={supported && pending}>
     <h3>ประวัติคำขอลิ้นชักของเครื่องนี้</h3><p>แต่ละหน้าอาจอ่านคนละเวลา อ่านประวัติใหม่เพื่อเริ่มตรวจข้อมูลล่าสุด</p>
     <p>แสดงเฉพาะคำขอของพนักงานที่เข้าสู่ระบบบนเครื่องนี้ เป็นประวัติที่บันทึก ไม่ใช่ผลตรวจลิ้นชักจริง และไม่มีการส่งซ้ำอัตโนมัติ</p>
     <label>การส่งประวัติ<select aria-label="การส่งประวัติ" value={request.publication ?? ''} disabled={!supported}
-      onChange={event => filter(event.target.value === '' ? undefined : event.target.value as ManualDrawerPublicationFilter)}>
+      onChange={event => filter({ publication: event.target.value === '' ? undefined : event.target.value as ManualDrawerPublicationFilter })}>
       <option value="">ทั้งหมด</option><option value="Pending">รอยืนยัน</option><option value="Delivered">ยืนยันครบ</option>
     </select></label>
-    <p>ตัวกรองนี้ใช้สถานะส่งประวัติของคำขอ ไม่ใช่ผลเปิดลิ้นชัก และไม่ใช่ยอดรวมทั้งสาขา</p>
+    <label>สถานะคำสั่งลิ้นชัก<select aria-label="สถานะคำสั่งลิ้นชัก" value={request.status ?? ''} disabled={!supported}
+      onChange={event => filter({ status: event.target.value === '' ? undefined : event.target.value as ManualDrawerHistoryStatus })}>
+      <option value="">ทั้งหมด</option>{Object.entries(labels).map(([status, label]) => <option key={status} value={status}>{label} ({status})</option>)}
+    </select></label>
+    <button type="button" disabled={!supported || !request.publication && !request.status}
+      onClick={() => filter({ publication: undefined, status: undefined })}>ล้างตัวกรองประวัติ</button>
+    <p>การส่งประวัติแยกจากสถานะคำสั่งที่บันทึก สถานะเหล่านี้ไม่ยืนยันว่าลิ้นชักเปิดจริง และไม่ใช่ยอดรวมทั้งสาขา</p>
     <button type="button" disabled={!supported || pending} onClick={() => read()}>อ่านประวัติคำขอลิ้นชักใหม่</button>
-    {!supported ? <p role="status">บริการสาขารุ่นนี้ยังไม่รองรับประวัติคำขอลิ้นชัก</p> : failed ? <p role="alert">ยังอ่านประวัติคำขอลิ้นชักไม่ได้ กรุณาอ่านใหม่{request.publication ? ' หรือเลือกทั้งหมดหากบริการสาขายังไม่รองรับตัวกรอง' : ''}</p> : <>
+    {!supported ? <p role="status">บริการสาขารุ่นนี้ยังไม่รองรับประวัติคำขอลิ้นชัก</p> : failed ? <p role="alert">ยังอ่านประวัติคำขอลิ้นชักไม่ได้ กรุณาอ่านใหม่{request.status ? ' หรือกดล้างตัวกรองประวัติหากบริการสาขายังไม่รองรับตัวกรอง' : request.publication ? ' หรือเลือกทั้งหมดหากบริการสาขายังไม่รองรับตัวกรอง' : ''}</p> : <>
       {pending && <p role="status">กำลังอ่านประวัติคำขอลิ้นชัก</p>}
-      {page && <><p>อ่านเมื่อ <time dateTime={page.asOf}>{clock.format(new Date(page.asOf))}</time></p>{page.items.length === 0 ? <p>{request.publication === 'Pending' ? 'ยังไม่มีรายการรอยืนยันในตัวกรองนี้' : request.publication === 'Delivered' ? 'ยังไม่มีรายการยืนยันครบในตัวกรองนี้' : 'ยังไม่มีคำขอลิ้นชักของพนักงานบนเครื่องนี้'}</p> : <ul>{page.items.map(item => <Row key={item.receipt.drawerEventId} item={item} port={port} />)}</ul>}
+      {page && <><p>อ่านเมื่อ <time dateTime={page.asOf}>{clock.format(new Date(page.asOf))}</time></p>{page.items.length === 0 ? <p>{request.status ? 'ยังไม่มีรายการตามสถานะคำสั่งและตัวกรองที่เลือก' : request.publication === 'Pending' ? 'ยังไม่มีรายการรอยืนยันในตัวกรองนี้' : request.publication === 'Delivered' ? 'ยังไม่มีรายการยืนยันครบในตัวกรองนี้' : 'ยังไม่มีคำขอลิ้นชักของพนักงานบนเครื่องนี้'}</p> : <ul>{page.items.map(item => <Row key={item.receipt.drawerEventId} item={item} port={port} />)}</ul>}
         {page.nextCursor && <button type="button" disabled={pending} onClick={() => read(page.nextCursor!)}>อ่านคำขอลิ้นชักเพิ่มเติม</button>}</>}
     </>}
   </section>

@@ -20,6 +20,7 @@ public static class ManualDrawerHistoryEndpoints
         var limit = 20;
         string? cursor = null;
         string? publication = null;
+        string? status = null;
         if (context.Request.ContentLength is > 0 || context.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true)
         { return InvalidQuery(); }
         foreach (var pair in context.Request.Query)
@@ -41,12 +42,17 @@ public static class ManualDrawerHistoryEndpoints
                 if (value is not ("Pending" or "Delivered")) { return InvalidQuery(); }
                 publication = value;
             }
+            else if (pair.Key == "status")
+            {
+                if (value is not ("Pending" or "Dispatching" or "Dispatched" or "Failed" or "Unknown")) { return InvalidQuery(); }
+                status = value;
+            }
             else { return InvalidQuery(); }
         }
         try
         {
             var page = await runtime.TableCommands.ReadManualDrawerHistoryAsync(identity.BranchId, identity.EmployeeId,
-                identity.DeviceId, runtime.Time.GetUtcNow(), new(limit, cursor, publication), token);
+                identity.DeviceId, runtime.Time.GetUtcNow(), new(limit, cursor, publication, status), token);
             return TypedResults.Ok(page);
         }
         catch (ArgumentException) { return InvalidQuery(); }

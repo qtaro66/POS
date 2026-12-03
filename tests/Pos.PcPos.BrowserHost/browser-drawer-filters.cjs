@@ -77,6 +77,7 @@ async function run(dist, caseName) {
     const historyPath = '/api/v1/ordering/manual-drawer/history'
     const overviewPath = '/api/v1/ordering/delivery-overview'
     const selector = () => panel().getByLabel('การส่งประวัติ', { exact: true })
+    const outcome = () => panel().getByLabel('สถานะคำสั่งลิ้นชัก', { exact: true })
     const id = index => '10000000-0000-4000-8000-' + String(index).padStart(12, '0')
     const range = (high, low) => Array.from({ length: high - low + 1 }, (_, index) => id(high - index))
     const idsOnPage = () => rows().evaluateAll(elements => elements.map(element => element.textContent.match(/10000000-0000-4000-8000-\d{12}/)[0]))
@@ -95,9 +96,10 @@ async function run(dist, caseName) {
       check(JSON.stringify(await idsOnPage()) === JSON.stringify(expected), phase)
     }
     async function pages(publication, high, low) {
+      const selectedStatus = await outcome().inputValue()
       const response = await choose(publication), body = await response.json()
       check(response.status() === 200 && response.headers()['cache-control'] === 'no-store' &&
-        body.schemaVersion === 1 && body.publication === (publication || null) && body.items.length === 20, 'filtered-wire-echo-no-store')
+        body.schemaVersion === 1 && body.publication === (publication || null) && body.status === (selectedStatus || null) && body.items.length === 20, 'filtered-wire-echo-no-store')
       check(body.items.every(item => item.status === 'Unknown' && item.attemptCount === 1 && item.transitions.length === 3 &&
         (publication !== 'Delivered' || item.auditDelivery.pendingCount === 0 && item.auditDelivery.deliveredCount === 3) &&
         (publication !== 'Pending' || item.auditDelivery.pendingCount > 0)), 'wire-publication-is-not-physical-outcome')
@@ -109,7 +111,7 @@ async function run(dist, caseName) {
           new URL(r.url()).searchParams.get('publication') === (publication || null))
         await more().click()
         const actual = await response, next = await actual.json()
-        check(actual.status() === 200 && actual.headers()['cache-control'] === 'no-store' && next.publication === (publication || null) &&
+        check(actual.status() === 200 && actual.headers()['cache-control'] === 'no-store' && next.publication === (publication || null) && next.status === (selectedStatus || null) &&
           next.items.length > 0 && next.items.length <= 20 && next.nextCursor !== cursor, 'subsequent-page-keeps-filter-cursor-no-store')
         const last = Math.max(low, high - loaded - next.items.length + 1)
         check(JSON.stringify(next.items.map(item => item.receipt.requestId)) === JSON.stringify(range(high - loaded, last)), 'subsequent-wire-membership')
@@ -145,6 +147,23 @@ async function run(dist, caseName) {
       const delivered = await pages('Delivered', 23, 1)
       await inspectDelivered(id(23))
       await pages('', 46, 1)
+      result.Phase = 'combined-outcome-filter'
+      let selected = page.waitForResponse(r => new URL(r.url()).pathname === historyPath && new URL(r.url()).searchParams.get('status') === 'Unknown')
+      await outcome().selectOption('Unknown'); await (await selected).finished()
+      await expectRows(range(46, 27), 'unknown-outcome-selects-current-ledger')
+      await pages('Pending', 46, 24); await pages('Delivered', 23, 1)
+      await refresh(); await expectRows(range(23, 4), 'combined-refresh-retains-first-page')
+      check(await outcome().inputValue() === 'Unknown' && await selector().inputValue() === 'Delivered', 'combined-refresh-retains-both-filters')
+      const combined = await api('GET', filtered('Delivered') + '&status=Unknown')
+      check(combined?.status === 200 && combined.body.status === 'Unknown' && combined.body.publication === 'Delivered', 'combined-wire-echo')
+      check((await api('GET', filtered('Delivered') + '&cursor=' + encodeURIComponent(combined.body.nextCursor)))?.status === 400, 'outcome-cursor-cannot-drop-status')
+      selected = page.waitForResponse(r => new URL(r.url()).pathname === historyPath && new URL(r.url()).searchParams.get('status') === 'Pending')
+      await outcome().selectOption('Pending'); const empty = await (await selected).json()
+      await panel().getByText('ยังไม่มีรายการตามสถานะคำสั่งและตัวกรองที่เลือก', { exact: true }).waitFor()
+      check(empty.status === 'Pending' && empty.publication === 'Delivered' && empty.items.length === 0 && await rows().count() === 0, 'combined-empty-is-not-unfiltered-history')
+      await panel().getByRole('button', { name: 'ล้างตัวกรองประวัติ', exact: true }).click()
+      await expectRows(range(46, 27), 'explicit-clear-restores-all')
+      check(await outcome().inputValue() === '' && await selector().inputValue() === '', 'explicit-clear-resets-both-filters')
       const totals = await api('GET', auditPath)
       check(totals?.status === 200 && totals.cache === 'no-store' && totals.body.pendingCount === 68 &&
         totals.body.deliveredCount === 70 && totals.body.leasedCount === 1, 'owned-transition-counts-not-request-counts')
@@ -167,7 +186,7 @@ async function run(dist, caseName) {
         result.Phase = 'restart'
         if (caseName === 'BranchRestart') { await stopHost(); setup = await startHost(); check(!!setup, 'restarted-host') }
         await page.reload(); await login(setup, false); await expectRows(range(46, 27), 'reload-starts-all')
-        check(await selector().inputValue() === '', 'reload-clears-filter')
+        check(await selector().inputValue() === '' && await outcome().inputValue() === '', 'reload-clears-filter')
         const continued = await api('GET', filtered('Delivered') + '&cursor=' + encodeURIComponent(delivered.nextCursor))
         check(continued?.status === 200 && continued.body.publication === 'Delivered' &&
           JSON.stringify(continued.body.items.map(item => item.receipt.requestId)) === JSON.stringify(range(3, 1)), 'filtered-cursor-survives-restart')
@@ -195,6 +214,26 @@ async function run(dist, caseName) {
           await page.unroute(glob)
           await refresh(); await expectRows(range(23, 4), 'explicit-filtered-refresh-recovers')
         }
+        for (const fault of ['missing-status', 'wrong-status', 'wrong-status-membership']) {
+          const glob = '**/manual-drawer/history**'
+          await page.route(glob, async route => {
+            if (new URL(route.request().url()).searchParams.get('status') !== 'Unknown') return route.continue()
+            const response = await route.fetch(), body = await response.json()
+            if (fault === 'missing-status') delete body.status
+            if (fault === 'wrong-status') body.status = 'Pending'
+            if (fault === 'wrong-status-membership') {
+              const item = body.items[0]; item.status = 'Pending'; item.attemptCount = 0; item.transitions = [item.transitions[0]]
+              item.auditDelivery.totalCount = 1; item.auditDelivery.deliveredCount = 1
+            }
+            return route.fulfill({ response, json: body })
+          })
+          await outcome().selectOption('Unknown'); await panel().getByRole('alert').waitFor()
+          check(await rows().count() === 0 && await outcome().inputValue() === 'Unknown', 'invalid-outcome-evidence-is-not-successful-history')
+          await page.unroute(glob)
+          await panel().getByRole('button', { name: 'ล้างตัวกรองประวัติ', exact: true }).click()
+          await expectRows(range(46, 27), 'clear-recovers-unsupported-outcome')
+          await choose('Delivered'); await expectRows(range(23, 4), 'publication-recovers-after-outcome-fault')
+        }
       }
       if (caseName === 'FilterRace') {
         result.Phase = 'late-filter-response'
@@ -220,7 +259,7 @@ async function run(dist, caseName) {
         result.Phase = 'owner-isolation'
         await button('ล็อกหน้าจอ').click(); await login({ ...setup, pin: '000001' }, false)
         await panel().getByText('ยังไม่มีคำขอลิ้นชักของพนักงานบนเครื่องนี้', { exact: true }).waitFor()
-        check(await selector().inputValue() === '' && await rows().count() === 0, 'new-owner-resets-and-hides-rows')
+        check(await selector().inputValue() === '' && await outcome().inputValue() === '' && await rows().count() === 0, 'new-owner-resets-and-hides-rows')
         for (const publication of ['Pending', 'Delivered']) {
           const other = await api('GET', filtered(publication))
           check(other?.status === 200 && other.body.publication === publication && other.body.items.length === 0 && other.body.nextCursor === null, 'foreign-filter-is-empty')

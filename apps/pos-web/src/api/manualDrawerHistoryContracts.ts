@@ -3,7 +3,7 @@ import { isUtcTimestamp } from './printAttentionContracts.ts'
 
 export type ManualDrawerHistoryStatus = 'Pending' | 'Dispatching' | 'Dispatched' | 'Failed' | 'Unknown'
 export type ManualDrawerPublicationFilter = 'Pending' | 'Delivered'
-export interface ManualDrawerHistoryQuery { limit?: number; cursor?: string; publication?: ManualDrawerPublicationFilter }
+export interface ManualDrawerHistoryQuery { limit?: number; cursor?: string; publication?: ManualDrawerPublicationFilter; status?: ManualDrawerHistoryStatus }
 export interface ManualDrawerHistoryReceipt {
   schemaVersion: 1; branchId: string; requestId: string; drawerEventId: string
   storeSessionId: string; shiftId: string; queuedAt: string
@@ -19,6 +19,7 @@ export interface ManualDrawerHistoryItem {
 export interface ManualDrawerHistoryPage {
   schemaVersion: 1; branchId: string; asOf: string; items: ManualDrawerHistoryItem[]; nextCursor: string | null
   publication?: ManualDrawerPublicationFilter | null
+  status?: ManualDrawerHistoryStatus | null
 }
 const object = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
 const uuid = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v)
@@ -26,10 +27,11 @@ const cursor = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-
 const instant = (v: string) => v.replace(/\+00:00$/, 'Z').replace(/(?:\.(\d{1,7}))?Z$/, (_match, fraction: string | undefined) => '.' + (fraction ?? '').padEnd(7, '0') + 'Z')
 function invalid(): never { throw new Error('Invalid manual drawer history.') }
 export function validateManualDrawerHistoryQuery(query: ManualDrawerHistoryQuery) {
-  if (!object(query) || Object.keys(query).some(key => !['limit', 'cursor', 'publication'].includes(key)) ||
+  if (!object(query) || Object.keys(query).some(key => !['limit', 'cursor', 'publication', 'status'].includes(key)) ||
     query.limit !== undefined && (typeof query.limit !== 'number' || !Number.isInteger(query.limit) || query.limit < 1 || query.limit > 50) ||
     query.cursor !== undefined && !cursor(query.cursor) ||
-    query.publication !== undefined && query.publication !== 'Pending' && query.publication !== 'Delivered') invalid()
+    query.publication !== undefined && query.publication !== 'Pending' && query.publication !== 'Delivered' ||
+    query.status !== undefined && (typeof query.status !== 'string' || !['Pending', 'Dispatching', 'Dispatched', 'Failed', 'Unknown'].includes(query.status))) invalid()
 }
 function status(value: unknown, count: unknown): value is ManualDrawerHistoryStatus {
   return ['Pending', 'Dispatching', 'Dispatched', 'Failed', 'Unknown'].includes(value as string) &&
@@ -55,6 +57,9 @@ export function parseManualDrawerHistory(value: unknown, branchId: string, query
   const hasPublication = Object.prototype.hasOwnProperty.call(value, 'publication')
   const selected = query.publication ?? null
   if (hasPublication ? value.publication !== selected : selected !== null) invalid()
+  const hasStatus = Object.prototype.hasOwnProperty.call(value, 'status')
+  const selectedStatus = query.status ?? null
+  if (hasStatus ? value.status !== selectedStatus : selectedStatus !== null) invalid()
   const items = value.items.map(raw => {
     if (!object(raw) || !object(raw.receipt) || !status(raw.status, raw.attemptCount) ||
       !Array.isArray(raw.transitions) || raw.transitions.length < 1 || raw.transitions.length > 3) invalid()
@@ -79,6 +84,7 @@ export function parseManualDrawerHistory(value: unknown, branchId: string, query
     new Set(items.map(item => item.receipt.drawerEventId)).size !== items.length) invalid()
   if (selected !== null && items.some(item => !item.auditDelivery ||
     (selected === 'Pending' ? item.auditDelivery.pendingCount === 0 : item.auditDelivery.pendingCount !== 0))) invalid()
+  if (selectedStatus !== null && items.some(item => item.status !== selectedStatus)) invalid()
   return { schemaVersion: 1, branchId, asOf: value.asOf, items, nextCursor: value.nextCursor,
-    ...(hasPublication ? { publication: selected } : {}) }
+    ...(hasPublication ? { publication: selected } : {}), ...(hasStatus ? { status: selectedStatus } : {}) }
 }

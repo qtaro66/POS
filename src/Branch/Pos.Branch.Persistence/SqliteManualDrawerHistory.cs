@@ -19,9 +19,13 @@ internal sealed partial class SqliteTableSessionCommandTransaction
         ValidateHistoryPrintQuery(new(query.Limit, query.Cursor));
         if (query.Publication is not (null or "Pending" or "Delivered"))
         { throw new ArgumentException("Invalid drawer history publication filter.", nameof(query)); }
+        if (query.Status is not (null or "Pending" or "Dispatching" or "Dispatched" or "Failed" or "Unknown"))
+        { throw new ArgumentException("Invalid drawer history status filter.", nameof(query)); }
+        // Preserve every previous publication-only cursor binding when status is absent.
+        var filterScope = query.Status is null ? query.Publication : $"status={query.Status};publication={query.Publication}";
         var cookie = await HistoryPrintSchemaCookie(token);
         var cursor = query.Cursor is null ? null : DecodeHistoryPrintCursor(query.Cursor, branchId, requesterEmployeeId,
-            deviceId, "", "ManualDrawerHistory", query.Publication, query.Limit, cookie);
+            deviceId, "", "ManualDrawerHistory", filterScope, query.Limit, cookie);
         const string scope = "branch_id=$branch AND requester_employee_id=$requester AND device_id=$device";
         using var maximum = CreateCommand($"SELECT COALESCE(MAX(rowid),0) FROM manual_drawer_requests WHERE {scope};");
         maximum.Parameters.AddWithValue("$branch", branchId);
@@ -31,6 +35,9 @@ internal sealed partial class SqliteTableSessionCommandTransaction
         using var read = CreateCommand($"""
             SELECT rowid,request_id FROM manual_drawer_requests r WHERE {scope}
                 AND rowid<=$high AND ($before IS NULL OR rowid<$before)
+                AND ($status IS NULL
+                    OR NOT EXISTS (SELECT 1 FROM manual_drawer_events e WHERE e.drawer_event_id=r.drawer_event_id)
+                    OR EXISTS (SELECT 1 FROM manual_drawer_events e WHERE e.drawer_event_id=r.drawer_event_id AND e.status=$status))
                 AND ($publication IS NULL
                     OR NOT EXISTS (SELECT 1 FROM manual_drawer_audit a WHERE a.drawer_event_id=r.drawer_event_id AND a.status='Pending')
                     OR EXISTS (
@@ -54,6 +61,7 @@ internal sealed partial class SqliteTableSessionCommandTransaction
         read.Parameters.AddWithValue("$requester", requesterEmployeeId);
         read.Parameters.AddWithValue("$device", deviceId);
         read.Parameters.AddWithValue("$publication", (object?)query.Publication ?? DBNull.Value);
+        read.Parameters.AddWithValue("$status", (object?)query.Status ?? DBNull.Value);
         BindHistoryPrintPage(read, query.Limit, high, cursor?.Before);
         var selected = new List<(long Row, string Request)>();
         await using (var reader = await read.ExecuteReaderAsync(token))
@@ -71,13 +79,14 @@ internal sealed partial class SqliteTableSessionCommandTransaction
         {
             selected.RemoveAt(selected.Count - 1);
             next = EncodeHistoryPrintCursor(new(1, HistoryPrintScopeHash(branchId, requesterEmployeeId, deviceId,
-                "", "ManualDrawerHistory", query.Publication), query.Limit, cookie, high, selected[^1].Row));
+                "", "ManualDrawerHistory", filterScope), query.Limit, cookie, high, selected[^1].Row));
         }
         var items = new List<ManualDrawerHistoryItem>();
         foreach (var (_, request) in selected)
         {
             var record = await ReadDrawerRecordAsync(branchId, request, token) ?? throw InvalidDrawerEvent();
-            if (record.Command.RequesterEmployeeId != requesterEmployeeId || record.Command.DeviceId != deviceId)
+            if (record.Command.RequesterEmployeeId != requesterEmployeeId || record.Command.DeviceId != deviceId ||
+                query.Status is not null && record.Status != query.Status)
             { throw InvalidDrawerEvent(); }
             using var audit = CreateCommand("SELECT content_json FROM manual_drawer_audit WHERE drawer_event_id=$event ORDER BY rowid;");
             audit.Parameters.AddWithValue("$event", record.Receipt.DrawerEventId);
@@ -105,6 +114,6 @@ internal sealed partial class SqliteTableSessionCommandTransaction
                 delivery.Items.Select(entry => entry.AcknowledgedAt).Max());
             items.Add(new(record.Receipt, record.Status, record.Count, transitions, publication));
         }
-        return new(1, branchId, now, items, next, query.Publication);
+        return new(1, branchId, now, items, next, query.Publication, query.Status);
     }
 }

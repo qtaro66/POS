@@ -298,10 +298,12 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
       try { validateManualDrawerHistoryQuery(query) } catch { return { kind: 'unavailable', reason: 'protocol' } }
       const observation: ManualDrawerHistoryQuery = { limit: query.limit ?? 20,
         ...(query.cursor !== undefined ? { cursor: query.cursor } : {}),
-        ...(query.publication !== undefined ? { publication: query.publication } : {}) }
+        ...(query.publication !== undefined ? { publication: query.publication } : {}),
+        ...(query.status !== undefined ? { status: query.status } : {}) }
       const parameters = new URLSearchParams({ limit: String(observation.limit) })
       if (observation.cursor !== undefined) parameters.set('cursor', observation.cursor)
       if (observation.publication !== undefined) parameters.set('publication', observation.publication)
+      if (observation.status !== undefined) parameters.set('status', observation.status)
       const result = await request(`/manual-drawer/history?${parameters}`, 'GET', undefined, signal)
       if ('reason' in result) return { kind: 'unavailable', reason: result.reason }
       if (result.status !== 200) return { kind: 'unavailable', reason: 'http', httpStatus: result.status }
