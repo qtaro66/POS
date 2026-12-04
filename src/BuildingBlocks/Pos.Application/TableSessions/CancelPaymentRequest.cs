@@ -11,6 +11,7 @@ public interface ICancelPaymentRequestTransaction
     Task<bool> MatchesCancelPaymentRequestAsync(CancelPaymentRequestCommand command, CancellationToken token);
     Task AddCancelPaymentRequestAsync(CancelPaymentRequestCommand command, CancellationToken token);
     Task<bool> HasReceivedPaymentAsync(string branchId, TableSessionId sessionId, CancellationToken token);
+    Task<bool> HasCashSaleRequestAsync(string branchId, string requestId, CancellationToken token);
 }
 
 public sealed partial class TableSessionCommandService
@@ -34,6 +35,10 @@ public sealed partial class TableSessionCommandService
                 throw new CancelPaymentRequestIdConflictException();
             }
 
+            if (await payment.HasCashSaleRequestAsync(metadata.BranchId, metadata.RequestId, token))
+            {
+                throw new CancelPaymentRequestIdConflictException();
+            }
             await payment.AddCancelPaymentRequestAsync(command, token);
             var session = await transaction.FindSessionAsync(metadata.BranchId, metadata.TableSessionId, token);
             if (session is null)

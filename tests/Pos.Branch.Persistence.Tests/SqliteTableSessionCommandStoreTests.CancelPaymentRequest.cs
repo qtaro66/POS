@@ -7,6 +7,37 @@ namespace Pos.Branch.Infrastructure.Sqlite.Tests;
 public sealed partial class SqliteTableSessionCommandStoreTests
 {
     [Theory]
+    [InlineData("BRANCH-01", true)]
+    [InlineData("BRANCH-02", false)]
+    public async Task Payment_request_cash_id_ownership_survives_restart_and_is_branch_scoped(string cashBranch, bool conflict)
+    {
+        await using var database = new TemporaryDatabase();
+        var store = await database.CreateStoreAsync();
+        await Service(store).OpenTableAsync(OpenCommand("OPEN-1", "TS-1", "A04"));
+        await Service(store).OpenTableAsync(new(Metadata("OPEN-2", "TS-2", cashBranch), TableId.From("A05")));
+        await database.ExecuteAsync($$"""
+            UPDATE table_sessions SET status='PaymentPending' WHERE table_session_id='TS-1';
+            INSERT INTO cash_sales VALUES ('{{cashBranch}}','SHARED-ID','TS-2','{}','{}');
+            """);
+        var request = new CancelPaymentRequestCommand(Metadata("SHARED-ID", "TS-1"), 1);
+        var restarted = Service(new SqliteTableSessionCommandStore(database.Path));
+        if (conflict)
+        {
+            await Assert.ThrowsAsync<CancelPaymentRequestIdConflictException>(() => restarted.CancelPaymentRequestAsync(request));
+            Assert.Equal("PaymentPending", await database.ScalarAsync<string>("SELECT status FROM table_sessions WHERE table_session_id='TS-1';"));
+            Assert.Equal(0L, await database.ScalarAsync<long>("SELECT COUNT(*) FROM cancel_payment_requests;"));
+        }
+        else
+        {
+            var result = await restarted.CancelPaymentRequestAsync(request);
+            Assert.Equal(BranchCommandOutcome.BranchAccepted, result.Outcome);
+            Assert.Equal(result, await restarted.CancelPaymentRequestAsync(request));
+        }
+        Assert.Equal(1L, await database.ScalarAsync<long>("SELECT COUNT(*) FROM cash_sales;"));
+        Assert.Equal("{}", await database.ScalarAsync<string>("SELECT result_json FROM cash_sales;"));
+    }
+
+    [Theory]
     [InlineData("cancel_payment_requests")]
     [InlineData("cash_sales")]
     public async Task Cancel_payment_missing_required_tables_fail_ordering_readiness_without_repair(string table)
