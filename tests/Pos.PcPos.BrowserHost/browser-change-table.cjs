@@ -1,9 +1,16 @@
-const cases = ['MoveFlow', 'MoveLost', 'MoveUnsent', 'MoveRestart', 'MoveOccupied']
+const boundaries = require('./browser-change-table-boundaries.cjs')
+const cases = ['MoveFlow', 'MoveLost', 'MoveUnsent', 'MoveRestart', 'MoveOccupied',
+  'MoveStatusFailure', 'MoveOwnerReplacement', 'MoveWrongReceipt', 'MoveUnsentRestart', 'MoveRequestConflict', ...boundaries.cases]
 
 async function run({ scenario, page, browser, fixture, origin, check, rows, replayHeaders, observe, restart, result }) {
+  if (boundaries.cases.includes(scenario)) {
+    await boundaries.run({ scenario, page, browser, fixture, origin, check, rows, replayHeaders, observe, result })
+    return
+  }
   const b = (tab, name) => tab.getByRole('button', { name, exact: true })
   const url = origin + '/api/v1/ordering/tables/change', pattern = '**/tables/change', posts = [], trace = []
-  const recovery = ['MoveLost', 'MoveUnsent', 'MoveRestart'].includes(scenario)
+  const recovery = ['MoveLost', 'MoveUnsent', 'MoveRestart', 'MoveStatusFailure', 'MoveOwnerReplacement', 'MoveWrongReceipt', 'MoveUnsentRestart', 'MoveRequestConflict'].includes(scenario)
+  const unsent = ['MoveUnsent', 'MoveOwnerReplacement', 'MoveUnsentRestart'].includes(scenario)
   const order = async () => {
     await b(page, 'เปิดหน้ารายการ').click()
     await page.getByRole('button', { name: /Browser test item/ }).first().click(); await b(page, 'ลงตะกร้า').click()
@@ -36,7 +43,14 @@ async function run({ scenario, page, browser, fixture, origin, check, rows, repl
     await b(other, 'เปิดโต๊ะ Browser table A02').click(); check((await opening).status(), 200)
   }
   if (recovery) await page.route(pattern, async route => {
-    if (scenario !== 'MoveUnsent') check((await route.fetch()).status(), 200)
+    if (!unsent) {
+      const response = await route.fetch(); check(response.status(), 200)
+      if (scenario === 'MoveWrongReceipt') {
+        const body = await response.json()
+        await route.fulfill({ response, json: { ...body, result: { ...body.result, tableSessionId: 'OTHER-SESSION' } } })
+        return
+      }
+    }
     await route.abort()
   })
   result.Phase = 'move-confirm'
@@ -49,17 +63,48 @@ async function run({ scenario, page, browser, fixture, origin, check, rows, repl
     await page.getByText('ยังยืนยันผลย้ายโต๊ะไม่ได้ ตรวจคำขอเดิมก่อนทำรายการใหม่', { exact: true }).waitFor()
     await page.unroute(pattern); check(posts.length, 1)
     const original = posts[0].postData(), id = posts[0].postDataJSON().context.requestId
-    if (scenario === 'MoveRestart') fixture = await restart()
-    await page.reload(); await page.getByLabel('PIN', { exact: true }).fill(fixture.pin)
+    const journal = (await boundaries.readLocal(page, 'commands')).filter(row => row.command.action === 'ChangeTable')
+    check(journal.length, 1); check(journal[0].command.body, original)
+    check(/deviceCredential|employeeSessionToken/.test(JSON.stringify(journal)), false)
+    check(rows('table_sessions')[0].table_id, unsent ? 'A01' : 'A02')
+    if (scenario === 'MoveRequestConflict') {
+      const before = JSON.stringify(rows('change_table_requests'))
+      const changed = { ...posts[0].postDataJSON(), destinationTableId: 'A01', reason: 'Different request' }
+      const conflict = await page.context().request.post(url, { headers: await replayHeaders(posts[0]), data: changed })
+      check(conflict.status(), 409); check((await conflict.json()).errorCode, 'RequestIdConflict')
+      check(conflict.headers()['cache-control'].includes('no-store'), true)
+      check(JSON.stringify(rows('change_table_requests')), before)
+    }
+    if (['MoveRestart', 'MoveUnsentRestart'].includes(scenario)) fixture = await restart()
+    await page.reload(); await page.getByLabel('PIN', { exact: true }).fill(scenario === 'MoveOwnerReplacement' ? '000001' : fixture.pin)
     await b(page, 'เข้าสู่ระบบ').click(); await b(page, 'โต๊ะ').click()
+    if (scenario === 'MoveOwnerReplacement') {
+      await page.getByText('ให้พนักงานเดิมเข้าสู่ระบบเพื่อตรวจผลย้ายโต๊ะ', { exact: true }).waitFor()
+      check(await b(page, 'ตรวจผลย้ายโต๊ะ ' + id).count(), 0)
+      check(await b(page, 'ยืนยันส่งคำขอย้ายโต๊ะเดิมซ้ำ').count(), 0)
+      check(await boundaries.readLocal(page, 'commands'), journal)
+      check(posts.length, 1)
+      await page.reload(); await page.getByLabel('PIN', { exact: true }).fill(fixture.pin)
+      await b(page, 'เข้าสู่ระบบ').click(); await b(page, 'โต๊ะ').click()
+    }
     await b(page, 'ตรวจผลย้ายโต๊ะ ' + id).waitFor(); check(trace, ['POST'])
+    if (scenario === 'MoveStatusFailure') {
+      await page.route('**/commands/*', route => route.abort())
+      await b(page, 'ตรวจผลย้ายโต๊ะ ' + id).click()
+      await page.getByText('ยังยืนยันผลย้ายโต๊ะไม่ได้ ตรวจคำขอเดิมก่อนทำรายการใหม่', { exact: true }).waitFor()
+      check(await b(page, 'ยืนยันส่งคำขอย้ายโต๊ะเดิมซ้ำ').count(), 0); check(posts.length, 1)
+      check((await boundaries.readLocal(page, 'commands')).filter(row => row.command.action === 'ChangeTable').length, 1)
+      await page.unroute('**/commands/*')
+    }
     const checked = page.waitForResponse(value => value.url().endsWith('/commands/' + id))
-    await b(page, 'ตรวจผลย้ายโต๊ะ ' + id).click(); check((await checked).status(), scenario === 'MoveUnsent' ? 404 : 200)
-    if (scenario === 'MoveUnsent') {
+    await b(page, 'ตรวจผลย้ายโต๊ะ ' + id).click(); check((await checked).status(), unsent ? 404 : 200)
+    if (unsent) {
       const retried = page.waitForResponse(value => value.url() === url)
       await b(page, 'ยืนยันส่งคำขอย้ายโต๊ะเดิมซ้ำ').click(); accepted = await retried; check(accepted.status(), 200)
       check(posts.map(value => value.postData()), [original, original]); check(trace, ['POST', 'GET', 'GET', 'POST'])
-    } else { check(posts.length, 1); check(trace, ['POST', 'GET']) }
+    } else { check(posts.length, 1); check(trace, scenario === 'MoveStatusFailure' ? ['POST', 'GET', 'GET'] : ['POST', 'GET']) }
+    await page.getByText('ย้ายโต๊ะแล้ว', { exact: true }).waitFor()
+    check((await boundaries.readLocal(page, 'commands')).filter(row => row.command.action === 'ChangeTable').length, 0)
   } else {
     accepted = await response
     check(accepted.status(), scenario === 'MoveOccupied' ? 409 : 200)
