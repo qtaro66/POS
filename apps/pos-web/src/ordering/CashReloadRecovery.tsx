@@ -1,24 +1,24 @@
 import { useState } from 'react'
 import type { OrderingReadClient } from './readController.ts'
+import { validateCashCommandArguments, parseCashSaleResult, isCashSaleRejection, isCashIdentifier } from '../api/cashSaleContracts.ts'
 
 type Send = NonNullable<OrderingReadClient['cashStep']>
 type CashArgs = Parameters<Send>
 
 export function cashRecovery(storage: Storage, identity: readonly string[], send: Send) {
+  if (identity.length !== 4 || typeof identity[0] !== 'string' || !identity[0].trim() || !identity.slice(1).every(isCashIdentifier)) throw new Error('Invalid cash recovery scope')
   const key = 'pos-pending-cash:' + JSON.stringify(identity)
+  const owner = { deviceId: identity[2], employeeId: identity[3] }
   function pending(): CashArgs | undefined {
     const raw = storage.getItem(key)
     if (raw === null) return undefined
     const args: unknown = JSON.parse(raw)
-    if (!Array.isArray(args) || args.length !== 6 || args[0] !== 'complete-cash-sale' ||
-        typeof args[1] !== 'string' || !Number.isSafeInteger(args[2]) ||
-        typeof args[3] !== 'string' || typeof args[4] !== 'string' ||
-        typeof args[5] !== 'number' || !Number.isFinite(args[5])) {
-      throw new Error('Invalid stored cash request')
-    }
+    validateCashCommandArguments(args)
+    if (args[0] !== 'complete-cash-sale') throw new Error('Invalid stored cash request')
     return args as CashArgs
   }
   async function submit(...args: CashArgs) {
+    validateCashCommandArguments(args)
     if (args[0] !== 'complete-cash-sale') return send(...args)
     const existing = pending()
     if (existing && JSON.stringify(existing) !== JSON.stringify(args)) {
@@ -26,6 +26,10 @@ export function cashRecovery(storage: Storage, identity: readonly string[], send
     }
     storage.setItem(key, JSON.stringify(args))
     const result = await send(...args)
+    try {
+      if ('status' in result && result.status === 200) parseCashSaleResult(result.body, args, owner)
+      else if ('status' in result && result.status === 409 && !isCashSaleRejection(result.body)) return { reason: 'protocol' as const }
+    } catch { return { reason: 'protocol' as const } }
     if ('status' in result && (result.status === 200 || result.status === 409) && storage.getItem(key) === JSON.stringify(args)) storage.removeItem(key)
     return result
   }

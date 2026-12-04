@@ -11,7 +11,8 @@ const { chromium } = require('playwright')
 async function run(dist, scenario) {
   const recoveryCase = ['LostResponse', 'Unsent', 'BranchRestart', 'StatusFailure', 'OwnerReplacement'].includes(scenario)
   const terminalCase = ['SecondTerminal', 'ConcurrentCancel', 'StaleVersion', 'CashWins'].includes(scenario)
-  assert.ok(scenario === 'Flow' || recoveryCase || terminalCase)
+  const cashFaultCase = ['CashWrongOwner', 'CashWrongAmounts', 'CashMalformed200', 'CashMalformed409'].includes(scenario)
+  assert.ok(scenario === 'Flow' || recoveryCase || terminalCase || cashFaultCase)
   const result = { Case: scenario, State: 'Failed', Phase: 'startup', Assertions: 0, EdgeVersion: null }
   const id = randomUUID().replaceAll('-', ''), directory = join(tmpdir(), 'pc-pos-browser-' + id)
   const origin = 'https://127.0.0.1:17443', pattern = '**/tables/cancel-payment-request'
@@ -22,7 +23,10 @@ async function run(dist, scenario) {
   const rows = table => {
     const { DatabaseSync } = require('node:sqlite')
     const db = new DatabaseSync(join(directory, 'branch.db'), { readOnly: true })
-    try { return db.prepare('SELECT * FROM "' + table + '" ORDER BY rowid').all() } finally { db.close() }
+    try {
+      db.exec('PRAGMA busy_timeout = 5000')
+      return db.prepare('SELECT * FROM "' + table + '" ORDER BY rowid').all()
+    } finally { db.close() }
   }
   async function stop() {
     if (host && host.exitCode === null && host.signalCode === null) host.kill()
@@ -270,9 +274,41 @@ async function run(dist, scenario) {
     await order()
     await button('ขอชำระเงิน').click()
     await page.getByLabel('เงินสดที่รับ').fill('250')
+    const cashPosts = []
+    page.on('request', request => { if (request.method() === 'POST' && request.url().endsWith('/tables/complete-cash-sale')) cashPosts.push(request.postData()) })
+    if (cashFaultCase) await page.route('**/tables/complete-cash-sale', async route => {
+      const original = await route.fetch(); check(original.status(), 200)
+      const captured = await original.json()
+      const changed = scenario === 'CashWrongOwner' ? { ...captured, employeeId: 'OTHER' }
+        : scenario === 'CashWrongAmounts' ? { ...captured, appliedAmount: 175 }
+          : scenario === 'CashMalformed200' ? { receiptNumber: captured.receiptNumber }
+            : { schemaVersion: 1, errorCode: 'Unexpected' }
+      await route.fulfill({ response: original, status: scenario === 'CashMalformed409' ? 409 : 200, json: changed })
+    })
     const paid = page.waitForResponse(response => response.url().endsWith('/tables/complete-cash-sale'))
     await button('ปิดบิลเงินสด (ทดสอบ)').click()
-    const response = await paid
+    let response = await paid
+    if (cashFaultCase) {
+      result.Phase = 'cash-response-recovery'
+      check(response.status(), scenario === 'CashMalformed409' ? 409 : 200)
+      await page.getByText('ยังยืนยันผลไม่ได้ ตรวจสอบสถานะก่อนทำรายการใหม่', { exact: true }).waitFor()
+      check(await page.getByText(/ใบเสร็จทดสอบ/).count(), 0)
+      const saved = await page.evaluate(() => Object.entries(sessionStorage).find(([key]) => key.startsWith('pos-pending-cash:'))?.[1])
+      check(typeof saved, 'string')
+      const originalArgs = JSON.parse(saved), originalBody = JSON.parse(cashPosts[0])
+      check(originalArgs.slice(1, 5), [originalBody.context.tableSessionId, originalBody.expectedVersion, originalBody.context.requestId, originalBody.context.clientCreatedAt])
+      check(originalArgs[5], 250)
+      await page.unroute('**/tables/complete-cash-sale')
+      await page.reload(); await signIn(fixture.pin)
+      await button('กู้ผลรับเงินจากคำขอเดิม').waitFor()
+      check(cashPosts.length, 1)
+      const recovered = page.waitForResponse(value => value.url().endsWith('/tables/complete-cash-sale'))
+      await button('กู้ผลรับเงินจากคำขอเดิม').click()
+      response = await recovered
+      await page.getByText(/ใบเสร็จทดสอบ .*เงินทอน 50/).waitFor()
+      check(cashPosts.length, 2); check(cashPosts[1], cashPosts[0])
+      check(await page.evaluate(() => Object.keys(sessionStorage).some(key => key.startsWith('pos-pending-cash:'))), false)
+    }
     check(response.status(), 200)
     const sale = await response.json()
     check(sale.appliedAmount, 200); check(sale.changeAmount, 50)
@@ -283,7 +319,12 @@ async function run(dist, scenario) {
     check(rows('print_attempts').length, 0); check(rows('manual_drawer_events').length, 0)
     check(badCache, []); check(errors, []); check(failed, false)
     result.State = 'Passed'; result.Phase = 'complete'
-  } catch { process.exitCode = 1 }
+  } catch (error) {
+    const category = error.message?.includes('database is locked') ? 'database-busy'
+      : error.code === 'ERR_ASSERTION' ? 'assertion' : error.name === 'TimeoutError' ? 'timeout' : 'runner-error'
+    result.Phase += '-' + category
+    process.exitCode = 1
+  }
   finally {
     clearTimeout(timer)
     try { await browser?.close(); await stop() }
