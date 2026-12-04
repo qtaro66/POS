@@ -9,12 +9,16 @@ const { randomUUID } = require('node:crypto')
 const { chromium } = require('playwright')
 
 async function run(dist, scenario) {
-  assert.ok(['Flow', 'LostResponse', 'Unsent', 'BranchRestart', 'StatusFailure', 'OwnerReplacement'].includes(scenario))
+  const recoveryCase = ['LostResponse', 'Unsent', 'BranchRestart', 'StatusFailure', 'OwnerReplacement'].includes(scenario)
+  const terminalCase = ['SecondTerminal', 'ConcurrentCancel', 'StaleVersion', 'CashWins'].includes(scenario)
+  assert.ok(scenario === 'Flow' || recoveryCase || terminalCase)
   const result = { Case: scenario, State: 'Failed', Phase: 'startup', Assertions: 0, EdgeVersion: null }
   const id = randomUUID().replaceAll('-', ''), directory = join(tmpdir(), 'pc-pos-browser-' + id)
   const origin = 'https://127.0.0.1:17443', pattern = '**/tables/cancel-payment-request'
   let host, closed, browser, page, timer, posts = [], failed = false
   const check = (actual, expected) => { assert.deepEqual(actual, expected); result.Assertions++ }
+  const replayHeaders = async request => Object.fromEntries(Object.entries(await request.allHeaders())
+    .filter(([name]) => ['authorization', 'x-pos-employee-session', 'content-type'].includes(name.toLowerCase())))
   const rows = table => {
     const { DatabaseSync } = require('node:sqlite')
     const db = new DatabaseSync(join(directory, 'branch.db'), { readOnly: true })
@@ -31,13 +35,14 @@ async function run(dist, scenario) {
     closed = once(host, 'close')
     host.stderr.resume()
     return new Promise((done, reject) => {
-      let pin, link
+      let pin, link, secondLink
       const lines = createInterface({ input: host.stdout })
       const timeout = setTimeout(() => reject(new Error('Fixture startup timed out')), 30000)
       lines.on('line', line => {
         if (line.startsWith('Fixture PIN: ')) pin = line.slice('Fixture PIN: '.length)
         if (line.startsWith('Fixture pairing: ')) link = line.slice('Fixture pairing: '.length)
-        if (pin && link) { clearTimeout(timeout); done({ pin, link }) }
+        if (line.startsWith('Fixture second pairing: ')) secondLink = line.slice('Fixture second pairing: '.length)
+        if (pin && link && secondLink) { clearTimeout(timeout); done({ pin, link, secondLink }) }
       })
       host.once('close', () => { clearTimeout(timeout); lines.close(); reject(new Error('Fixture stopped')) })
       host.once('error', reject)
@@ -68,10 +73,13 @@ async function run(dist, scenario) {
     page = await context.newPage(); page.setDefaultTimeout(15000)
     timer = setTimeout(() => { failed = true; void browser.close() }, 180000)
     const errors = [], badCache = [], trace = []
-    page.on('response', response => {
-      if (response.url().startsWith(origin + '/api/v1/ordering/') && !response.headers()['cache-control']?.includes('no-store')) badCache.push('missing-no-store')
-    })
-    page.on('pageerror', () => errors.push('page-error'))
+    const observe = tab => {
+      tab.on('response', response => {
+        if (response.url().startsWith(origin + '/api/v1/ordering/') && !response.headers()['cache-control']?.includes('no-store')) badCache.push('missing-no-store')
+      })
+      tab.on('pageerror', () => errors.push('page-error'))
+    }
+    observe(page)
     page.on('request', request => {
       if (request.method() === 'POST' && request.url().endsWith('/tables/cancel-payment-request')) { posts.push(request.postData()); trace.push('POST') }
       if (request.method() === 'GET' && request.url().includes('/api/v1/ordering/commands/')) trace.push('GET')
@@ -91,17 +99,114 @@ async function run(dist, scenario) {
     await button('ขอชำระเงิน').click()
     await page.getByLabel('เงินสดที่รับ').waitFor()
     const preview = JSON.stringify(rows('bill_preview_snapshots'))
+    let retainedPreview = preview
     trace.length = 0
     result.Phase = 'cancel'
-    if (scenario !== 'Flow') await page.route(pattern, async route => {
+    let expectedCancels = 1, expectedPreviews = 2, terminalHandled = false
+    if (terminalCase) {
+      result.Phase = 'two-terminal'
+      const otherContext = await browser.newContext({ ignoreHTTPSErrors: true })
+      const other = await otherContext.newPage(); other.setDefaultTimeout(15000); observe(other)
+      const otherButton = name => other.getByRole('button', { name, exact: true })
+      await other.goto(origin)
+      await other.getByLabel('ลิงก์จับคู่เครื่อง').fill(fixture.secondLink)
+      await otherButton('จับคู่เครื่อง').click()
+      await other.getByLabel('PIN', { exact: true }).fill('000001')
+      await otherButton('เข้าสู่ระบบ').click(); await otherButton('โต๊ะ').click()
+      await other.getByRole('button', { name: /^A01 / }).click()
+      await otherButton('ยกเลิกคำขอชำระเงิน').waitFor()
+      async function cancelOn(tab) {
+        const b = name => tab.getByRole('button', { name, exact: true })
+        await b('ยกเลิกคำขอชำระเงิน').click()
+        const response = tab.waitForResponse(value => value.url().endsWith('/tables/cancel-payment-request'))
+        await b('ยืนยันยกเลิกคำขอชำระเงิน').click()
+        const value = await response
+        const body = await value.json(), request = value.request()
+        return { status: value.status(), body, request: request.postDataJSON(), replay: async () => {
+          const replay = await tab.context().request.post(request.url(), { headers: await replayHeaders(request), data: request.postData() })
+          check(replay.status(), value.status()); check(await replay.json(), body)
+          check(replay.headers()['cache-control'].includes('no-store'), true)
+        } }
+      }
+      if (scenario === 'ConcurrentCancel') {
+        let release
+        const barrier = new Promise(done => { release = done }), requests = []
+        const hold = async route => { requests.push(route.request().postDataJSON()); if (requests.length === 2) release(); await barrier; await route.continue() }
+        await page.route(pattern, hold); await other.route(pattern, hold)
+        const responses = await Promise.all([cancelOn(page), cancelOn(other)])
+        await page.unroute(pattern); await other.unroute(pattern)
+        check(responses.map(value => value.status).sort(), [200, 409])
+        check(requests.map(value => value.expectedVersion), [2, 2])
+        check(requests[0].context.tableSessionId, requests[1].context.tableSessionId)
+        check(requests[0].context.requestId === requests[1].context.requestId, false)
+        check(requests[0].context.deviceId === requests[1].context.deviceId, false)
+        check(requests[0].context.employeeId === requests[1].context.employeeId, false)
+        check(responses.find(value => value.status === 409).body.result.errorCode, 'TableVersionConflict')
+        await responses.find(value => value.status === 409).replay()
+        terminalHandled = true
+      } else if (scenario === 'CashWins') {
+        await other.getByLabel('เงินสดที่รับ').fill('150')
+        const payment = other.waitForResponse(value => value.url().endsWith('/tables/complete-cash-sale'))
+        await otherButton('ปิดบิลเงินสด (ทดสอบ)').click()
+        const paid = await payment; check(paid.status(), 200)
+        const sale = await paid.json(); check(sale.appliedAmount, 100); check(sale.changeAmount, 50)
+        const rejected = await cancelOn(page)
+        check(rejected.status, 409); check(rejected.body.result.errorCode, 'TableVersionConflict')
+        check(rejected.request.expectedVersion, 2)
+        await rejected.replay()
+        const cashReplay = await otherContext.request.post(paid.request().url(), { headers: await replayHeaders(paid.request()), data: paid.request().postData() })
+        check(cashReplay.status(), 200); check(await cashReplay.json(), sale)
+        check(cashReplay.headers()['cache-control'].includes('no-store'), true)
+        await page.getByRole('heading', { name: 'โต๊ะ: A01', exact: true }).waitFor({ state: 'hidden' })
+        check(await button('ยกเลิกคำขอชำระเงิน').count(), 0); check(await page.getByLabel('เงินสดที่รับ').count(), 0)
+        check(rows('table_sessions')[0].status, 'Completed'); check(rows('table_sessions')[0].version, 4)
+        check(rows('cancel_payment_requests').length, 1)
+        check(rows('table_session_audit').filter(row => row.action === 'CancelPaymentRequest').length, 0)
+        check(rows('cloud_sync_outbox').filter(row => row.action === 'CancelPaymentRequest').length, 0)
+        const receipts = rows('command_receipts').filter(row => row.request_id === rejected.request.context.requestId)
+        check(receipts.length, 1); check(receipts[0].outcome, 'Rejected')
+        check(JSON.stringify(rows('bill_preview_snapshots')), preview)
+        check(rows('cash_sales').length, 1); check(rows('simulated_cash_receipt_jobs').length, 1)
+        check(JSON.parse(rows('cash_sales')[0].result_json).EmployeeId, 'TEST-EMPLOYEE-B')
+        check(rows('print_attempts').length, 0); check(rows('manual_drawer_events').length, 0)
+        check(posts.length, 1); check(badCache, []); check(errors, []); check(failed, false)
+        result.State = 'Passed'; result.Phase = 'complete'; return
+      } else {
+        const accepted = await cancelOn(other)
+        check(accepted.status, 200); check(accepted.request.expectedVersion, 2)
+        await otherButton('ขอชำระเงิน').waitFor()
+        if (scenario === 'StaleVersion') {
+          const requested = other.waitForResponse(value => value.url().endsWith('/tables/request-payment'))
+          await otherButton('ขอชำระเงิน').click()
+          check((await requested).status(), 200)
+          await other.getByLabel('เงินสดที่รับ').waitFor()
+          expectedCancels = 2; expectedPreviews = 3
+          retainedPreview = JSON.stringify(rows('bill_preview_snapshots'))
+        }
+        const stale = await cancelOn(page)
+        check(stale.status, 409); check(stale.body.result.errorCode, 'TableVersionConflict')
+        check(stale.request.expectedVersion, 2)
+        await stale.replay()
+        if (scenario === 'StaleVersion') {
+          await button('ยกเลิกคำขอชำระเงิน').waitFor()
+          const fresh = await cancelOn(page)
+          check(fresh.status, 200); check(fresh.request.expectedVersion, 4)
+          check(fresh.request.context.requestId === stale.request.context.requestId, false)
+        }
+        terminalHandled = true
+      }
+    }
+    if (recoveryCase) await page.route(pattern, async route => {
       if (['LostResponse', 'BranchRestart', 'StatusFailure'].includes(scenario)) check((await route.fetch()).status(), 200)
       await route.abort()
     })
-    await button('ยกเลิกคำขอชำระเงิน').click()
-    check(posts.length, 0)
-    check(await page.getByLabel('เงินสดที่รับ').count(), 0)
-    await button('ยืนยันยกเลิกคำขอชำระเงิน').click()
-    if (scenario !== 'Flow') {
+    if (!terminalHandled) {
+      await button('ยกเลิกคำขอชำระเงิน').click()
+      check(posts.length, 0)
+      check(await page.getByLabel('เงินสดที่รับ').count(), 0)
+      await button('ยืนยันยกเลิกคำขอชำระเงิน').click()
+    }
+    if (recoveryCase) {
       await page.getByText('ยังยืนยันผลไม่ได้ ตรวจผลคำขอเดิมก่อนทำรายการใหม่', { exact: true }).waitFor()
       await page.unroute(pattern)
       check(posts.length, 1)
@@ -155,10 +260,10 @@ async function run(dist, scenario) {
     }
     await button('ขอชำระเงิน').waitFor()
     check(rows('table_sessions')[0].status, 'Ordering')
-    check(rows('cancel_payment_requests').length, 1)
-    check(rows('table_session_audit').filter(row => row.action === 'CancelPaymentRequest').length, 1)
-    check(rows('cloud_sync_outbox').filter(row => row.action === 'CancelPaymentRequest').length, 1)
-    check(JSON.stringify(rows('bill_preview_snapshots')), preview)
+    check(rows('cancel_payment_requests').length, terminalCase ? expectedCancels + 1 : 1)
+    check(rows('table_session_audit').filter(row => row.action === 'CancelPaymentRequest').length, expectedCancels)
+    check(rows('cloud_sync_outbox').filter(row => row.action === 'CancelPaymentRequest').length, expectedCancels)
+    check(JSON.stringify(rows('bill_preview_snapshots').slice(0, expectedPreviews - 1)), retainedPreview)
     check(rows('cash_sales').length, 0)
     check(rows('simulated_cash_receipt_jobs').length, 0)
     result.Phase = 'order-again-and-settle'
@@ -171,7 +276,7 @@ async function run(dist, scenario) {
     check(response.status(), 200)
     const sale = await response.json()
     check(sale.appliedAmount, 200); check(sale.changeAmount, 50)
-    check(rows('bill_preview_snapshots').length, 2)
+    check(rows('bill_preview_snapshots').length, expectedPreviews)
     check(rows('cash_sales').length, 1)
     check(rows('table_sessions')[0].status, 'Completed')
     check(rows('simulated_cash_receipt_jobs').length, 1)

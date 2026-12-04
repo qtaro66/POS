@@ -11,7 +11,8 @@ pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeCancelPayment.ps1 -ReportPath .handoff
 ```
 
 The default canonical plan is Flow, LostResponse, Unsent, BranchRestart,
-StatusFailure and OwnerReplacement. `-Cases` accepts unique exact case names.
+StatusFailure, OwnerReplacement, SecondTerminal, ConcurrentCancel, StaleVersion
+and CashWins. `-Cases` accepts unique exact case names.
 Empty, unknown, duplicate and noncanonical selections fail before build. A report
 must be a fresh JSON path below .handoff with no parent directory links. Build
 failure, missing/malformed/duplicate runner evidence, nonzero exit, failed case
@@ -20,10 +21,10 @@ commit, clean state, case plan, Edge version, assertion counts and final phases.
 Dirty runs are iteration evidence only; delivery requires clean final-commit
 browser evidence and the complete repository verification gate.
 
-Every case opens a test shift/table, submits one 100 item, requests payment and
-confirms cancellation. It checks Ordering, one durable cancel binding/audit/
+The original six cases open a test shift/table, submit one 100 item, request
+payment and confirm cancellation. They check Ordering, one durable cancel binding/audit/
 outbox entry, unchanged frozen preview and zero cash/receipt jobs at that point.
-It then submits a second 100 item, requests payment again and pays 250. The new
+They then submit a second 100 item, request payment again and pay 250. The new
 captured total must be 200 with change 50, exactly two previews, one cash sale,
 one simulated receipt job and Completed status. No print attempts or manual
 drawer events may exist; responses must use no-store and the page must have no
@@ -43,4 +44,28 @@ Node database access is read-only. Browser mutations go through the real
 authenticated Branch API. The host seeds its own disposable fixture as the sole
 SQLite writer. Cleanup validates the resolved temporary-directory target. This
 is actual Edge/browser/API/SQLite evidence, not physical printing, bank/EDC,
-Central delivery, PostgreSQL, power-loss or multi-terminal race evidence.
+Central delivery, PostgreSQL or power-loss evidence.
+
+Two-terminal cases pair two isolated browser contexts to different PcPos devices
+and active employees in the same branch:
+
+- SecondTerminal cancels on the second device, then verifies the stale first
+  device receives a durable version conflict before refreshing to Ordering.
+- ConcurrentCancel holds both original requests until they have the same version,
+  then releases them. Distinct request/device/employee IDs target the same session;
+  exactly one accepts and one rejects, with one transition/audit/outbox event.
+- StaleVersion cancels and requests payment again on the second device. The old
+  version is rejected; the first device explicitly creates a fresh command at
+  the new version. Two legitimate cancellation transitions and three retained
+  previews lead to the updated 200 cash capture.
+- CashWins settles the original 100 bill on the second device before the first
+  device cancels. Cancellation rejects, its replay stays identical, and cash
+  replay returns the original capture without another receipt/job. The completed
+  table disappears from the first device's payment/cancel controls. There is no
+  second order or reopening in this case.
+
+Rejected cancellation results are replayed via explicit authenticated API calls
+with the original request bytes. Replay forwards only the required application
+headers, excluding browser HTTP/2 pseudo-headers. These are intentional test
+actions, not automatic application retries. Rejected command bindings remain
+durable but do not count as successful cancellation transitions.
