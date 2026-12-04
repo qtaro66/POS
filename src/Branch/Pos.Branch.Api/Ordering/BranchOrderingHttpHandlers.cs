@@ -95,10 +95,34 @@ public static class BranchOrderingHttpHandlers
         if (!AuthenticatedBranchRequestIdentityResolver.TryGetProvisionedDeviceRole(principal, out var role) || role != "PcPos") { return TypedResults.StatusCode(403); }
         if (request.ExpectedVersion < 1 || string.IsNullOrWhiteSpace(request.Reason) || request.Reason != request.Reason.Trim() || request.Reason.Length > 500 || request.Reason.Any(char.IsControl)) { return InvalidRequest(); }
         ChangeTableCommand command;
-        try { command = new(Context(request.SchemaVersion, request.Context, identity), request.ExpectedVersion, TableId.From(Identifier(request.DestinationTableId)), request.Reason); }
+        try
+        {
+            if (request.NotificationSelections is { } choices && (choices.Count > 1000 || choices.Any(choice => choice is null || choice.Quantity is null or < 0) ||
+                choices.Select(choice => choice.OrderLineId).Distinct(StringComparer.Ordinal).Count() != choices.Count)) return InvalidRequest();
+            var selections = request.NotificationSelections?.Select(choice =>
+                new TransferNotificationSelection(TransferNoticeLineId(choice.OrderLineId), choice.Quantity!.Value)).ToArray();
+            command = new(Context(request.SchemaVersion, request.Context, identity), request.ExpectedVersion,
+                TableId.From(Identifier(request.DestinationTableId)), request.Reason, selections);
+        }
         catch (ArgumentException) { return InvalidRequest(); }
         return Receipt(await runtime.Commands.ChangeTableAsync(command, cancellationToken));
     }
+
+    public static async Task<IResult> TransferNoticesAsync(ClaimsPrincipal principal, string requestId,
+        HttpContext context, BranchOrderingRuntime runtime, CancellationToken cancellationToken)
+    {
+        if (!AuthenticatedBranchRequestIdentityResolver.TryResolve(principal, out var identity)) return TypedResults.Unauthorized();
+        if (!AuthenticatedBranchRequestIdentityResolver.TryGetProvisionedDeviceRole(principal, out var role) || role != "PcPos") return TypedResults.StatusCode(403);
+        try { requestId = Identifier(requestId); }
+        catch (ArgumentException) { return InvalidRequest(); }
+        if (context.Request.Query.Count != 0) return InvalidRequest();
+        var status = await runtime.TableCommands.ReadTransferNoticeStatusAsync(identity.BranchId, requestId, cancellationToken);
+        return status is null ? TypedResults.NotFound(new BranchOrderingError(1, "TransferNoticeNotFound")) : TypedResults.Ok(status);
+    }
+
+    private static string TransferNoticeLineId(string? value) =>
+        string.IsNullOrWhiteSpace(value) || value.Length > 1024 || value != value.Trim() || value.Any(char.IsControl)
+            ? throw new ArgumentException("Invalid transfer line identifier.") : value;
 
     public static async Task<IResult> CloseTableAsync(ClaimsPrincipal principal, BranchCloseTableRequest request,
         BranchOrderingRuntime runtime, CancellationToken cancellationToken)

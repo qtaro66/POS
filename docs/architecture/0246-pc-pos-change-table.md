@@ -1,5 +1,9 @@
 # Move an editable POS session to a registered available table
 
+Follow-up: [0249](0249-pc-pos-change-table-notice-outbox.md) adds atomic notice
+event/outbox storage and status reads in schema 42. This decision retains the
+original schema-41 implementation scope for historical context.
+
 D03 confirms ChangeTable on PC POS before payment lock: retain tableSessionId,
 items and discounts, move currentTableId to an Available destination, and free
 the source. D18.2 uses the current active employee without a repeated PIN.

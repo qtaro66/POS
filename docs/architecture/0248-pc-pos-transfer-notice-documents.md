@@ -1,5 +1,9 @@
 # Transfer notice snapshots, grouping and Thai rendering
 
+Follow-up: [0249](0249-pc-pos-change-table-notice-outbox.md) now implements atomic
+ChangeTable event/outbox storage and status reads. The foundation decision below
+describes its original scope; worker/UI/reprint integration remains outstanding.
+
 PR #466 completed the schema-41 movement/recovery acceptance slice. D03 also
 requires cashier and selected production notices (requirements 4.3.4). Implement
 their document/routing foundation before persistent movement/outbox integration.

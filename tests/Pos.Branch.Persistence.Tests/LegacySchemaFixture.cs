@@ -5,6 +5,9 @@ internal static class LegacySchemaFixture
     // Legacy fixtures start from today's initialized database. Remove future
     // structures before restoring their older schema version marker.
     internal static string WithoutManualDrawer(string sql) => """
+        DROP TABLE IF EXISTS transfer_notice_outbox;
+        DROP TABLE IF EXISTS transfer_notice_events;
+        DROP TABLE IF EXISTS transfer_notice_sequences;
         DROP TABLE IF EXISTS change_table_requests;
         DROP TABLE IF EXISTS close_table_requests;
         DROP TABLE IF EXISTS cancel_payment_requests;

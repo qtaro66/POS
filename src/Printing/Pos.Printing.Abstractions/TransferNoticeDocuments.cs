@@ -27,7 +27,7 @@ public sealed record PlannedTransferNotice(string DocumentKey, TransferNoticeDoc
 }
 public sealed record TransferNoticePlan(TransferNoticeEvent Event, IReadOnlyList<PlannedTransferNotice> Documents);
 
-/// <summary>Pure document planning. Event IDs must be durably allocated by the future command/outbox integration.</summary>
+/// <summary>Pure document planning. Event IDs must be durably allocated by the caller's command/outbox transaction.</summary>
 public static class TransferNoticeDocuments
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
@@ -143,7 +143,7 @@ public static class TransferNoticeDocuments
 
     private static void Identifier(string? value)
     {
-        Text(value, 256, false);
+        Text(value, 1024, false);
         if (value != value!.Trim()) throw new InvalidDataException("Noncanonical identifier.");
     }
     private static void Text(string? value, int limit, bool multiline)

@@ -110,6 +110,18 @@ async function run({ scenario, page, browser, fixture, origin, check, rows, repl
     check(audit[0].previous_table_id, 'A01'); check(audit[0].current_table_id, 'A02'); check(audit[0].reason, reason)
     check(audit[0].employee_id, accepted.request().postDataJSON().context.employeeId)
   }
+  const noticeRequest = (accepted ?? rejected).request()
+  const noticeStatus = await noticeRequest.frame().page().context().request.get(url + '/' + encodeURIComponent(noticeRequest.postDataJSON().context.requestId) + '/notices', { headers: await replayHeaders(noticeRequest) })
+  check(noticeStatus.status(), paymentWins ? 404 : 200)
+  check(noticeStatus.headers()['cache-control'].includes('no-store'), true)
+  check(rows('transfer_notice_events').length, paymentWins ? 0 : 1)
+  if (!paymentWins) {
+    const notice = await noticeStatus.json()
+    check(notice.dispatchEnabled, false); check(notice.tableSessionId, session)
+    check(notice.jobs.length, scenario === 'MoveDraft' ? 1 : 2)
+    check(rows('transfer_notice_outbox').length, notice.jobs.length)
+    check(notice.jobs.every(job => job.status === 'PrintQueued'), true)
+  }
   if (!paymentWins) {
     await page.getByRole('button', { name: /^A02 / }).click()
     await page.getByRole('heading', { name: 'โต๊ะ: A02', exact: true }).waitFor()

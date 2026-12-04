@@ -2,9 +2,10 @@
 
 D03 section 4.3.4 defines cashier/production notices for table and item moves.
 This internal print-document contract and pure planner are the foundation for
-that workflow. They do not add an HTTP move command, persist an event/outbox,
-or activate a print worker. The existing schema-41 ChangeTable endpoint remains
-unchanged and does not yet emit these notices.
+that workflow. Schema 42 now uses this planner inside ChangeTable to persist its
+event and per-document notice outbox atomically. The API accepts station quantity
+selections and exposes read-only status; worker dispatch and POS UI controls are
+not activated yet. See [the ordering API](branch-ordering-v1.md).
 
 `TransferNoticeDocuments.Create(context, items)` produces a defensive immutable
 event snapshot and ordered printable documents. Callers supply a durably
@@ -50,7 +51,7 @@ Factory and parser validate quantities, text/control characters, session/move
 identity, grouping and target membership. Parser rejects duplicate/unknown/
 missing members, wrong casing, unsupported schemas/kinds, null required values,
 broken remaining arithmetic and selected lines without a station. Limits are
-1000 lines, 100 options per line, 256 characters per identity/name, 500 for the
+1000 lines, 100 options per line, 1024 characters per identifier, 256 per name, 500 for the
 reason, 1000 for a note, and 1 MiB of serialized content per printable document.
 Only notes may contain newline controls. Outputs deep-copy nested collections
 and expose read-only lists. Hashes provide content integrity, not authentication.
@@ -65,10 +66,9 @@ Raster encoding/cutter behavior reuse the existing path; no drawer pulse is adde
 
 ## Integration still required
 
-Persist event snapshots, selected counts and every cashier/station outbox job in
-the same transaction as movement. Allocate distinct durable printJobIds tied to
-the event; bind selections to original request IDs. Add the POS selection and
-status/reprint controls, persisted snapshot loading and worker routing. Preserve
+Atomic event/outbox persistence, durable per-document printJobIds and request-bound
+selection snapshots are implemented for ChangeTable in schema 42. Add POS selection
+and status/reprint controls, worker snapshot loading and routing. Preserve
 old order jobs and their original table IDs. Post-commit print failure must not
 reverse a move; Unknown must not auto-retry under D20. Reprint authorization and
 hardware acceptance remain required at their applicable stages. This foundation
