@@ -14,6 +14,7 @@ per command. Responses use `Cache-Control: no-store`.
 | POST | `/orders` | Submit the entire basket as one atomic order batch |
 | POST | `/tables/cancel-payment-request` | PC POS returns an unpaid PaymentPending session to Ordering |
 | POST | `/tables/close` | PC POS explicitly closes an empty, settled Ordering session |
+| POST | `/tables/change` | PC POS moves an Ordering session to a registered Available table |
 | GET | `/commands/{requestId}` | Query a durable result, including line rejection details |
 | GET | `/table-sessions` | List active sessions within the authenticated branch |
 | GET | `/table-sessions/{tableSessionId}/menu` | Frozen item/option prices plus current availability |
@@ -276,6 +277,45 @@ state-transition `tableVersion` alone as a content cache validator. Existing
 SubmitOrder behavior does not advance that version on every appended batch.
 This endpoint does not change version semantics or provide a replacement for
 the separately required completed-session/history workflows.
+
+## ChangeTable
+
+`POST /tables/change` requires the authenticated PcPos device role and matching
+active employee/branch/device identity, with the existing HTTPS/no-store guards.
+Body: schemaVersion 1, the standard context, positive expectedVersion,
+destinationTableId, and a trimmed 1–500 character reason without control characters.
+No additional PIN is required for this ordinary PC POS action (D18.2).
+
+Only Ordering may move. The destination must differ from the current table,
+exist in the currently active branch table registry, and have no active session.
+A missing registry fails closed; legacy OpenTable compatibility does not permit
+arbitrary move destinations. The source may have disappeared from a newer
+registry, so it need not still be registered to move out. Branch checks and
+updates run in one serialized SQLite transaction.
+
+Success returns the existing command response, with the same tableSessionId,
+Ordering and expectedVersion + 1. It changes only the session's current table
+and version, returning the source table to Available. Frozen catalog/billing,
+items, options, notes, discounts, historical previews and production snapshots
+are retained. Existing jobs are neither rewritten nor reprinted. Subsequent
+orders use the new current table. This endpoint does not transfer items into
+an occupied session or implement bill cancellation/payment reversal.
+
+Schema 41 adds change_table_requests. Metadata, expected version, destination
+and reason bind the request ID within its branch. Exact accepted or rejected
+replay returns the original receipt across restart or later session transitions.
+Changing bound fields or reusing a different command/cash request ID returns
+non-receipt 409 RequestIdConflict. Binding, session update, immutable move audit
+(source/destination, session, actor/device/time/reason), Cloud outbox and receipt
+commit together; failures roll back together. Existing shared command-status
+lookup supports explicit recovery with the original request ID.
+
+Durable rejection codes include TableSessionNotFound, TableVersionConflict,
+InvalidTableSessionState, DestinationTableMustDiffer, ActiveMasterDataUnavailable,
+TableNotRegistered and DestinationTableMustBeAvailable. Clients refresh after
+durable results. Uncertain results retain the original journal; status failure
+never authorizes retry. NoDurableResult permits only explicit same-body retry
+after another status read. Pending moves remain owned by the original employee.
 
 ## Verification and rollout
 

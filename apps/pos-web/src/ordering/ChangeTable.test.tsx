@@ -1,0 +1,133 @@
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { IDBFactory } from 'fake-indexeddb'
+import { describe, expect, it, vi } from 'vitest'
+import { createOrderingClient, validateCommandSnapshot } from '../api/orderingClient.ts'
+import { createCommandJournal } from './commandJournal.ts'
+import { createBasketStore } from './basketStore.ts'
+import { previewDetail } from './preview.ts'
+import { ChangeTable } from './ChangeTable.tsx'
+
+const identity = { serviceOrigin: 'https://branch.example.test', branchId: 'BRANCH', deviceId: 'DEVICE', employeeId: 'EMPLOYEE', deviceCredential: 'v1.test', employeeSessionToken: 'v1.session' }
+const detail = { ...previewDetail('SESSION', 'A01'), session: { tableSessionId: 'SESSION', tableId: 'A01', status: 'Ordering' as const, tableVersion: 1 } }
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+function receipt(status = 'BranchAccepted', state = 'Ordering', version = 2, session = 'SESSION') {
+  const missing = status === 'NoDurableResult'
+  return { result: { schemaVersion: 1, requestId: 'MOVE-1', status, tableSessionId: missing ? null : session,
+    tableSessionStatus: missing ? null : state, tableVersion: missing ? null : version,
+    errorCode: status === 'Rejected' ? 'DestinationTableMustBeAvailable' : null,
+    serverReceivedAt: missing ? null : '2026-12-04T15:00:00Z', branchSequence: null }, validationDetails: null }
+}
+function harness(replies: (Response | Error)[] = [], factory = new IDBFactory(), employeeId = identity.employeeId, floorFails = false) {
+  const calls: { url: string; init: RequestInit }[] = []
+  const client = createOrderingClient({ ...identity, employeeId }, { requestId: () => 'MOVE-1', now: () => new Date('2026-12-04T15:00:00Z'),
+    fetch: async (url, init) => {
+      if (url.endsWith('/floor-plan')) {
+        if (floorFails) throw new Error('Unavailable')
+        return json({ schemaVersion: 1, tables: ['A02', 'A03'].map(tableId => ({ tableId, displayName: tableId, status: 'Available', tableSessionId: null })) })
+      }
+      calls.push({ url, init }); const reply = replies.shift()
+      if (reply instanceof Error) throw reply
+      if (!reply) throw new Error('Unexpected request')
+      return reply
+    } })
+  return { port: { client, factory }, calls }
+}
+async function choose(user: ReturnType<typeof userEvent.setup>) {
+  await screen.findByRole('option', { name: 'A02' })
+  await user.selectOptions(screen.getByLabelText('โต๊ะปลายทาง'), 'A02')
+  await user.type(screen.getByLabelText('เหตุผลย้ายโต๊ะ'), 'Guest moved')
+  await user.click(screen.getByRole('button', { name: 'ย้ายโต๊ะ' }))
+}
+async function send(user: ReturnType<typeof userEvent.setup>) {
+  await choose(user); await user.click(screen.getByRole('button', { name: 'ยืนยันย้ายโต๊ะ' }))
+}
+
+describe('change table with preserved session and global command recovery', () => {
+  it('requires destination/reason/confirmation, keeps a saved basket and refreshes after durable acceptance', async () => {
+    const h = harness([json(receipt())]), user = userEvent.setup(), refresh = vi.fn()
+    const baskets = createBasketStore(h.port.factory), scope = { ...h.port.client.scope, employeeId: identity.employeeId, tableSessionId: 'SESSION' }
+    const saved = await baskets.save({ ...scope, sessionMasterDataVersion: 'MASTER', lines: [{ sellableItemId: 'ITEM', quantity: 1, fulfillmentType: 'DineIn' }] }, null)
+    render(<ChangeTable port={h.port} detail={detail} refresh={refresh} />)
+    expect((await screen.findByRole('button', { name: 'ย้ายโต๊ะ' })).hasAttribute('disabled')).toBe(true)
+    await choose(user); expect(h.calls).toHaveLength(0)
+    await user.click(screen.getByRole('button', { name: 'ยืนยันย้ายโต๊ะ' }))
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce())
+    expect(h.calls[0].url).toMatch(/\/tables\/change$/)
+    expect(JSON.parse(h.calls[0].init.body as string)).toMatchObject({ context: { tableSessionId: 'SESSION' }, expectedVersion: 1, destinationTableId: 'A02', reason: 'Guest moved' })
+    expect(await baskets.load(scope)).toEqual(saved)
+    expect(await createCommandJournal(h.port.factory).list(h.port.client.scope)).toEqual([])
+  })
+  it('invalidates confirmation after destination or table version changes', async () => {
+    const h = harness(), user = userEvent.setup(), view = render(<ChangeTable port={h.port} detail={detail} refresh={vi.fn()} />)
+    await choose(user); await user.selectOptions(screen.getByLabelText('โต๊ะปลายทาง'), 'A03')
+    expect(screen.queryByRole('button', { name: 'ยืนยันย้ายโต๊ะ' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'ย้ายโต๊ะ' }))
+    view.rerender(<ChangeTable port={h.port} detail={{ ...detail, session: { ...detail.session, tableVersion: 2 } }} refresh={vi.fn()} />)
+    expect(screen.queryByRole('button', { name: 'ยืนยันย้ายโต๊ะ' })).toBeNull(); expect(h.calls).toHaveLength(0)
+  })
+  it('recovers a lost committed result globally with GET and no selected detail', async () => {
+    const first = harness([new Error('Lost')]), user = userEvent.setup()
+    const view = render(<ChangeTable port={first.port} detail={detail} refresh={vi.fn()} />)
+    await send(user); await screen.findByText('ยังยืนยันผลย้ายโต๊ะไม่ได้ ตรวจคำขอเดิมก่อนทำรายการใหม่'); view.unmount()
+    const next = harness([json(receipt())], first.port.factory), refresh = vi.fn()
+    render(<ChangeTable port={next.port} detail={null} refresh={refresh} />)
+    await user.click(await screen.findByRole('button', { name: 'ตรวจผลย้ายโต๊ะ MOVE-1' }))
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce())
+    expect(next.calls.map(call => call.init.method)).toEqual(['GET'])
+  })
+  it('requires explicit check and another status read before an unsent byte-identical retry', async () => {
+    const first = harness([new Error('Unsent')]), user = userEvent.setup()
+    const view = render(<ChangeTable port={first.port} detail={detail} refresh={vi.fn()} />)
+    await send(user); await screen.findByText('ยังยืนยันผลย้ายโต๊ะไม่ได้ ตรวจคำขอเดิมก่อนทำรายการใหม่'); view.unmount()
+    const next = harness([json(receipt('NoDurableResult'), 404), json(receipt('NoDurableResult'), 404), json(receipt())], first.port.factory), refresh = vi.fn()
+    render(<ChangeTable port={next.port} detail={null} refresh={refresh} />)
+    expect(next.calls).toHaveLength(0)
+    await user.click(await screen.findByRole('button', { name: 'ตรวจผลย้ายโต๊ะ MOVE-1' }))
+    await user.click(await screen.findByRole('button', { name: 'ยืนยันส่งคำขอย้ายโต๊ะเดิมซ้ำ' }))
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce())
+    expect(next.calls.map(call => call.init.method)).toEqual(['GET', 'GET', 'POST'])
+    expect(next.calls[2].init.body).toBe(first.calls[0].init.body)
+  })
+  it('prevents another employee taking over the original move', async () => {
+    const first = harness(), command = first.port.client.prepareChangeTable('SESSION', 1, 'A02', 'Reason')
+    await createCommandJournal(first.port.factory).add(first.port.client.snapshot(command))
+    const next = harness([], first.port.factory, 'OTHER')
+    render(<ChangeTable port={next.port} detail={detail} refresh={vi.fn()} />)
+    await screen.findByText('ให้พนักงานเดิมเข้าสู่ระบบเพื่อตรวจผลย้ายโต๊ะ')
+    expect(screen.queryByRole('button')).toBeNull(); expect(next.calls).toHaveLength(0)
+  })
+  it.each([['Closed', 2, 'SESSION'], ['Ordering', 1, 'SESSION'], ['Ordering', 2, 'OTHER']])('retains pending command for a mismatched receipt %s/%s/%s', async (state, version, session) => {
+    const h = harness([json(receipt('BranchAccepted', state, version, session))]), user = userEvent.setup()
+    render(<ChangeTable port={h.port} detail={detail} refresh={vi.fn()} />)
+    await send(user); await screen.findByText('ยังยืนยันผลย้ายโต๊ะไม่ได้ ตรวจคำขอเดิมก่อนทำรายการใหม่')
+    expect((await createCommandJournal(h.port.factory).list(h.port.client.scope))[0].state).toBe('pending')
+  })
+  it('finalizes a durable rejection without issuing a replacement request', async () => {
+    const h = harness([json(receipt('Rejected', 'Ordering', 1), 409)]), user = userEvent.setup(), refresh = vi.fn()
+    render(<ChangeTable port={h.port} detail={detail} refresh={refresh} />)
+    await send(user); await waitFor(() => expect(refresh).toHaveBeenCalledOnce())
+    expect(h.calls).toHaveLength(1); expect(await createCommandJournal(h.port.factory).list(h.port.client.scope)).toEqual([])
+  })
+  it('fails closed without destination registry or local journal storage', async () => {
+    const h = harness([], new IDBFactory(), identity.employeeId, true)
+    const view = render(<ChangeTable port={h.port} detail={detail} refresh={vi.fn()} />)
+    await screen.findByText('อ่านโต๊ะปลายทางไม่ได้ กรุณารีเฟรชข้อมูล')
+    expect(screen.getByRole('button', { name: 'ย้ายโต๊ะ' }).hasAttribute('disabled')).toBe(true); view.unmount()
+    const storage = harness()
+    vi.spyOn(storage.port.factory, 'open').mockImplementation(() => { throw new Error('Unavailable') })
+    render(<ChangeTable port={storage.port} detail={detail} refresh={vi.fn()} />)
+    await screen.findByText('อ่านคำขอย้ายโต๊ะค้างไม่ได้ กรุณาเปิดหน้านี้ใหม่')
+    expect(screen.queryByLabelText('โต๊ะปลายทาง')).toBeNull(); expect(h.calls).toHaveLength(0)
+  })
+  it('hides new move controls while payment is locked and validates restored destination/version/reason', () => {
+    const h = harness()
+    render(<ChangeTable port={h.port} detail={{ ...detail, session: { ...detail.session, status: 'PaymentPending' } }} refresh={vi.fn()} />)
+    expect(screen.queryByLabelText('โต๊ะปลายทาง')).toBeNull()
+    const saved = h.port.client.snapshot(h.port.client.prepareChangeTable('SESSION', 1, 'A02', 'Reason'))
+    expect(validateCommandSnapshot(saved)).toEqual(saved)
+    for (const fields of [{ destinationTableId: '' }, { expectedVersion: 0 }, { reason: ' reason ' }]) {
+      expect(() => validateCommandSnapshot({ ...saved, body: JSON.stringify({ ...JSON.parse(saved.body), ...fields }) })).toThrow()
+    }
+  })
+})

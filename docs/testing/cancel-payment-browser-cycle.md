@@ -16,7 +16,7 @@ CashWins, CashWrongOwner, CashWrongAmounts, CashMalformed200, CashMalformed409,
 CloseEmpty, CloseLost, CloseUnsent, CloseRestart, CloseStatusFailure,
 CloseOwnerReplacement, CloseDraft, CloseSecondTerminal, CloseConcurrent,
 CloseOrderWins, CloseWinsOrder, CloseRequestConflict, CloseWrongReceipt and
-CloseUnsentRestart.
+CloseUnsentRestart, MoveFlow, MoveLost, MoveUnsent, MoveRestart and MoveOccupied.
 `-Cases` accepts unique exact case names.
 Empty, unknown, duplicate and noncanonical selections fail before build. A report
 must be a fresh JSON path below .handoff with no parent directory links. Build
@@ -99,7 +99,8 @@ explicit retry with another GET and original bytes. Each case then opens a new
 session on the same physical table and replays the old close, proving the new
 session stays Ordering with no duplicate close event.
 
-The extended close-table matrix adds ten cases, for 28 canonical cases overall:
+The extended close-table matrix adds ten cases; with five ChangeTable cases,
+the combined default suite contains 33 canonical cases:
 
 | Case | Fault or boundary | Required outcome |
 | --- | --- | --- |
@@ -129,3 +130,22 @@ submit a legitimate order may create its normal queued print job; none contacts
 hardware. IndexedDB inspection uses readonly transactions. No browser or Node
 code writes fixture SQLite. These cases provide controlled transport/restart
 evidence, not process-kill-during-commit, power-loss or hardware evidence.
+
+The five ChangeTable cases start with a 100 order on A01. MoveFlow confirms a
+move to A02 with a reason; MoveLost commits and loses the acknowledgement;
+MoveUnsent aborts before Branch receives it; MoveRestart commits, loses the
+response and restarts Branch. Global recovery never POSTs automatically; exact
+unsent retry requires explicit status lookup, confirmation and another lookup.
+The session ID, first immutable production snapshot and frozen billing policy
+must remain unchanged. A01 becomes Available; A02 holds the same Ordering
+session at version 2 with one reason/actor/source/destination audit and outbox.
+A second 100 order is submitted at A02, then the preserved 200 bill accepts
+250 cash with 50 change and one simulated receipt. Old move replay after cash
+completion returns its original version-2 result without changing Completed.
+
+MoveOccupied pairs another PcPos terminal/employee and opens A02 after the
+first terminal selected it. Branch rejects the stale availability hint durably;
+replay is identical, no successful move audit/outbox exists, and A01's original
+100 order remains payable (150 cash, 50 change). No order or frozen production
+history is discarded. These cases share the existing read-only SQLite and
+no-hardware constraints, final-commit provenance and sanitized runner protocol.

@@ -182,7 +182,7 @@ public sealed class SqliteManualDrawerEventTests : IDisposable
         var before = await Business();
         await Sql(LegacySchemaFixture.WithoutManualDrawer("PRAGMA user_version=36;"));
         await store.InitializeAsync(); await store.InitializeAsync();
-        Assert.Equal("40", await Scalar("PRAGMA user_version;")); Assert.Equal(before, await Business());
+        Assert.Equal("41", await Scalar("PRAGMA user_version;")); Assert.Equal(before, await Business());
         Assert.Equal("Unknown:1:1", await Scalar("SELECT (SELECT status FROM print_jobs WHERE print_job_id='legacy-job')||':'||(SELECT count(*) FROM print_attempts)||':'||(SELECT count(*) FROM rendered_print_payloads);"));
         Assert.Equal("", await Scalar("PRAGMA foreign_key_check;")); Assert.Equal("ok", await Scalar("PRAGMA integrity_check;"));
         await store.QueueManualDrawerAsync("branch", Command()); Assert.Equal("Pending", (await Status(store))!.Status);
