@@ -6,6 +6,28 @@ namespace Pos.Branch.Infrastructure.Sqlite.Tests;
 
 public sealed partial class SqliteTableSessionCommandStoreTests
 {
+    [Fact]
+    public async Task Ordering_cash_id_receipt_guard_rolls_back_earlier_session_writes()
+    {
+        await using var database = new TemporaryDatabase();
+        var store = await database.CreateStoreAsync();
+        await Service(store).OpenTableAsync(OpenCommand("OPEN-1", "TS-1", "A04"));
+        await Service(store).OpenTableAsync(OpenCommand("OPEN-2", "TS-2", "A05"));
+        await database.ExecuteAsync("INSERT INTO cash_sales VALUES ('BRANCH-01','SHARED-ID','TS-2','{}','{}');");
+        await Assert.ThrowsAsync<BranchCommandRequestIdConflictException>(() => store.ExecuteAtomicallyAsync(async (transaction, token) =>
+        {
+            var session = (await transaction.FindSessionAsync("BRANCH-01", TableSessionId.From("TS-1"), token))!;
+            session.RequestPayment(false, new("EMPLOYEE-01", "DEVICE-01", Now));
+            await transaction.UpdateSessionAsync("BRANCH-01", session, 1, token);
+            await transaction.AddReceiptAsync(Receipt("SHARED-ID"), token);
+            return true;
+        }, default));
+        Assert.Equal("Ordering", await database.ScalarAsync<string>("SELECT status FROM table_sessions WHERE table_session_id='TS-1';"));
+        Assert.Equal(1L, await database.ScalarAsync<long>("SELECT version FROM table_sessions WHERE table_session_id='TS-1';"));
+        Assert.Equal(2L, await database.CountAsync("command_receipts"));
+        Assert.Equal("{}", await database.ScalarAsync<string>("SELECT result_json FROM cash_sales;"));
+    }
+
     [Theory]
     [InlineData("BRANCH-01", true)]
     [InlineData("BRANCH-02", false)]
@@ -23,7 +45,7 @@ public sealed partial class SqliteTableSessionCommandStoreTests
         var restarted = Service(new SqliteTableSessionCommandStore(database.Path));
         if (conflict)
         {
-            await Assert.ThrowsAsync<CancelPaymentRequestIdConflictException>(() => restarted.CancelPaymentRequestAsync(request));
+            await Assert.ThrowsAsync<BranchCommandRequestIdConflictException>(() => restarted.CancelPaymentRequestAsync(request));
             Assert.Equal("PaymentPending", await database.ScalarAsync<string>("SELECT status FROM table_sessions WHERE table_session_id='TS-1';"));
             Assert.Equal(0L, await database.ScalarAsync<long>("SELECT COUNT(*) FROM cancel_payment_requests;"));
         }

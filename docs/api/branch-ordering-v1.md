@@ -81,6 +81,13 @@ to enforce current Sold Out/activation rules and the `PaymentPending` lock.
 
 ## Durable results and retry
 
+IDs owned by successful cash sales cannot be reused within the same branch for
+OpenTable, SubmitOrder, RequestPayment, RequestCancellation or CancelPaymentRequest.
+Such collisions return HTTP 409 `{ "schemaVersion": 1, "errorCode": "RequestIdConflict" }`
+without a durable-result envelope or new command receipt. Earlier transactional
+writes are rolled back. The original cash result remains replayable; querying
+the ordering command status does not invent a receipt for that cash operation.
+
 ### Cancel payment request
 
 `POST /tables/cancel-payment-request` uses schema version 1, the same authenticated
