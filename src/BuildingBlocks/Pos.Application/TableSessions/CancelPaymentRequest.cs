@@ -4,7 +4,7 @@ namespace Pos.Application.TableSessions;
 
 public sealed record CancelPaymentRequestCommand(BranchCommandMetadata Metadata, long ExpectedVersion);
 
-public sealed class CancelPaymentRequestIdConflictException() : InvalidOperationException("Request identifier is already bound to another command.");
+public sealed class CancelPaymentRequestIdConflictException() : BranchCommandRequestIdConflictException();
 
 public interface ICancelPaymentRequestTransaction
 {

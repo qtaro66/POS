@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
 using Pos.Application.Security;
+using Pos.Application.TableSessions;
 using Pos.Branch.Api.Printing;
 using Pos.Branch.Api.Security;
 using Pos.Branch.Api.Synchronization;
@@ -211,6 +212,11 @@ public static class BranchOrderingEndpoints
             var original = context.Request.Body;
             context.Request.Body = new LimitedRequestStream(original);
             try { await next(context); }
+            catch (BranchCommandRequestIdConflictException) when (!context.Response.HasStarted)
+            {
+                context.Response.StatusCode = 409;
+                await context.Response.WriteAsJsonAsync(new BranchOrderingError(1, "RequestIdConflict"), context.RequestAborted);
+            }
             catch (BadHttpRequestException exception) when (exception.StatusCode == 413 && !context.Response.HasStarted)
             {
                 context.Response.StatusCode = 413;

@@ -46,6 +46,11 @@ internal sealed partial class SqliteTableSessionCommandTransaction : ITableSessi
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         if (!await reader.ReadAsync(cancellationToken))
         {
+            await reader.DisposeAsync();
+            if (await HasCashSaleRequestAsync(branchId, requestId, cancellationToken))
+            {
+                throw new BranchCommandRequestIdConflictException();
+            }
             return null;
         }
 
@@ -341,6 +346,12 @@ internal sealed partial class SqliteTableSessionCommandTransaction : ITableSessi
         BranchCommandReceipt receipt,
         CancellationToken cancellationToken)
     {
+        // Receipt persistence is the shared boundary for all ordering command families.
+        // Throw inside the transaction so earlier domain/outbox/print writes roll back too.
+        if (await HasCashSaleRequestAsync(receipt.BranchId, receipt.RequestId, cancellationToken))
+        {
+            throw new BranchCommandRequestIdConflictException();
+        }
         using var command = CreateCommand("""
             INSERT INTO command_receipts (
                 branch_id, request_id, device_id, employee_id, client_created_at,
