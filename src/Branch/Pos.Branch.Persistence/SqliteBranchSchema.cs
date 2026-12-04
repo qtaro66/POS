@@ -5,7 +5,7 @@ namespace Pos.Branch.Infrastructure.Sqlite;
 
 internal static partial class SqliteBranchSchema
 {
-    public const int CurrentVersion = 40;
+    public const int CurrentVersion = 41;
 
     private const string SchemaVersion1 = """
         CREATE TABLE IF NOT EXISTS table_sessions (
@@ -1648,6 +1648,18 @@ internal static partial class SqliteBranchSchema
         {
             await ExecuteAsync(connection, transaction, """
                 CREATE TABLE IF NOT EXISTS close_table_requests (
+                    branch_id TEXT NOT NULL,
+                    request_id TEXT NOT NULL,
+                    request_json TEXT NOT NULL CHECK(json_valid(request_json)),
+                    PRIMARY KEY(branch_id,request_id)
+                );
+                """, cancellationToken);
+        }
+
+        if (storedVersion < 41)
+        {
+            await ExecuteAsync(connection, transaction, """
+                CREATE TABLE IF NOT EXISTS change_table_requests (
                     branch_id TEXT NOT NULL,
                     request_id TEXT NOT NULL,
                     request_json TEXT NOT NULL CHECK(json_valid(request_json)),

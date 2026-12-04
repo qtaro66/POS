@@ -8,6 +8,7 @@ const { rm } = require('node:fs/promises')
 const { randomUUID } = require('node:crypto')
 const { chromium } = require('playwright')
 const closeAcceptance = require('./browser-close-acceptance.cjs')
+const changeTable = require('./browser-change-table.cjs')
 
 async function run(dist, scenario) {
   const recoveryCase = ['LostResponse', 'Unsent', 'BranchRestart', 'StatusFailure', 'OwnerReplacement'].includes(scenario)
@@ -15,7 +16,8 @@ async function run(dist, scenario) {
   const cashFaultCase = ['CashWrongOwner', 'CashWrongAmounts', 'CashMalformed200', 'CashMalformed409'].includes(scenario)
   const closeCase = ['CloseEmpty', 'CloseLost', 'CloseUnsent', 'CloseRestart'].includes(scenario)
   const extendedCloseCase = closeAcceptance.cases.includes(scenario)
-  assert.ok(scenario === 'Flow' || recoveryCase || terminalCase || cashFaultCase || closeCase || extendedCloseCase)
+  const moveCase = changeTable.cases.includes(scenario)
+  assert.ok(scenario === 'Flow' || recoveryCase || terminalCase || cashFaultCase || closeCase || extendedCloseCase || moveCase)
   const result = { Case: scenario, State: 'Failed', Phase: 'startup', Assertions: 0, EdgeVersion: null }
   const id = randomUUID().replaceAll('-', ''), directory = join(tmpdir(), 'pc-pos-browser-' + id)
   const origin = 'https://127.0.0.1:17443', pattern = '**/tables/cancel-payment-request'
@@ -102,8 +104,8 @@ async function run(dist, scenario) {
     await button('บันทึกกะทดสอบ').click()
     await page.getByText('เปิดกะทดสอบแล้ว', { exact: true }).waitFor()
     await button('เปิดโต๊ะ Browser table A01').click()
-    if (extendedCloseCase) {
-      await closeAcceptance.run({ scenario, page, browser, fixture, origin, check, rows, replayHeaders, observe, result,
+    if (extendedCloseCase || moveCase) {
+      await (moveCase ? changeTable : closeAcceptance).run({ scenario, page, browser, fixture, origin, check, rows, replayHeaders, observe, result,
         restart: async () => { await stop(); return start() } })
       check(badCache, []); check(errors, []); check(failed, false)
       result.State = 'Passed'; result.Phase = 'complete'; return

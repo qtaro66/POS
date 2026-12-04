@@ -29,7 +29,7 @@ export interface OrderingSession {
   readonly deviceCredential: string
   readonly employeeSessionToken: string
 }
-export interface PreparedCommand { readonly requestId: string; readonly tableSessionId: string; readonly action: 'OpenTable' | 'SubmitOrder' | 'CancelPaymentRequest' | 'CloseTable' }
+export interface PreparedCommand { readonly requestId: string; readonly tableSessionId: string; readonly action: 'OpenTable' | 'SubmitOrder' | 'CancelPaymentRequest' | 'CloseTable' | 'ChangeTable' }
 export interface CommandScope { readonly serviceOrigin: string; readonly branchId: string; readonly deviceId: string }
 export interface CommandSnapshot extends CommandScope, PreparedCommand {
   readonly formatVersion: 1
@@ -85,7 +85,7 @@ export function snapshotOrderLines(lines: readonly OrderLine[]) {
 
 /** Local recovery format, not a Branch DTO. Reject unknown fields and noncanonical payloads. */
 export function validateCommandSnapshot(value: unknown): CommandSnapshot {
-  if (!record(value) || value.formatVersion !== 1 || !['OpenTable', 'SubmitOrder', 'CancelPaymentRequest', 'CloseTable'].includes(value.action as string) || ![value.branchId, value.deviceId, value.employeeId, value.requestId, value.tableSessionId].every(id) || typeof value.serviceOrigin !== 'string' || typeof value.body !== 'string') throw new Error('Invalid command snapshot.')
+  if (!record(value) || value.formatVersion !== 1 || !['OpenTable', 'SubmitOrder', 'CancelPaymentRequest', 'CloseTable', 'ChangeTable'].includes(value.action as string) || ![value.branchId, value.deviceId, value.employeeId, value.requestId, value.tableSessionId].every(id) || typeof value.serviceOrigin !== 'string' || typeof value.body !== 'string') throw new Error('Invalid command snapshot.')
   const origin = new URL(value.serviceOrigin)
   if (origin.protocol !== 'https:' || origin.origin !== value.serviceOrigin || new TextEncoder().encode(value.body).byteLength > 64 * 1024) throw new Error('Invalid command snapshot.')
   const payload: unknown = JSON.parse(value.body)
@@ -97,6 +97,8 @@ export function validateCommandSnapshot(value: unknown): CommandSnapshot {
     ? (id(payload.tableId) ? { tableId: payload.tableId } : null)
     : value.action === 'CancelPaymentRequest'
       ? (integer(payload.expectedVersion) ? { expectedVersion: payload.expectedVersion } : null)
+      : value.action === 'ChangeTable'
+        ? (integer(payload.expectedVersion) && id(payload.destinationTableId) && isCloseTableReason(payload.reason) ? { expectedVersion: payload.expectedVersion, destinationTableId: payload.destinationTableId, reason: payload.reason } : null)
       : value.action === 'CloseTable'
         ? (integer(payload.expectedVersion) && isCloseTableReason(payload.reason) ? { expectedVersion: payload.expectedVersion, reason: payload.reason } : null)
         : { lines: snapshotOrderLines(payload.lines as OrderLine[]) }
@@ -129,7 +131,7 @@ function commandResponse(body: unknown, requestId: string, expected: 'BranchAcce
 export function validateCommandReceipt(body: unknown, command: CommandSnapshot): CommandResponse {
   requireValid(record(body) && record(body.result) && (body.result.status === 'BranchAccepted' || body.result.status === 'Rejected'))
   const response = commandResponse(body, command.requestId, body.result.status, command.action !== 'OpenTable' ? command.tableSessionId : undefined)
-  if ((command.action === 'CancelPaymentRequest' || command.action === 'CloseTable') && response.result.status === 'BranchAccepted') {
+  if ((command.action === 'CancelPaymentRequest' || command.action === 'CloseTable' || command.action === 'ChangeTable') && response.result.status === 'BranchAccepted') {
     const payload = JSON.parse(command.body) as { expectedVersion: number }
     requireValid(response.result.tableSessionStatus === (command.action === 'CloseTable' ? 'Closed' : 'Ordering') && response.result.tableVersion === payload.expectedVersion + 1)
   }
@@ -285,7 +287,7 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
     const body = JSON.stringify({ schemaVersion: 1, context: { requestId, ...identity, tableSessionId, clientCreatedAt: now().toISOString() }, ...payload })
     if (new TextEncoder().encode(body).byteLength > 64 * 1024) throw new Error('Ordering request exceeds 64 KiB.')
     issuedBodies.set(requestId, body)
-    prepared.set(command, { path: action === 'OpenTable' ? '/tables/open' : action === 'CancelPaymentRequest' ? '/tables/cancel-payment-request' : action === 'CloseTable' ? '/tables/close' : '/orders', body })
+    prepared.set(command, { path: action === 'OpenTable' ? '/tables/open' : action === 'CancelPaymentRequest' ? '/tables/cancel-payment-request' : action === 'CloseTable' ? '/tables/close' : action === 'ChangeTable' ? '/tables/change' : '/orders', body })
     return command
   }
   return {
@@ -488,7 +490,7 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
       if (existing !== undefined && existing !== snapshot.body) throw new Error('Request identifier already has another payload.')
       const command = Object.freeze({ requestId: snapshot.requestId, tableSessionId: snapshot.tableSessionId, action: snapshot.action })
       issuedBodies.set(command.requestId, snapshot.body)
-      prepared.set(command, { path: command.action === 'OpenTable' ? '/tables/open' : command.action === 'CancelPaymentRequest' ? '/tables/cancel-payment-request' : command.action === 'CloseTable' ? '/tables/close' : '/orders', body: snapshot.body })
+      prepared.set(command, { path: command.action === 'OpenTable' ? '/tables/open' : command.action === 'CancelPaymentRequest' ? '/tables/cancel-payment-request' : command.action === 'CloseTable' ? '/tables/close' : command.action === 'ChangeTable' ? '/tables/change' : '/orders', body: snapshot.body })
       return command
     },
     prepareOpenTable(tableId: string, proposedSessionId: string) {
@@ -498,6 +500,10 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
     prepareCancelPaymentRequest(tableSessionId: string, expectedVersion: number) {
       if (!integer(expectedVersion)) throw new Error('Invalid table version.')
       return prepare('CancelPaymentRequest', tableSessionId, { expectedVersion })
+    },
+    prepareChangeTable(tableSessionId: string, expectedVersion: number, destinationTableId: string, reason: string) {
+      if (!integer(expectedVersion) || !id(destinationTableId) || !isCloseTableReason(reason)) throw new Error('Invalid change-table request.')
+      return prepare('ChangeTable', tableSessionId, { expectedVersion, destinationTableId, reason })
     },
     prepareCloseTable(tableSessionId: string, expectedVersion: number, reason: string) {
       if (!integer(expectedVersion) || !isCloseTableReason(reason)) throw new Error('Invalid close-table request.')
