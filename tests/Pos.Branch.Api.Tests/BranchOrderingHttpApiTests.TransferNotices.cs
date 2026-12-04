@@ -6,6 +6,24 @@ namespace Pos.Branch.Api.Tests;
 
 public sealed partial class BranchOrderingHttpApiTests
 {
+    [Fact]
+    public async Task Transfer_notice_selection_detail_uses_captured_line_station_not_current_master_routing()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.Call("OpenBranchTable", Open("OPEN-1", "SESSION-1", "A01"));
+        await fixture.Call("SubmitBranchOrder", Submit("ORDER-1"));
+        await fixture.Execute("UPDATE master_data_sellable_items SET production_station_id='CHANGED';");
+        var before = await fixture.Scalar("SELECT COUNT(*) FROM command_receipts;");
+        var detail = await fixture.Call("GetBranchOrderingSessionDetail", routeValue: "SESSION-1");
+        Assert.Equal(200, detail.Status);
+        var lines = detail.Body.GetProperty("batches")[0].GetProperty("lines").EnumerateArray().ToArray();
+        Assert.All(lines, line => Assert.Equal("KITCHEN-1", line.GetProperty("productionStationId").GetString()));
+        await fixture.Execute("UPDATE order_lines SET production_station_id=NULL WHERE line_sequence=1;");
+        var noStation = await fixture.Call("GetBranchOrderingSessionDetail", routeValue: "SESSION-1");
+        Assert.Equal(JsonValueKind.Null, noStation.Body.GetProperty("batches")[0].GetProperty("lines")[0].GetProperty("productionStationId").ValueKind);
+        Assert.Equal(before, await fixture.Scalar("SELECT COUNT(*) FROM command_receipts;"));
+    }
+
     private static object NoticeMove(object? choices, string id = "MOVE-1") => new
     { schemaVersion = 1, context = Context(id, "SESSION-1"), expectedVersion = 1, destinationTableId = "A02", reason = "Guest moved", notificationSelections = choices };
 

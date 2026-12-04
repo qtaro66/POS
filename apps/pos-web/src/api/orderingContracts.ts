@@ -55,6 +55,7 @@ export interface BillPreviewTotals {
   readonly roundingAdjustment: number; readonly netTotal: number; readonly vatInclusiveAmount: number; readonly amountBeforeVat: number
 }
 export interface AcceptedLine {
+  readonly productionStationId?: string | null
   readonly orderLineId: string; readonly lineSequence: number; readonly sellableItemId: string; readonly displayName: string
   readonly originalQuantity: number; readonly activeQuantity: number; readonly status: 'Active' | 'Cancelled'
   readonly unitPrice: number; readonly fulfillmentType: FulfillmentType; readonly comment: string | null

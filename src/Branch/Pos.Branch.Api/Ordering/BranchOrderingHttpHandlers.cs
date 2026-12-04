@@ -381,7 +381,7 @@ public static class BranchOrderingHttpHandlers
                     line.OriginalQuantity, line.ActiveQuantity, line.Status, line.UnitPrice, line.FulfillmentType, line.Comment,
                     line.Options.Select(option => new BranchAcceptedOptionView(option.SellableItemId, option.OptionGroupId,
                         option.DisplayName, option.QuantityPerItem, option.UnitPrice)).ToArray(),
-                    line.ActiveGrossAmount, line.ActiveDiscountAmount, line.ActiveNetAmount)).ToArray(),
+                    line.ActiveGrossAmount, line.ActiveDiscountAmount, line.ActiveNetAmount, line.ProductionStationId)).ToArray(),
                 batch.ActiveGrossAmount, batch.ActiveLineDiscountAmount, batch.ActiveItemNetAmount)).ToArray(), canRequestCancellation,
             detail.CancellationRequests.Select(request => new BranchCancellationStatusView(
                 request.CancellationRequestId, request.Status, request.Quantities)).ToArray()));

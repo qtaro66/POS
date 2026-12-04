@@ -16,5 +16,6 @@ public sealed record BranchAcceptedBatchView(
 public sealed record BranchAcceptedLineView(
     string OrderLineId, int LineSequence, string SellableItemId, string DisplayName,
     int OriginalQuantity, int ActiveQuantity, string Status, decimal UnitPrice, string FulfillmentType, string? Comment,
-    IReadOnlyList<BranchAcceptedOptionView> Options, decimal ActiveGrossAmount, decimal ActiveDiscountAmount, decimal ActiveNetAmount);
+    IReadOnlyList<BranchAcceptedOptionView> Options, decimal ActiveGrossAmount, decimal ActiveDiscountAmount, decimal ActiveNetAmount,
+    string? ProductionStationId = null);
 public sealed record BranchAcceptedOptionView(string SellableItemId, string? OptionGroupId, string DisplayName, int QuantityPerItem, decimal UnitPrice);
