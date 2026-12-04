@@ -15,6 +15,7 @@ per command. Responses use `Cache-Control: no-store`.
 | POST | `/tables/cancel-payment-request` | PC POS returns an unpaid PaymentPending session to Ordering |
 | POST | `/tables/close` | PC POS explicitly closes an empty, settled Ordering session |
 | POST | `/tables/change` | PC POS moves an Ordering session to a registered Available table |
+| GET | `/tables/change/{requestId}/notices` | PC POS reads durable move-notice jobs within its branch |
 | GET | `/commands/{requestId}` | Query a durable result, including line rejection details |
 | GET | `/table-sessions` | List active sessions within the authenticated branch |
 | GET | `/table-sessions/{tableSessionId}/menu` | Frozen item/option prices plus current availability |
@@ -286,6 +287,17 @@ Body: schemaVersion 1, the standard context, positive expectedVersion,
 destinationTableId, and a trimmed 1–500 character reason without control characters.
 No additional PIN is required for this ordinary PC POS action (D18.2).
 
+The optional notificationSelections array contains { orderLineId, quantity }
+entries. Omitted/null keeps the default: notify all active units on lines with
+a captured production station. An explicit array is a complete selection;
+omitted line IDs within it notify zero, and [] deselects all station notices.
+Each quantity is an integer from zero through that line's current active
+quantity. IDs must belong to this session's active lines; a stationless line
+cannot notify a positive quantity. Duplicate IDs, missing/negative quantities,
+invalid IDs and more than 1000 entries are rejected before binding. Syntactically
+valid unavailable choices produce durable InvalidTransferNotificationSelection
+without moving, allocating an event reference or queueing a notice.
+
 Only Ordering may move. The destination must differ from the current table,
 exist in the currently active branch table registry, and have no active session.
 A missing registry fails closed; legacy OpenTable compatibility does not permit
@@ -316,6 +328,35 @@ TableNotRegistered and DestinationTableMustBeAvailable. Clients refresh after
 durable results. Uncertain results retain the original journal; status failure
 never authorizes retry. NoDurableResult permits only explicit same-body retry
 after another status read. Pending moves remain owned by the original employee.
+
+Schema 42 persists the immutable transfer event and each cashier/station notice
+in transfer_notice_events and transfer_notice_outbox, in the same serialized
+transaction as the move/binding/audit/Cloud outbox/receipt. Each branch allocates
+readable TRF references transactionally. Each document gets its own durable
+printJobId and content hash. All active lines/options/notes and captured station
+IDs are frozen before movement; current master changes do not rewrite them.
+Station display text currently uses the captured station identifier. Always
+queue one cashier notice, including an empty session, plus one per selected
+station. Old order snapshots/jobs retain their old table and payload.
+
+GET /tables/change/{requestId}/notices requires the same complete identity and
+PcPos role, HTTPS and no-store. It has no query filters. Successful responses
+contain schemaVersion 1, requestId, transferEventId, tableSessionId, original
+sourceTableId/destinationTableId, createdAt, dispatchEnabled=false and jobs
+with printJobId, nullable targetStationId (null means cashier) and status.
+Queued means persisted, not physically printed. The notice worker is not
+activated in this slice. No operator identity or document payload is exposed.
+The single joined query uses a read-only SQLite connection and never creates a
+database or repairs schema. History remains available after session closure.
+
+404 TransferNoticeNotFound covers unknown/other-branch requests, rejected moves
+and pre-schema-42 accepted moves without a notice event. Old move replay returns
+its original result without backfilling invented notice history. Omitted/null
+selection serialization remains compatible with schema-41 request bindings;
+an explicit [] is a distinct bound choice. Content/event triggers prevent
+updates/deletes, while later job-state updates cannot reverse the move or let
+original request replay reset a failed job. Worker dispatch, UI selection/status
+controls and reprint remain outside this slice; D20 Unknown/retry rules still apply.
 
 ## Verification and rollout
 

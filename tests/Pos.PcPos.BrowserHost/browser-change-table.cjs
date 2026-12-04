@@ -137,6 +137,17 @@ async function run({ scenario, page, browser, fixture, origin, check, rows, repl
   }
   check(rows('cloud_sync_outbox').filter(row => row.action === 'ChangeTable').length, audits.length)
   check(rows('change_table_requests').length, 1); check(rows('bill_preview_snapshots').length, 0); check(rows('cash_sales').length, 0)
+  const noticeStatus = await page.context().request.get(url + '/' + encodeURIComponent(posts[0].postDataJSON().context.requestId) + '/notices', { headers: await replayHeaders(posts[0]) })
+  check(noticeStatus.status(), scenario === 'MoveOccupied' ? 404 : 200)
+  check(noticeStatus.headers()['cache-control'].includes('no-store'), true)
+  if (scenario !== 'MoveOccupied') {
+    const notice = await noticeStatus.json()
+    check(notice.dispatchEnabled, false); check(notice.tableSessionId, session)
+    check(notice.sourceTableId, 'A01'); check(notice.destinationTableId, 'A02')
+    check(notice.jobs.length, 2); check(new Set(notice.jobs.map(job => job.printJobId)).size, 2)
+    check(notice.jobs.every(job => job.status === 'PrintQueued'), true)
+    check(rows('transfer_notice_events').length, 1); check(rows('transfer_notice_outbox').length, 2)
+  } else check(rows('transfer_notice_events').length, 0)
   result.Phase = 'move-second-order'
   if (scenario !== 'MoveOccupied') await order()
   result.Phase = 'move-settle'

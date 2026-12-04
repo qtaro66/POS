@@ -7,6 +7,24 @@ namespace Pos.Branch.Infrastructure.Sqlite.Tests;
 public sealed partial class SqliteTableSessionCommandStoreTests
 {
     [Fact]
+    public async Task Notice_status_read_is_historical_branch_scoped_and_never_creates_a_missing_database()
+    {
+        await using var db = new TemporaryDatabase();
+        await Assert.ThrowsAsync<SqliteException>(() => new SqliteTableSessionCommandStore(db.Path).ReadTransferNoticeStatusAsync("BRANCH-01", "MOVE-1"));
+        Assert.False(File.Exists(db.Path));
+        var store = await db.CreateStoreAsync(); await MoveRegistry(db);
+        await Service(store).OpenTableAsync(OpenCommand("OPEN-1", "TS-1", "A04"));
+        await Service(store).ChangeTableAsync(Move());
+        var status = await store.ReadTransferNoticeStatusAsync("BRANCH-01", "MOVE-1");
+        Assert.NotNull(status); Assert.False(status.DispatchEnabled); Assert.Single(status.Jobs);
+        Assert.Null(await store.ReadTransferNoticeStatusAsync("BRANCH-02", "MOVE-1"));
+        await Service(store).CloseTableAsync(new(Metadata("CLOSE", "TS-1"), 2, "Empty"));
+        Assert.Equal("A04", (await store.ReadTransferNoticeStatusAsync("BRANCH-01", "MOVE-1"))!.SourceTableId);
+        Assert.Equal("A05", (await store.ReadTransferNoticeStatusAsync("BRANCH-01", "MOVE-1"))!.DestinationTableId);
+        Assert.Equal("PrintQueued", (await store.ReadTransferNoticeStatusAsync("BRANCH-01", "MOVE-1"))!.Jobs[0].Status);
+    }
+
+    [Fact]
     public async Task Notice_empty_move_atomically_freezes_actor_context_and_one_cashier_job_with_stable_replay()
     {
         await using var db = new TemporaryDatabase(); var store = await db.CreateStoreAsync(); await MoveRegistry(db);

@@ -18,7 +18,11 @@ public sealed record BranchRequestPaymentRequest(int SchemaVersion, BranchOrderi
 public sealed record BranchCancelPaymentRequest(int SchemaVersion, BranchOrderingContext Context, long ExpectedVersion);
 
 public sealed record BranchCloseTableRequest(int SchemaVersion, BranchOrderingContext Context, long ExpectedVersion, string? Reason);
-public sealed record BranchChangeTableRequest(int SchemaVersion, BranchOrderingContext Context, long ExpectedVersion, string DestinationTableId, string? Reason);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record BranchChangeTableRequest(int SchemaVersion, BranchOrderingContext Context, long ExpectedVersion, string DestinationTableId, string? Reason,
+    IReadOnlyList<BranchTransferNotificationSelection>? NotificationSelections = null);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record BranchTransferNotificationSelection(string OrderLineId, int? Quantity);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record BranchSubmitOrderRequest(

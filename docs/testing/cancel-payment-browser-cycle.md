@@ -180,4 +180,13 @@ the winner. Accepted/rejected replay after cash completion must return the old
 receipt without changing Completed or duplicating the move audit. Retained
 production snapshots, session policy and payment preview remain unchanged.
 These cases retain all read-only evidence, no-store, page-error and no-hardware
-checks of the shared runner. They do not change the schema-41 implementation.
+checks of the shared runner.
+
+With schema 42's atomic notice outbox, all thirteen existing move cases also
+exercise the authenticated read-only /tables/change/{requestId}/notices path.
+Accepted moves must expose the same session/source/destination, distinct queued
+job IDs, dispatchEnabled=false and one durable event. Normal ordered sessions
+produce a cashier plus station document; MoveDraft's empty server session
+produces only its cashier notice. Rejected occupied/payment-locked moves have
+no notice event and return 404 for notice status. These are additional assertions
+within the existing cases, not new UI or physical printing workflows.
