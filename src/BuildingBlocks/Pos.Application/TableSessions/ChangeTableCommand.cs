@@ -1,14 +1,18 @@
+using System.Text.Json.Serialization;
 using Pos.Domain.TableSessions;
 
 namespace Pos.Application.TableSessions;
 
-public sealed record ChangeTableCommand(BranchCommandMetadata Metadata, long ExpectedVersion, TableId DestinationTableId, string Reason);
+public sealed record TransferNotificationSelection(string OrderLineId, int Quantity);
+public sealed record ChangeTableCommand(BranchCommandMetadata Metadata, long ExpectedVersion, TableId DestinationTableId, string Reason,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<TransferNotificationSelection>? NotificationSelections = null);
 
 public interface IChangeTableCommandTransaction
 {
     Task<bool> MatchesChangeTableRequestAsync(ChangeTableCommand command, CancellationToken token);
     Task AddChangeTableRequestAsync(ChangeTableCommand command, CancellationToken token);
     Task<bool> IsChangeTableDestinationRegisteredAsync(string branchId, string masterVersion, TableId tableId, CancellationToken token);
+    Task<bool> CaptureChangeTableNoticesAsync(ChangeTableCommand command, TableId sourceTableId, DateTimeOffset now, CancellationToken token);
 }
 
 public sealed partial class TableSessionCommandService
@@ -23,6 +27,12 @@ public sealed partial class TableSessionCommandService
         {
             throw new ArgumentException("A normalized move reason is required.", nameof(command));
         }
+        if (command.NotificationSelections is { } selections && (selections.Count > 1000 ||
+            selections.Any(selection => selection is null || string.IsNullOrWhiteSpace(selection.OrderLineId) || selection.OrderLineId.Length > 1024 || selection.OrderLineId != selection.OrderLineId.Trim() || selection.OrderLineId.Any(char.IsControl) || selection.Quantity < 0) ||
+            selections.Select(selection => selection.OrderLineId).Distinct(StringComparer.Ordinal).Count() != selections.Count))
+            throw new ArgumentException("Invalid transfer notification selections.", nameof(command));
+        if (command.NotificationSelections is { } capturedSelections)
+            command = command with { NotificationSelections = Array.AsReadOnly(capturedSelections.Select(selection => selection with { }).ToArray()) };
         return _store.ExecuteAtomicallyAsync(async (transaction, token) =>
         {
             var move = (IChangeTableCommandTransaction)transaction;
@@ -51,6 +61,8 @@ public sealed partial class TableSessionCommandService
             {
                 return await PersistRejectionAsync(transaction, metadata, now, "DestinationTableMustBeAvailable", token, session);
             }
+            if (!await move.CaptureChangeTableNoticesAsync(command, session.CurrentTableId, now, token))
+                return await PersistRejectionAsync(transaction, metadata, now, "InvalidTransferNotificationSelection", token, session);
             session.ChangeTable(command.DestinationTableId, true, new(metadata.EmployeeId, metadata.DeviceId, now, command.Reason));
             await transaction.UpdateSessionAsync(metadata.BranchId, session, command.ExpectedVersion, token);
             var receipt = Accepted(metadata, session, now);

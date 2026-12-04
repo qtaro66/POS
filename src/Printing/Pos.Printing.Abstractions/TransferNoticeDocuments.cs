@@ -143,7 +143,7 @@ public static class TransferNoticeDocuments
 
     private static void Identifier(string? value)
     {
-        Text(value, 256, false);
+        Text(value, 1024, false);
         if (value != value!.Trim()) throw new InvalidDataException("Noncanonical identifier.");
     }
     private static void Text(string? value, int limit, bool multiline)
