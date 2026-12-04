@@ -16,7 +16,9 @@ CashWins, CashWrongOwner, CashWrongAmounts, CashMalformed200, CashMalformed409,
 CloseEmpty, CloseLost, CloseUnsent, CloseRestart, CloseStatusFailure,
 CloseOwnerReplacement, CloseDraft, CloseSecondTerminal, CloseConcurrent,
 CloseOrderWins, CloseWinsOrder, CloseRequestConflict, CloseWrongReceipt and
-CloseUnsentRestart, MoveFlow, MoveLost, MoveUnsent, MoveRestart and MoveOccupied.
+CloseUnsentRestart, MoveFlow, MoveLost, MoveUnsent, MoveRestart, MoveOccupied,
+MoveStatusFailure, MoveOwnerReplacement, MoveWrongReceipt, MoveUnsentRestart,
+MoveRequestConflict, MoveConcurrent, MovePaymentWins and MoveDraft.
 `-Cases` accepts unique exact case names.
 Empty, unknown, duplicate and noncanonical selections fail before build. A report
 must be a fresh JSON path below .handoff with no parent directory links. Build
@@ -99,8 +101,8 @@ explicit retry with another GET and original bytes. Each case then opens a new
 session on the same physical table and replays the old close, proving the new
 session stays Ordering with no duplicate close event.
 
-The extended close-table matrix adds ten cases; with five ChangeTable cases,
-the combined default suite contains 33 canonical cases:
+The extended close-table matrix adds ten cases; with thirteen ChangeTable cases,
+the combined default suite contains 41 canonical cases:
 
 | Case | Fault or boundary | Required outcome |
 | --- | --- | --- |
@@ -131,7 +133,7 @@ hardware. IndexedDB inspection uses readonly transactions. No browser or Node
 code writes fixture SQLite. These cases provide controlled transport/restart
 evidence, not process-kill-during-commit, power-loss or hardware evidence.
 
-The five ChangeTable cases start with a 100 order on A01. MoveFlow confirms a
+The original five ChangeTable cases start with a 100 order on A01. MoveFlow confirms a
 move to A02 with a reason; MoveLost commits and loses the acknowledgement;
 MoveUnsent aborts before Branch receives it; MoveRestart commits, loses the
 response and restarts Branch. Global recovery never POSTs automatically; exact
@@ -149,3 +151,33 @@ replay is identical, no successful move audit/outbox exists, and A01's original
 100 order remains payable (150 cash, 50 change). No order or frozen production
 history is discarded. These cases share the existing read-only SQLite and
 no-hardware constraints, final-commit provenance and sanitized runner protocol.
+
+Eight additional ChangeTable cases consolidate recovery and terminal boundaries:
+
+| Case | Boundary | Required evidence |
+| --- | --- | --- |
+| MoveStatusFailure | Real move commits, acknowledgement is lost, status GET fails | Keep the original journal and hide retry; a later explicit GET recovers without another POST. |
+| MoveOwnerReplacement | Unsent move is reloaded under a different employee | Preserve original journal/bytes and hide takeover controls; the original employee returns, checks and explicitly retries. |
+| MoveWrongReceipt | Real move commits but the delivered receipt names another session | Keep the original command pending; finalize only after an explicit GET returns the matching receipt. |
+| MoveUnsentRestart | Transport aborts before Branch receives the move, then Branch restarts | Retain source A01 until explicit check/retry; second status read and POST reuse original bytes. |
+| MoveRequestConflict | Reuse a committed ID with a changed destination/reason | Return non-receipt RequestIdConflict and leave the original binding unchanged; original GET recovery still succeeds. |
+| MoveConcurrent | Distinct devices/employees submit same-session moves at version 1 | Transport barrier releases both; one accepts and one rejects with TableVersionConflict, one move audit/outbox event, actual winner recorded. |
+| MovePaymentWins | Hold move transport until another terminal commits RequestPayment | Reject the stale move, retain A01's PaymentPending session/items/preview, then settle the original bill without a move event. |
+| MoveDraft | Save an unsent local basket, move its empty server session, then submit | Preserve the complete IndexedDB basket across the move and submit it once at A02, with one order/bill/cash capture. |
+
+Recovery cases read the actual pending IndexedDB command, verify its original
+body and absence of credential fields, and verify retirement only after a
+matching durable result. Existing lost/unsent/restart cases share these stronger
+journal checks. Reload sends neither a move POST nor a command-status GET.
+Five new recovery cases finish the original 200 sale with 250 cash/50 change.
+Concurrent, payment-boundary and draft cases finish one 100 sale with 150 cash/
+50 change. Captures and simulated receipt jobs remain exactly one per case.
+
+The terminal race permits either employee to win; assertions follow the actual
+response identity. PaymentWins waits for a real accepted payment-lock response
+before releasing the held move. No timing sleeps or guessed ordering establish
+the winner. Accepted/rejected replay after cash completion must return the old
+receipt without changing Completed or duplicating the move audit. Retained
+production snapshots, session policy and payment preview remain unchanged.
+These cases retain all read-only evidence, no-store, page-error and no-hardware
+checks of the shared runner. They do not change the schema-41 implementation.
