@@ -1,12 +1,12 @@
 [CmdletBinding()]
 param(
-    [ValidateNotNullOrEmpty()][string[]]$Cases = @('Flow', 'LostResponse', 'Unsent', 'BranchRestart', 'StatusFailure', 'OwnerReplacement', 'SecondTerminal', 'ConcurrentCancel', 'StaleVersion', 'CashWins', 'CashWrongOwner', 'CashWrongAmounts', 'CashMalformed200', 'CashMalformed409', 'CloseEmpty', 'CloseLost', 'CloseUnsent', 'CloseRestart'),
+    [ValidateNotNullOrEmpty()][string[]]$Cases = @('Flow', 'LostResponse', 'Unsent', 'BranchRestart', 'StatusFailure', 'OwnerReplacement', 'SecondTerminal', 'ConcurrentCancel', 'StaleVersion', 'CashWins', 'CashWrongOwner', 'CashWrongAmounts', 'CashMalformed200', 'CashMalformed409', 'CloseEmpty', 'CloseLost', 'CloseUnsent', 'CloseRestart', 'CloseStatusFailure', 'CloseOwnerReplacement', 'CloseDraft', 'CloseSecondTerminal', 'CloseConcurrent', 'CloseOrderWins', 'CloseWinsOrder', 'CloseRequestConflict', 'CloseWrongReceipt', 'CloseUnsentRestart'),
     [switch]$ListCases,
     [Parameter()][ValidateNotNullOrEmpty()][string]$ReportPath
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$allowed = @('Flow', 'LostResponse', 'Unsent', 'BranchRestart', 'StatusFailure', 'OwnerReplacement', 'SecondTerminal', 'ConcurrentCancel', 'StaleVersion', 'CashWins', 'CashWrongOwner', 'CashWrongAmounts', 'CashMalformed200', 'CashMalformed409', 'CloseEmpty', 'CloseLost', 'CloseUnsent', 'CloseRestart')
+$allowed = @('Flow', 'LostResponse', 'Unsent', 'BranchRestart', 'StatusFailure', 'OwnerReplacement', 'SecondTerminal', 'ConcurrentCancel', 'StaleVersion', 'CashWins', 'CashWrongOwner', 'CashWrongAmounts', 'CashMalformed200', 'CashMalformed409', 'CloseEmpty', 'CloseLost', 'CloseUnsent', 'CloseRestart', 'CloseStatusFailure', 'CloseOwnerReplacement', 'CloseDraft', 'CloseSecondTerminal', 'CloseConcurrent', 'CloseOrderWins', 'CloseWinsOrder', 'CloseRequestConflict', 'CloseWrongReceipt', 'CloseUnsentRestart')
 if (-not $Cases.Count -or @($Cases | Where-Object { $_ -cnotin $allowed }).Count -or
     @($Cases | Select-Object -Unique).Count -ne $Cases.Count) { throw 'Select unique canonical cancellation cases.' }
 if ($ListCases) { $Cases; return }

@@ -13,7 +13,10 @@ pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeCancelPayment.ps1 -ReportPath .handoff
 The default canonical plan is Flow, LostResponse, Unsent, BranchRestart,
 StatusFailure, OwnerReplacement, SecondTerminal, ConcurrentCancel, StaleVersion,
 CashWins, CashWrongOwner, CashWrongAmounts, CashMalformed200, CashMalformed409,
-CloseEmpty, CloseLost, CloseUnsent and CloseRestart.
+CloseEmpty, CloseLost, CloseUnsent, CloseRestart, CloseStatusFailure,
+CloseOwnerReplacement, CloseDraft, CloseSecondTerminal, CloseConcurrent,
+CloseOrderWins, CloseWinsOrder, CloseRequestConflict, CloseWrongReceipt and
+CloseUnsentRestart.
 `-Cases` accepts unique exact case names.
 Empty, unknown, duplicate and noncanonical selections fail before build. A report
 must be a fresh JSON path below .handoff with no parent directory links. Build
@@ -94,4 +97,35 @@ preview, cash or print creation. Lost/restart results recover globally after the
 closed session has disappeared from active tables. Unsent closure requires GET,
 explicit retry with another GET and original bytes. Each case then opens a new
 session on the same physical table and replays the old close, proving the new
-session stays Ordering with no duplicate close event. The suite now has 18 cases.
+session stays Ordering with no duplicate close event.
+
+The extended close-table matrix adds ten cases, for 28 canonical cases overall:
+
+| Case | Fault or boundary | Required outcome |
+| --- | --- | --- |
+| CloseStatusFailure | Closure commits, acknowledgement is lost, then status GET fails | Keep the original journal; no retry control or automatic POST; a later explicit GET recovers Closed. |
+| CloseOwnerReplacement | Unsent closure survives reload under another employee | Hide check/retry controls from the replacement employee; preserve bytes until the original employee returns, checks, and explicitly retries. |
+| CloseDraft | A local unsent basket exists on the empty server session | Block close before creating a request, preserve the basket through reload, then submit that same basket once. |
+| CloseSecondTerminal | Another terminal closes before the stale first terminal confirms | Reject the stale version durably; replay remains identical after the physical table is reopened. |
+| CloseConcurrent | Two original close requests are held until both target version 1 | Exactly one succeeds and one receives a version conflict; one close audit/outbox event, distinct employees/devices/request IDs. |
+| CloseOrderWins | Hold close transport until another terminal's order commits | Reject close for remaining items; preserve the order and hide close controls after refresh. |
+| CloseWinsOrder | Hold order transport until close commits | Reject order for terminal session state, create no order batch/line/print job, and preserve the new session when the old close is replayed. |
+| CloseRequestConflict | Change the reason on a committed request ID | Return a non-receipt RequestIdConflict without replacing the binding; explicit original status recovery still succeeds. |
+| CloseWrongReceipt | Commit real closure, then deliver a receipt for a different session | Show no confirmed success, retain original bytes, and finalize only after an explicit GET returns the correctly bound result. |
+| CloseUnsentRestart | Abort before Branch receives close, restart Branch, then reload | Status reports no durable result; explicit retry checks again and sends the original body unchanged. |
+
+Both race directions use transport barriers and await real HTTP commit responses;
+they do not depend on sleeps or a guessed winning terminal. The order-wins case
+also verifies remaining-item protection when SubmitOrder has not advanced the
+table version. The concurrent-close case permits either employee to win and
+checks the actual winner in the durable audit. Rejected responses are replayed
+with their original identity/body and must remain byte-equivalent JSON results.
+
+All extended cases read actual SQLite state, check no payment/preview/simulated
+receipt/manual drawer/physical print attempt, and finish without uncaught page
+errors or cacheable ordering responses. Successful closes reopen the physical
+table into a distinct session and replay the original close safely. Cases that
+submit a legitimate order may create its normal queued print job; none contacts
+hardware. IndexedDB inspection uses readonly transactions. No browser or Node
+code writes fixture SQLite. These cases provide controlled transport/restart
+evidence, not process-kill-during-commit, power-loss or hardware evidence.
