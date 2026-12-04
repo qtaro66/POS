@@ -17,6 +17,8 @@ public sealed record BranchRequestPaymentRequest(int SchemaVersion, BranchOrderi
 
 public sealed record BranchCancelPaymentRequest(int SchemaVersion, BranchOrderingContext Context, long ExpectedVersion);
 
+public sealed record BranchCloseTableRequest(int SchemaVersion, BranchOrderingContext Context, long ExpectedVersion, string? Reason);
+
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record BranchSubmitOrderRequest(
     int SchemaVersion, BranchOrderingContext Context,

@@ -88,6 +88,18 @@ public static class BranchOrderingHttpHandlers
         catch (CancelPaymentRequestIdConflictException) { return TypedResults.Conflict(new BranchOrderingError(1, "RequestIdConflict")); }
     }
 
+    public static async Task<IResult> CloseTableAsync(ClaimsPrincipal principal, BranchCloseTableRequest request,
+        BranchOrderingRuntime runtime, CancellationToken cancellationToken)
+    {
+        if (!AuthenticatedBranchRequestIdentityResolver.TryResolve(principal, out var identity)) { return TypedResults.Unauthorized(); }
+        if (!AuthenticatedBranchRequestIdentityResolver.TryGetProvisionedDeviceRole(principal, out var role) || role != "PcPos") { return TypedResults.StatusCode(403); }
+        if (request.ExpectedVersion < 1 || string.IsNullOrWhiteSpace(request.Reason) || request.Reason != request.Reason.Trim() || request.Reason.Length > 500 || request.Reason.Any(char.IsControl)) { return InvalidRequest(); }
+        CloseTableCommand command;
+        try { command = new(Context(request.SchemaVersion, request.Context, identity), request.ExpectedVersion, request.Reason); }
+        catch (ArgumentException) { return InvalidRequest(); }
+        return Receipt(await runtime.Commands.CloseTableAsync(command, cancellationToken));
+    }
+
     public static async Task<IResult> SubmitAsync(ClaimsPrincipal principal, BranchSubmitOrderRequest request,
         BranchOrderingRuntime runtime, CancellationToken cancellationToken)
     {

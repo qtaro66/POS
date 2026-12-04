@@ -12,7 +12,8 @@ pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeCancelPayment.ps1 -ReportPath .handoff
 
 The default canonical plan is Flow, LostResponse, Unsent, BranchRestart,
 StatusFailure, OwnerReplacement, SecondTerminal, ConcurrentCancel, StaleVersion,
-CashWins, CashWrongOwner, CashWrongAmounts, CashMalformed200 and CashMalformed409.
+CashWins, CashWrongOwner, CashWrongAmounts, CashMalformed200, CashMalformed409,
+CloseEmpty, CloseLost, CloseUnsent and CloseRestart.
 `-Cases` accepts unique exact case names.
 Empty, unknown, duplicate and noncanonical selections fail before build. A report
 must be a fresh JSON path below .handoff with no parent directory links. Build
@@ -85,3 +86,12 @@ Reload must not POST automatically; explicit recovery sends byte-identical data,
 receives the original matching receipt and retires the pending entry. Final
 capture/receipt-job counts remain one. These four cases also run the normal
 cancellation/new-order cycle first. They do not fabricate database records.
+
+CloseEmpty, CloseLost, CloseUnsent and CloseRestart exercise explicit CloseTable
+before any item submission. They require a reason/confirmation, one Closed
+transition with reason/actor/session audit and one outbox/binding, and no order,
+preview, cash or print creation. Lost/restart results recover globally after the
+closed session has disappeared from active tables. Unsent closure requires GET,
+explicit retry with another GET and original bytes. Each case then opens a new
+session on the same physical table and replays the old close, proving the new
+session stays Ordering with no duplicate close event. The suite now has 18 cases.

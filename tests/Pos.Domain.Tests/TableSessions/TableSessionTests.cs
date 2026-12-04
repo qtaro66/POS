@@ -213,10 +213,21 @@ public sealed class TableSessionTests
     {
         var session = OpenSession();
 
-        session.CloseTable(false, false, Context());
+        session.CloseTable(false, false, Context("Opened wrong table"));
 
         Assert.Equal(TableSessionStatus.Closed, session.Status);
         Assert.False(session.CanAcceptOrders);
+        Assert.Equal("Opened wrong table", session.Transitions[^1].Reason);
+    }
+
+    [Fact]
+    public void Close_empty_table_requires_a_reason_without_changing_state()
+    {
+        var session = OpenSession();
+        var exception = Assert.Throws<TableSessionRuleViolationException>(() => session.CloseTable(false, false, Context()));
+        Assert.Equal("CloseTableReasonRequired", exception.Rule);
+        Assert.Equal(TableSessionStatus.Ordering, session.Status);
+        Assert.Equal(1, session.Version);
     }
 
     [Fact]

@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import { TestCashShift } from './TestCashShift.tsx'
 import { CashSaleForm } from './CashSaleForm.tsx'
 import { CancelPaymentActions } from './CancelPaymentActions.tsx'
+import { CloseEmptyTable } from './CloseEmptyTable.tsx'
 import type { AcceptedBatch, SessionDetail, SessionStatus } from '../api/orderingContracts.ts'
 import { createOrderingReadController } from './readController.ts'
 import type { OrderingReadClient } from './readController.ts'
@@ -136,6 +137,8 @@ export function SentOrdersWorkspace({ client, branchLabel, preview, onLock, reco
           <div className="page-actions">{recovery && <CommandRecoveryPanel port={recovery} />}<button className="refresh-button" onClick={() => { setFloorRefresh(version => version + 1); void controller.refresh(); void freshness.refresh() }} disabled={state.tablesPhase === 'loading'}>{s.refresh}</button></div></header>
         {!preview && (import.meta.env.DEV || import.meta.env.MODE === 'browser-fixture') && shiftStorageKey && client.testCashCycle && <TestCashShift key={shiftStorageKey} storageKey={shiftStorageKey} run={client.testCashCycle} status={client.testCashShiftStatus} />}
         {!preview && client.cashRecovery && <CashReloadRecovery recovery={client.cashRecovery} refresh={() => { void controller.refresh(); void freshness.refresh() }} />}
+        {!preview && ordering && <CloseEmptyTable key={reportScope} port={ordering} detail={detail}
+          refresh={() => { setFloorRefresh(version => version + 1); void controller.refresh(); void freshness.refresh() }} />}
         {inSession && <button className="workspace-back" onClick={() => { moveFocus.current = true; setEntry(null) }}>{s.backToTables}</button>}
         {receipt?.owner === client && <div className="workspace-receipt" role="status"><strong>สาขารับออร์เดอร์แล้ว</strong> · Request ID: {receipt.outcome.requestId}
           {!receipt.outcome.localApplied && <p>ข้อมูลในเครื่องยังปรับปรุงไม่ครบ กรุณาตรวจผลคำขอเดิม ห้ามสร้างออร์เดอร์ใหม่แทน</p>}

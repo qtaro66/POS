@@ -12,7 +12,8 @@ async function run(dist, scenario) {
   const recoveryCase = ['LostResponse', 'Unsent', 'BranchRestart', 'StatusFailure', 'OwnerReplacement'].includes(scenario)
   const terminalCase = ['SecondTerminal', 'ConcurrentCancel', 'StaleVersion', 'CashWins'].includes(scenario)
   const cashFaultCase = ['CashWrongOwner', 'CashWrongAmounts', 'CashMalformed200', 'CashMalformed409'].includes(scenario)
-  assert.ok(scenario === 'Flow' || recoveryCase || terminalCase || cashFaultCase)
+  const closeCase = ['CloseEmpty', 'CloseLost', 'CloseUnsent', 'CloseRestart'].includes(scenario)
+  assert.ok(scenario === 'Flow' || recoveryCase || terminalCase || cashFaultCase || closeCase)
   const result = { Case: scenario, State: 'Failed', Phase: 'startup', Assertions: 0, EdgeVersion: null }
   const id = randomUUID().replaceAll('-', ''), directory = join(tmpdir(), 'pc-pos-browser-' + id)
   const origin = 'https://127.0.0.1:17443', pattern = '**/tables/cancel-payment-request'
@@ -99,6 +100,69 @@ async function run(dist, scenario) {
     await button('บันทึกกะทดสอบ').click()
     await page.getByText('เปิดกะทดสอบแล้ว', { exact: true }).waitFor()
     await button('เปิดโต๊ะ Browser table A01').click()
+    if (closeCase) {
+      result.Phase = 'close-empty-table'
+      await page.getByRole('heading', { name: 'โต๊ะ: A01', exact: true }).waitFor()
+      const originalSession = rows('table_sessions')[0].table_session_id
+      const closePosts = [], closeTrace = [], closePattern = '**/tables/close'
+      page.on('request', request => {
+        if (request.method() === 'POST' && request.url().endsWith('/tables/close')) { closePosts.push(request.postData()); closeTrace.push('POST') }
+        if (request.method() === 'GET' && closePosts.length && request.url().endsWith('/commands/' + JSON.parse(closePosts[0]).context.requestId)) closeTrace.push('GET')
+      })
+      await page.getByLabel('เหตุผลปิดโต๊ะ').waitFor()
+      check(await button('ปิดโต๊ะว่าง').isDisabled(), true)
+      if (scenario !== 'CloseEmpty') await page.route(closePattern, async route => {
+        if (scenario !== 'CloseUnsent') check((await route.fetch()).status(), 200)
+        await route.abort()
+      })
+      await page.getByLabel('เหตุผลปิดโต๊ะ').fill('Opened wrong table')
+      await button('ปิดโต๊ะว่าง').click()
+      check(closePosts.length, 0)
+      await button('ยืนยันปิดโต๊ะว่าง').click()
+      if (scenario !== 'CloseEmpty') {
+        await page.getByText('ยังยืนยันผลปิดโต๊ะไม่ได้ ตรวจคำขอเดิมก่อนทำรายการใหม่', { exact: true }).waitFor()
+        await page.unroute(closePattern)
+        if (scenario === 'CloseRestart') { await stop(); fixture = await start() }
+        await page.reload(); await signIn(fixture.pin)
+        const requestId = JSON.parse(closePosts[0]).context.requestId
+        const checkButton = button('ตรวจผลปิดโต๊ะ ' + requestId)
+        await checkButton.waitFor()
+        check(closeTrace, ['POST'])
+        const checked = page.waitForResponse(value => value.url().endsWith('/commands/' + requestId))
+        await checkButton.click()
+        check((await checked).status(), scenario === 'CloseUnsent' ? 404 : 200)
+        if (scenario === 'CloseUnsent') {
+          const retried = page.waitForResponse(value => value.url().endsWith('/tables/close'))
+          await button('ยืนยันส่งคำขอปิดโต๊ะเดิมซ้ำ').click()
+          check((await retried).status(), 200)
+          check(closePosts[1], closePosts[0]); check(closeTrace, ['POST', 'GET', 'GET', 'POST'])
+        } else check(closeTrace, ['POST', 'GET'])
+      }
+      await button('เปิดโต๊ะ Browser table A01').waitFor()
+      check(rows('table_sessions')[0].status, 'Closed')
+      check(rows('table_sessions')[0].version, 2)
+      const audit = rows('table_session_audit').filter(row => row.action === 'CloseTable')
+      check(audit.length, 1); check(audit[0].reason, 'Opened wrong table')
+      check(audit[0].table_session_id, originalSession); check(audit[0].employee_id, 'TEST-EMPLOYEE')
+      check(rows('close_table_requests').length, 1)
+      check(rows('cloud_sync_outbox').filter(row => row.action === 'CloseTable').length, 1)
+      check(rows('order_lines').length, 0); check(rows('bill_preview_snapshots').length, 0)
+      check(rows('cash_sales').length, 0); check(rows('print_jobs').length, 0)
+      const reopened = page.waitForResponse(value => value.url().endsWith('/tables/open'))
+      await button('เปิดโต๊ะ Browser table A01').click()
+      const opened = await reopened; check(opened.status(), 200)
+      const nextSession = (await opened.json()).result.tableSessionId
+      check(nextSession === originalSession, false)
+      const replayed = await context.request.post(origin + '/api/v1/ordering/tables/close', { headers: await replayHeaders(opened.request()), data: closePosts[0] })
+      check(replayed.status(), 200)
+      const replay = (await replayed.json()).result
+      check(replay.tableSessionId, originalSession); check(replay.tableSessionStatus, 'Closed')
+      check(rows('table_sessions').find(row => row.table_session_id === nextSession).status, 'Ordering')
+      check(rows('table_session_audit').filter(row => row.action === 'CloseTable').length, 1)
+      check(rows('print_attempts').length, 0); check(rows('manual_drawer_events').length, 0)
+      check(badCache, []); check(errors, []); check(failed, false)
+      result.State = 'Passed'; result.Phase = 'complete'; return
+    }
     await order()
     await button('ขอชำระเงิน').click()
     await page.getByLabel('เงินสดที่รับ').waitFor()
