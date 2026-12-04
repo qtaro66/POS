@@ -143,7 +143,7 @@ public sealed class SqliteManualDrawerAuditDeliveryTests : IDisposable
         var immutable = await Immutable(); var business = await Business();
         await Sql("DROP TRIGGER manual_drawer_delivery_enqueue; DROP TABLE manual_drawer_delivery; PRAGMA user_version=37;");
         await store.InitializeAsync(); await store.InitializeAsync();
-        Assert.Equal("39", await Scalar("PRAGMA user_version;")); Assert.Equal(1, (await Delivery(store)).PendingCount);
+        Assert.Equal("40", await Scalar("PRAGMA user_version;")); Assert.Equal(1, (await Delivery(store)).PendingCount);
         Assert.Equal(immutable, await Immutable()); Assert.Equal(business, await Business());
         Assert.Equal("", await Scalar("PRAGMA foreign_key_check;")); Assert.Equal("ok", await Scalar("PRAGMA integrity_check;"));
         await store.QueueManualDrawerAsync("branch", Command("00000000-0000-4000-8000-000000000002"));

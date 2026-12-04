@@ -198,6 +198,7 @@ public sealed class TableSession
         bool hasOutstandingBalance,
         TableSessionTransitionContext context)
     {
+        ArgumentNullException.ThrowIfNull(context);
         EnsureStatus(TableSessionAction.CloseTable, TableSessionStatus.Ordering);
 
         if (hasRemainingItems || hasOutstandingBalance)
@@ -207,6 +208,10 @@ public sealed class TableSession
                 "CloseTable requires no remaining items and no outstanding balance.");
         }
 
+        if (string.IsNullOrWhiteSpace(context.Reason))
+        {
+            throw new TableSessionRuleViolationException("CloseTableReasonRequired", "CloseTable requires an audit reason.");
+        }
         TransitionTo(TableSessionStatus.Closed, TableSessionAction.CloseTable, context);
     }
 

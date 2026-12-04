@@ -69,12 +69,12 @@ public sealed partial class SqliteTableSessionCommandStoreTests
         Assert.True(SqliteBranchOrderingReadinessProbe.IsReady(database.Path));
         await database.ExecuteAsync($"DROP TABLE {table};");
         Assert.False(SqliteBranchOrderingReadinessProbe.IsReady(database.Path));
-        Assert.Equal(39L, await database.ScalarAsync<long>("PRAGMA user_version;"));
+        Assert.Equal(40L, await database.ScalarAsync<long>("PRAGMA user_version;"));
         Assert.Equal(0L, await database.ScalarAsync<long>($"SELECT COUNT(*) FROM sqlite_schema WHERE name='{table}';"));
     }
 
     [Fact]
-    public async Task Cancel_payment_migrates_38_to_39_preserves_sessions_and_reinitializes_idempotently()
+    public async Task Cancel_payment_migrates_38_to_current_preserves_sessions_and_reinitializes_idempotently()
     {
         await using var database = new TemporaryDatabase();
         var store = await database.CreateStoreAsync();
@@ -82,7 +82,7 @@ public sealed partial class SqliteTableSessionCommandStoreTests
         await database.ExecuteAsync("DROP TABLE cancel_payment_requests; PRAGMA user_version = 38;");
         await store.InitializeAsync();
         await store.InitializeAsync();
-        Assert.Equal(39L, await database.ScalarAsync<long>("PRAGMA user_version;"));
+        Assert.Equal(40L, await database.ScalarAsync<long>("PRAGMA user_version;"));
         Assert.Equal(1L, await database.CountAsync("table_sessions"));
         Assert.Equal(1L, await database.CountAsync("command_receipts"));
         Assert.Equal(0L, await database.ScalarAsync<long>("SELECT COUNT(*) FROM cancel_payment_requests;"));

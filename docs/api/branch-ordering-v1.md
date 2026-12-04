@@ -13,6 +13,7 @@ per command. Responses use `Cache-Control: no-store`.
 | POST | `/tables/open` | Open or return the existing table session |
 | POST | `/orders` | Submit the entire basket as one atomic order batch |
 | POST | `/tables/cancel-payment-request` | PC POS returns an unpaid PaymentPending session to Ordering |
+| POST | `/tables/close` | PC POS explicitly closes an empty, settled Ordering session |
 | GET | `/commands/{requestId}` | Query a durable result, including line rejection details |
 | GET | `/table-sessions` | List active sessions within the authenticated branch |
 | GET | `/table-sessions/{tableSessionId}/menu` | Frozen item/option prices plus current availability |
@@ -80,6 +81,48 @@ whole batch and supplies authoritative frozen prices and routing. It continues
 to enforce current Sold Out/activation rules and the `PaymentPending` lock.
 
 ## Durable results and retry
+
+### Close an empty table
+
+`POST /tables/close` requires schemaVersion 1, the authenticated command `context`,
+positive `expectedVersion`, and a nonblank trimmed `reason` of at most 500
+characters without control characters. Only a provisioned PcPos terminal with
+the current active employee session is allowed. No additional PIN is required.
+
+The Branch transaction requires the exact session version and Ordering state,
+no active remaining order lines, no open cancellation request and no known
+outstanding financial evidence. Noncanonical item status/quantity combinations
+also fail closed. Only
+Cancelled/zero rows are historical. The UI additionally blocks its current
+employee/device's unsent basket or pending submission without deleting it.
+In the current model charges require active
+lines and cash_sales is the only confirmed-payment store. Captured cash found in
+Ordering fails closed. Historical positive bill previews are retained evidence,
+not current debt after all items have been cancelled. Extend the financial guard
+before adding standalone balance or other confirmed-payment stores.
+
+Accepted results use the standard durable envelope: Closed, expectedVersion+1.
+The table becomes Available and can open a new, distinct session. The same
+transaction persists the request binding, receipt, CloseTable audit with actor,
+time, reason and table/session, and Cloud outbox event. It creates no print job,
+bill preview, cash sale or receipt job and never deletes original item history.
+
+Business rejections are durable 409 envelopes: TableSessionNotFound,
+TableVersionConflict, InvalidTableSessionState, TableHasRemainingItems,
+OpenCancellationRequest or TableHasOutstandingBalance. Changed reason/version/
+identity/timestamp or an ID owned by another action returns the non-receipt
+RequestIdConflict 409. Exact accepted/rejected replay survives restart, including
+after the same physical table has opened a replacement session. Replay never
+closes that replacement session.
+
+The POS journals the original canonical bytes before sending. Recovery controls
+remain outside the selected session detail, so a now-closed session can be checked
+after reload. Reload lists only local entries; an explicit GET checks the result.
+NoDurableResult stays unresolved. Only an explicit retry after that check can
+send the original bytes, preceded by another status GET. Another employee cannot
+take over that pending request through the workspace. Branch schema 40 adds
+close_table_requests; initialize/migrate through the normal Branch writer before
+using the endpoint. Central and wire envelope versions do not change.
 
 ### Cash simulation result validation
 
