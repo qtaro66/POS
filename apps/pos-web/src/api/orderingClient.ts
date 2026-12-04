@@ -1,4 +1,4 @@
-import { snapshotTransferSelections, parseTransferNoticeStatus, type TransferNotificationSelection } from './transferNoticeContracts.ts'
+import { snapshotTransferSelections, parseTransferNoticeStatus, isTransferNoticeIdentifier, type TransferNotificationSelection } from './transferNoticeContracts.ts'
 import { validateCashHistoryPrintQuery, parseCashHistoryPrintEvidence, parseCashHistoryPrintAttempts, type CashHistoryPrintQuery, type CashHistoryPrintEvidence, type CashHistoryPrintAttemptsPage } from './cashHistoryPrintContracts.ts'
 import { parseCashHistoryShiftContext, parseCashHistoryReceiptEvidence, type CashHistoryShiftContext, type CashHistoryReceiptEvidence } from './cashHistoryContextContracts.ts'
 import { validateCashHistoryProductionQuery, isProductionSnapshotId, parseCashHistoryProductionPage, parseCashHistoryProductionDetail, type CashHistoryProductionQuery, type CashHistoryProductionPage, type CashHistoryProductionDetail } from './cashHistoryProductionContracts.ts'
@@ -192,7 +192,7 @@ function detail(body: unknown, sessionId: string): SessionDetail {
     for (const line of batch.lines) {
       requireValid(record(line) && text(line.orderLineId) && !lines.has(line.orderLineId) && integer(line.lineSequence) && text(line.sellableItemId) && text(line.displayName))
       lines.add(line.orderLineId)
-      requireValid(line.productionStationId === undefined || line.productionStationId === null || (typeof line.productionStationId === 'string' && line.productionStationId.length <= 1024 && line.productionStationId === line.productionStationId.trim() && line.productionStationId.length > 0 && !/[\u0000-\u001f\u007f-\u009f]/u.test(line.productionStationId)))
+      requireValid(line.productionStationId === undefined || line.productionStationId === null || isTransferNoticeIdentifier(line.productionStationId, 1024))
       requireValid(integer(line.originalQuantity) && integer(line.activeQuantity, 0) && line.activeQuantity <= line.originalQuantity)
       requireValid(line.status === 'Active' || line.status === 'Cancelled')
       requireValid(line.status !== 'Cancelled' || line.activeQuantity === 0)

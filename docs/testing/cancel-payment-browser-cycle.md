@@ -18,7 +18,8 @@ CloseOwnerReplacement, CloseDraft, CloseSecondTerminal, CloseConcurrent,
 CloseOrderWins, CloseWinsOrder, CloseRequestConflict, CloseWrongReceipt and
 CloseUnsentRestart, MoveFlow, MoveLost, MoveUnsent, MoveRestart, MoveOccupied,
 MoveStatusFailure, MoveOwnerReplacement, MoveWrongReceipt, MoveUnsentRestart,
-MoveRequestConflict, MoveConcurrent, MovePaymentWins and MoveDraft.
+MoveRequestConflict, MoveConcurrent, MovePaymentWins, MoveDraft, MoveDeselect
+and MoveSubset.
 `-Cases` accepts unique exact case names.
 Empty, unknown, duplicate and noncanonical selections fail before build. A report
 must be a fresh JSON path below .handoff with no parent directory links. Build
@@ -101,8 +102,8 @@ explicit retry with another GET and original bytes. Each case then opens a new
 session on the same physical table and replays the old close, proving the new
 session stays Ordering with no duplicate close event.
 
-The extended close-table matrix adds ten cases; with thirteen ChangeTable cases,
-the combined default suite contains 41 canonical cases:
+The extended close-table matrix adds ten cases; with fifteen ChangeTable cases,
+the combined default suite contains 43 canonical cases:
 
 | Case | Fault or boundary | Required outcome |
 | --- | --- | --- |
@@ -190,3 +191,15 @@ produce a cashier plus station document; MoveDraft's empty server session
 produces only its cashier notice. Rejected occupied/payment-locked moves have
 no notice event and return 404 for notice status. These are additional assertions
 within the existing cases, not new UI or physical printing workflows.
+
+Two POS notice-workspace cases extend that matrix:
+
+| Case | Selection/status boundary | Required evidence |
+| --- | --- | --- |
+| MoveDeselect | Uncheck the initially selected station line | Explicit zero in the actual POST, cashier-only outbox with notifyQuantity zero; manual UI status shows queued and disabled dispatch. Reload under another employee hides the reference; the original employee restores it without an automatic GET or duplicate move. Finish the 200 sale with 250 cash/50 change. |
+| MoveSubset | Move three units but notify only one | Actual POST and immutable cashier document retain notified quantity 1 versus moved quantity 3, with cashier plus station jobs. Reload restores the manual status link without automatic GET. Submit one more unit and settle 400 with 450 cash/50 change. |
+
+Both cases await the accepted order UI before leaving the order workspace,
+exercise the authenticated status panel twice across reload, and retain the
+same no-store, read-only SQLite, exact move replay and no-hardware assertions.
+Queued notices are not paper evidence; the dispatcher remains disabled.
