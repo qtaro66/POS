@@ -40,6 +40,7 @@ public sealed class EscPosRasterPayloadRenderer : IPrintPayloadRenderer
             PrintDocumentKind.KitchenOrder => BuildKitchenOrder(request.Document.ContentJson),
             PrintDocumentKind.KitchenOrderReprint => BuildKitchenOrder(request.Document.ContentJson, reprint: true),
             PrintDocumentKind.CancellationInspection => BuildCancellationInspection(request.Document.ContentJson),
+            PrintDocumentKind.TransferNotice => BuildTransferNotice(request.Document.ContentJson),
             _ => throw new InvalidDataException("Unsupported print document kind.")
         };
         var raster = _rasterizer.Rasterize(
@@ -53,6 +54,33 @@ public sealed class EscPosRasterPayloadRenderer : IPrintPayloadRenderer
 
         var payload = Encode(raster, request.Printer.CutterCommandHex, cancellationToken);
         return Task.FromResult(new RenderedPrintPayload(request.Document.DocumentId, payload));
+    }
+
+    private static IReadOnlyList<EscPosTextLine> BuildTransferNotice(string json)
+    {
+        var document = TransferNoticeDocuments.Parse(json);
+        var lines = new List<EscPosTextLine>
+        {
+            new(document.MovementKind == "ChangeTable" ? "ใบแจ้งย้ายโต๊ะ" : "ใบแจ้งย้ายรายการ", FontSize: 36, Bold: true, Alignment: EscPosTextAlignment.Center),
+            new($"จาก: {document.SourceTableId} -> ไป: {document.DestinationTableId}", FontSize: 30, Bold: true),
+            new(document.MovementKind == "ChangeTable" ? "ประเภท: ย้ายโต๊ะ" : "ประเภท: ย้ายรายการ"),
+            new(document.TargetStationId is null ? "ใบรวมแคชเชียร์" : $"แจ้ง {document.TargetStationName}", Bold: true)
+        };
+        foreach (var item in document.Lines)
+        {
+            lines.Add(new($"ย้าย {item.MovedQuantity} จากเดิม {item.OriginalQuantity}", Bold: true, TopSpacingDots: 10));
+            lines.Add(new(item.DisplayName));
+            foreach (var option in item.Options) lines.Add(new($" + {option.DisplayName} × {option.QuantityPerItem}"));
+            if (item.Comment is not null) foreach (var text in item.Comment.Split('\n')) lines.Add(new($"หมายเหตุ: {text}"));
+            if (item.RemainingQuantity > 0) lines.Add(new($"คงเหลือโต๊ะ {document.SourceTableId}: {item.RemainingQuantity}"));
+            if (item.NotifyQuantity > 0) lines.Add(new($"แจ้ง {item.ProductionStationName}: {item.NotifyQuantity}"));
+            if (document.TargetStationId is null && item.NotifyQuantity < item.MovedQuantity) lines.Add(new($"พนักงานเช็คอาหารดำเนินการ: {item.MovedQuantity - item.NotifyQuantity}"));
+        }
+        if (document.Lines.Count == 0) lines.Add(new("ไม่มีรายการ"));
+        lines.Add(new("เวลา: " + document.OccurredAt.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm:ss", CultureInfo.InvariantCulture)));
+        lines.Add(new($"เหตุผล: {document.Reason}"));
+        lines.Add(new($"Transfer: {document.TransferEventId}", Bold: true));
+        return lines;
     }
 
     private static IReadOnlyList<EscPosTextLine> BuildBillPreview(string json)
