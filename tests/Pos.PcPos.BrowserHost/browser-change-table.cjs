@@ -78,6 +78,7 @@ async function run({ scenario, page, browser, fixture, origin, check, rows, repl
     check(rows('table_sessions').length, 1)
     check(rows('table_sessions')[0].table_session_id, session); check(rows('table_sessions')[0].table_id, 'A02')
     check(rows('table_sessions')[0].version, 2)
+    await b(page, 'เปิดโต๊ะ Browser table A01').waitFor()
     check(await b(page, 'เปิดโต๊ะ Browser table A01').count(), 1)
   }
   result.Phase = 'move-retained-history'
