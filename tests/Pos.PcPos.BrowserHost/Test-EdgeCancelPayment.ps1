@@ -1,12 +1,12 @@
 [CmdletBinding()]
 param(
-    [ValidateNotNullOrEmpty()][string[]]$Cases = @('Flow', 'LostResponse', 'Unsent', 'BranchRestart', 'StatusFailure', 'OwnerReplacement', 'SecondTerminal', 'ConcurrentCancel', 'StaleVersion', 'CashWins'),
+    [ValidateNotNullOrEmpty()][string[]]$Cases = @('Flow', 'LostResponse', 'Unsent', 'BranchRestart', 'StatusFailure', 'OwnerReplacement', 'SecondTerminal', 'ConcurrentCancel', 'StaleVersion', 'CashWins', 'CashWrongOwner', 'CashWrongAmounts', 'CashMalformed200', 'CashMalformed409'),
     [switch]$ListCases,
     [Parameter()][ValidateNotNullOrEmpty()][string]$ReportPath
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$allowed = @('Flow', 'LostResponse', 'Unsent', 'BranchRestart', 'StatusFailure', 'OwnerReplacement', 'SecondTerminal', 'ConcurrentCancel', 'StaleVersion', 'CashWins')
+$allowed = @('Flow', 'LostResponse', 'Unsent', 'BranchRestart', 'StatusFailure', 'OwnerReplacement', 'SecondTerminal', 'ConcurrentCancel', 'StaleVersion', 'CashWins', 'CashWrongOwner', 'CashWrongAmounts', 'CashMalformed200', 'CashMalformed409')
 if (-not $Cases.Count -or @($Cases | Where-Object { $_ -cnotin $allowed }).Count -or
     @($Cases | Select-Object -Unique).Count -ne $Cases.Count) { throw 'Select unique canonical cancellation cases.' }
 if ($ListCases) { $Cases; return }
@@ -33,6 +33,7 @@ try {
             $run = Captured 'node' @('tests/Pos.PcPos.BrowserHost/browser-cancel-payment.cjs', 'apps/pos-web/dist', $case)
             $lines = @($run.Lines | Where-Object { $_.StartsWith('CANCEL_PAYMENT_RESULT_JSON: ', [StringComparison]::Ordinal) })
             $value = $null
+            $failurePhase = 'RunnerProtocol'
             try {
                 if ($lines.Count -ne 1) { throw 'Missing evidence.' }
                 $json = $lines[0].Substring('CANCEL_PAYMENT_RESULT_JSON: '.Length)
@@ -45,10 +46,11 @@ try {
                         @($names | Where-Object { $_ -cnotin $fields }).Count) { throw 'Invalid evidence fields.' }
                 } finally { $document.Dispose() }
                 $value = $json | ConvertFrom-Json
+                if ($value.Phase -is [string] -and $value.Phase -cmatch '^[A-Za-z0-9._-]{1,96}$') { $failurePhase = $value.Phase }
                 if ($run.Code -ne 0 -or $value.Case -cne $case -or $value.State -cne 'Passed' -or
                     $value.Phase -cne 'complete' -or $value.Assertions -isnot [long] -or $value.Assertions -lt 20 -or $value.EdgeVersion -cnotmatch '^\d+\.\d+\.\d+\.\d+$') { throw 'Failed case.' }
-            } catch { $value = [pscustomobject]@{ Case = $case; State = 'Failed'; Phase = 'RunnerFailed'; Assertions = 0; EdgeVersion = $null } }
-            Write-Host "$case : $($value.State) ($($value.Assertions) assertions)"
+            } catch { $value = [pscustomobject]@{ Case = $case; State = 'Failed'; Phase = $failurePhase; Assertions = 0; EdgeVersion = $null } }
+            Write-Host "$case : $($value.State) ($($value.Assertions) assertions, $($value.Phase))"
             $value
         }
     )

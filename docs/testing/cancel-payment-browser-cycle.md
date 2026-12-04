@@ -11,8 +11,9 @@ pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeCancelPayment.ps1 -ReportPath .handoff
 ```
 
 The default canonical plan is Flow, LostResponse, Unsent, BranchRestart,
-StatusFailure, OwnerReplacement, SecondTerminal, ConcurrentCancel, StaleVersion
-and CashWins. `-Cases` accepts unique exact case names.
+StatusFailure, OwnerReplacement, SecondTerminal, ConcurrentCancel, StaleVersion,
+CashWins, CashWrongOwner, CashWrongAmounts, CashMalformed200 and CashMalformed409.
+`-Cases` accepts unique exact case names.
 Empty, unknown, duplicate and noncanonical selections fail before build. A report
 must be a fresh JSON path below .handoff with no parent directory links. Build
 failure, missing/malformed/duplicate runner evidence, nonzero exit, failed case
@@ -20,6 +21,11 @@ or provenance change cannot be reported as success. The report records the exact
 commit, clean state, case plan, Edge version, assertion counts and final phases.
 Dirty runs are iteration evidence only; delivery requires clean final-commit
 browser evidence and the complete repository verification gate.
+
+Failed runner phases preserve a sanitized category (assertion, timeout, database
+busy or runner error) without raw exception/credential output. Read-only SQLite
+connections wait up to five seconds for transient writer locks via connection-local
+busy_timeout; this does not write business data or retry a payment command.
 
 The original six cases open a test shift/table, submit one 100 item, request
 payment and confirm cancellation. They check Ordering, one durable cancel binding/audit/
@@ -69,3 +75,13 @@ with the original request bytes. Replay forwards only the required application
 headers, excluding browser HTTP/2 pseudo-headers. These are intentional test
 actions, not automatic application retries. Rejected command bindings remain
 durable but do not count as successful cancellation transitions.
+
+Cash response fault cases first commit the real 200 cash sale, then alter only
+the response delivered to the browser. CashWrongOwner substitutes an employee,
+CashWrongAmounts breaks applied/change arithmetic, CashMalformed200 removes the
+receipt binding fields, and CashMalformed409 substitutes an unknown conflict.
+Each requires no success display and retains the original cash recovery tuple.
+Reload must not POST automatically; explicit recovery sends byte-identical data,
+receives the original matching receipt and retires the pending entry. Final
+capture/receipt-job counts remain one. These four cases also run the normal
+cancellation/new-order cycle first. They do not fabricate database records.

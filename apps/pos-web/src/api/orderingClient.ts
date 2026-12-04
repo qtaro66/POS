@@ -9,6 +9,7 @@ import { parseClosingReportQueueStatus, type ClosingReportQueueStatus } from './
 import { parseStoreLifecycle, parseStoreLifecycleRecovery, parseStoreWorkspace, parseStoreShiftEntry, type StoreWorkspace, type StoreShiftEntry, type StoreLifecycleCommand, type StoreLifecycleState } from './storeLifecycleContracts.ts'
 import { parseSoldOutPage, soldOutAdjustmentOutcome, type SoldOutAdjustment, type SoldOutAdjustmentOutcome, type SoldOutPage } from './soldOutContracts.ts'
 import type { ActiveTables, CommandResponse, MenuItem, OrderLine, OrderOption, SessionDetail, SessionMenu } from './orderingContracts.ts'
+import { validateCashCommandArguments, parseCashSaleResult, isCashSaleRejection } from './cashSaleContracts.ts'
 import { isPrintAttentionCursor, isUtcTimestamp, parsePrintAttentionPage, type PrintAttentionPage } from './printAttentionContracts.ts'
 import { isOutboxSequence, parseCloudOutboxPage, type CloudOutboxPage } from './cloudOutboxContracts.ts'
 import { parseCloudReplayPage, type CloudReplayPage } from './cloudReplayContracts.ts'
@@ -734,11 +735,24 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
       return request('/test-cash-cycle', 'POST', JSON.stringify({operation, shiftId, cash, pin}))
     },
     async cashStep(action: 'request-payment' | 'complete-cash-sale', tableSessionId: string, expectedVersion: number, requestId: string, clientCreatedAt: string, tenderedAmount?: number) {
-      return request('/tables/' + action, 'POST', JSON.stringify({
-        schemaVersion: 1, context: { requestId, tableSessionId, clientCreatedAt, branchId: session.branchId,
-          deviceId: session.deviceId, employeeId: session.employeeId },
+      const args = [action, tableSessionId, expectedVersion, requestId, clientCreatedAt, tenderedAmount] as const
+      try { validateCashCommandArguments(args) } catch { return { reason: 'protocol' as const } }
+      const result = await request('/tables/' + action, 'POST', JSON.stringify({
+        schemaVersion: 1, context: { requestId, tableSessionId, clientCreatedAt, branchId: identity.branchId,
+          deviceId: identity.deviceId, employeeId: identity.employeeId },
         expectedVersion, tenderedAmount,
       }))
+      if ('reason' in result || result.status !== 200 && result.status !== 409) return result
+      try {
+        if (action === 'complete-cash-sale') {
+          if (result.status === 200) parseCashSaleResult(result.body, args, identity)
+          else requireValid(isCashSaleRejection(result.body))
+        } else {
+          const receipt = commandResponse(result.body, requestId, result.status === 200 ? 'BranchAccepted' : 'Rejected', tableSessionId)
+          if (result.status === 200) requireValid(receipt.result.tableSessionStatus === 'PaymentPending' && receipt.result.tableVersion === expectedVersion + 1)
+        }
+        return result
+      } catch { return { reason: 'protocol' as const } }
     },
     async availableTables(signal?: AbortSignal) {
       const result = await request('/floor-plan', 'GET', undefined, signal)

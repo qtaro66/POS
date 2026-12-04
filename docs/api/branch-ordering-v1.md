@@ -81,6 +81,27 @@ to enforce current Sold Out/activation rules and the `PaymentPending` lock.
 
 ## Durable results and retry
 
+### Cash simulation result validation
+
+The existing opt-in `POST /tables/complete-cash-sale` result contains session,
+device, employee, expected version, shift/store, business date, tender/applied/
+change, receipt number and `QueuedForSimulation` status. The POS validates these
+fields against the original request before treating HTTP 200 as a receipt or
+clearing saved cash recovery. Amounts must be safe two-decimal values and balance
+in integer minor units; calendar dates and identifiers must be valid. No prices
+or tax are calculated by this validation.
+
+Malformed/mismatched 200 or unknown 409 responses remain unresolved protocol
+failures. Recovery retains the original tuple and explicit retry reuses its exact
+request ID/body. Exactly `{ "schemaVersion": 1, "errorCode": "CashSaleUnavailable" }`
+409 retains its existing rejection/retirement behavior; it is not a receipt.
+Other transport/authentication failures also do not retire the pending tuple.
+The existing DTO has no request-ID field: server idempotence is unchanged.
+
+`RequestPayment` acceptance is checked against the durable envelope, request ID,
+session, PaymentPending state and expected next version. These are client-side
+checks of existing contracts; no wire version or Branch schema change is needed.
+
 IDs owned by successful cash sales cannot be reused within the same branch for
 OpenTable, SubmitOrder, RequestPayment, RequestCancellation or CancelPaymentRequest.
 Such collisions return HTTP 409 `{ "schemaVersion": 1, "errorCode": "RequestIdConflict" }`
