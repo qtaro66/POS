@@ -72,3 +72,7 @@ key; unconfigured or non-allowlisted printers are not proof of delivery. Retry
 enqueue, notice spool retention and authorized reprint remain separate work.
 D21.3 explicit approval is required before merge for printing/runtime and API
 status semantics. No push, PR or merge is performed by the author agent.
+
+See [0257 runtime recovery acceptance](0257-pc-pos-transfer-notice-runtime-recovery.md)
+for restart, shared-printer exclusion, independent lanes and allowlist evidence
+through this composition using synthetic dependencies.
