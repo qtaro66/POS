@@ -61,6 +61,22 @@ function inspectionTimeKey(value: string): string {
   return seconds + '.' + fraction.padEnd(7, '0')
 }
 
+export type TransferNoticeAttempt = NonNullable<TransferNoticeInspection['latestAttempt']>
+export function parseTransferNoticeAttempt(value: unknown): TransferNoticeAttempt {
+  requireValue(object(value) && fields(value, ['printAttemptId', 'status', 'startedAt', 'firstByteAt', 'finishedAt', 'automaticRetryAllowed']))
+  requireValue(isTransferNoticeIdentifier(value.printAttemptId) && ['Connecting', 'Dispatching', 'PrintDispatched', 'Failed', 'Unknown'].includes(value.status as string))
+  requireValue(utc(value.startedAt) && (value.firstByteAt === null || utc(value.firstByteAt)) && (value.finishedAt === null || utc(value.finishedAt)) && typeof value.automaticRetryAllowed === 'boolean')
+  const active = value.status === 'Connecting' || value.status === 'Dispatching'
+  requireValue(active === (value.finishedAt === null))
+  requireValue(!(value.status === 'Dispatching' || value.status === 'PrintDispatched') || value.firstByteAt !== null)
+  requireValue(!(value.status === 'Connecting' || value.status === 'Failed') || value.firstByteAt === null)
+  requireValue(!value.automaticRetryAllowed || value.status === 'Failed')
+  requireValue((value.firstByteAt === null || inspectionTimeKey(value.firstByteAt) >= inspectionTimeKey(value.startedAt)) &&
+    (value.finishedAt === null || inspectionTimeKey(value.finishedAt) >= inspectionTimeKey(value.firstByteAt ?? value.startedAt)))
+  return Object.freeze({ printAttemptId: value.printAttemptId, status: value.status as TransferNoticeAttempt['status'], startedAt: value.startedAt,
+    firstByteAt: value.firstByteAt, finishedAt: value.finishedAt, automaticRetryAllowed: value.automaticRetryAllowed })
+}
+
 export function parseTransferNoticeInspection(value: unknown, requestId: string, sessionId: string, printJobId: string): TransferNoticeInspection {
   requireValue(isTransferNoticeIdentifier(requestId) && isTransferNoticeIdentifier(sessionId) && isTransferNoticeIdentifier(printJobId, 1024))
   requireValue(object(value) && fields(value, ['schemaVersion', 'requestId', 'transferEventId', 'tableSessionId', 'printJobId', 'targetStationId', 'status', 'attemptCount', 'latestAttempt']))
@@ -72,20 +88,9 @@ export function parseTransferNoticeInspection(value: unknown, requestId: string,
   requireValue((value.attemptCount === 0) === (attempt === null))
   let latestAttempt: TransferNoticeInspection['latestAttempt'] = null
   if (attempt !== null) {
-    requireValue(object(attempt) && fields(attempt, ['printAttemptId', 'status', 'startedAt', 'firstByteAt', 'finishedAt', 'automaticRetryAllowed']))
-    requireValue(isTransferNoticeIdentifier(attempt.printAttemptId) && ['Connecting', 'Dispatching', 'PrintDispatched', 'Failed', 'Unknown'].includes(attempt.status as string))
-    requireValue(utc(attempt.startedAt) && (attempt.firstByteAt === null || utc(attempt.firstByteAt)) && (attempt.finishedAt === null || utc(attempt.finishedAt)) && typeof attempt.automaticRetryAllowed === 'boolean')
-    const active = attempt.status === 'Connecting' || attempt.status === 'Dispatching'
-    requireValue(active === (attempt.finishedAt === null))
-    requireValue(!(attempt.status === 'Dispatching' || attempt.status === 'PrintDispatched') || attempt.firstByteAt !== null)
-    requireValue(!(attempt.status === 'Connecting' || attempt.status === 'Failed') || attempt.firstByteAt === null)
-    requireValue(!attempt.automaticRetryAllowed || attempt.status === 'Failed')
-    requireValue((attempt.firstByteAt === null || inspectionTimeKey(attempt.firstByteAt) >= inspectionTimeKey(attempt.startedAt)) &&
-      (attempt.finishedAt === null || inspectionTimeKey(attempt.finishedAt) >= inspectionTimeKey(attempt.firstByteAt ?? attempt.startedAt)))
-    requireValue(value.status === (attempt.status === 'Connecting' ? 'PrintQueued' : attempt.status) ||
-      value.status === 'PrintQueued' && attempt.status === 'Failed' && attempt.automaticRetryAllowed)
-    latestAttempt = Object.freeze({ printAttemptId: attempt.printAttemptId, status: attempt.status as NonNullable<TransferNoticeInspection['latestAttempt']>['status'],
-      startedAt: attempt.startedAt, firstByteAt: attempt.firstByteAt, finishedAt: attempt.finishedAt, automaticRetryAllowed: attempt.automaticRetryAllowed })
+    latestAttempt = parseTransferNoticeAttempt(attempt)
+    requireValue(value.status === (latestAttempt.status === 'Connecting' ? 'PrintQueued' : latestAttempt.status) ||
+      value.status === 'PrintQueued' && latestAttempt.status === 'Failed' && latestAttempt.automaticRetryAllowed)
   }
   return Object.freeze({ schemaVersion: 1, requestId, transferEventId: value.transferEventId, tableSessionId: sessionId, printJobId,
     targetStationId: value.targetStationId, status: value.status as TransferNoticeJobState, attemptCount: value.attemptCount, latestAttempt })
