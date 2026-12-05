@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { createOrderingClient } from '../api/orderingClient.ts'
 import type { TransferNoticeJobState } from '../api/transferNoticeContracts.ts'
 import type { TransferNoticeReference } from './transferNoticeReference.ts'
+import { TransferNoticeInspection } from './TransferNoticeInspection.tsx'
 
 type Client = ReturnType<typeof createOrderingClient>
 type Result = Awaited<ReturnType<Client['transferNoticeStatus']>>
@@ -34,7 +35,9 @@ export function TransferNoticeStatus({ client, reference }: { client: Client; re
     {status && <>
       <p>{status.sourceTableId} → {status.destinationTableId} · {status.transferEventId}</p>
       {!status.dispatchEnabled && <p role="status">ระบบส่งพิมพ์ใบแจ้งย้ายยังไม่เปิดใช้งาน งานที่รอส่งยังไม่ได้พิมพ์</p>}
-      <ul>{status.jobs.map(job => <li key={job.printJobId}>{job.targetStationId === null ? 'แคชเชียร์' : job.targetStationId}: {labels[job.status]}</li>)}</ul>
+      <ul>{status.jobs.map(job => <li key={job.printJobId}><span>{job.targetStationId === null ? 'แคชเชียร์' : job.targetStationId}: {labels[job.status]}</span>
+        <TransferNoticeInspection client={client} reference={reference} printJobId={job.printJobId} station={job.targetStationId ?? 'แคชเชียร์'} />
+      </li>)}</ul>
     </>}
   </section>
 }

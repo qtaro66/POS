@@ -374,7 +374,10 @@ its original result without backfilling invented notice history. Omitted/null
 selection serialization remains compatible with schema-41 request bindings;
 an explicit [] is a distinct bound choice. Content/event triggers prevent
 updates/deletes, while later job-state updates cannot reverse the move or let
-original request replay reset a failed job. Optional runtime dispatch is described
+original request replay reset a failed job. Per-job count/latest-attempt evidence
+is available through the separate [transfer-notice inspection route](branch-transfer-notice-inspection-v1.md),
+without changing this status response or issuing a send command.
+Optional runtime dispatch is described
 in architecture 0256. Reprint remains separate; D20 Unknown/retry rules still apply.
 
 ## Verification and rollout
