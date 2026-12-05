@@ -22,6 +22,8 @@ if (args.Length is < 1 or > 2 || !File.Exists(Path.Combine(args[0], "index.html"
 
 var alternate = Environment.GetEnvironmentVariable("POS_BROWSER_ALTERNATE_BRANCH") == "1";
 var historyFixture = Environment.GetEnvironmentVariable("POS_BROWSER_HISTORY_FIXTURE") == "1";
+var noticeCopyFixture = Environment.GetEnvironmentVariable("POS_BROWSER_NOTICE_COPY_FIXTURE") == "1";
+if (noticeCopyFixture && (historyFixture || alternate)) { throw new ArgumentException("Notice-copy fixture requires its isolated default Branch."); }
 var reprintFixture = historyFixture && Environment.GetEnvironmentVariable("POS_BROWSER_REPRINT_FIXTURE") == "1";
 var drawerQueueFixture = historyFixture && Environment.GetEnvironmentVariable("POS_BROWSER_DRAWER_QUEUE_FIXTURE") == "1";
 var drawerPublicationFixture = drawerQueueFixture &&
@@ -78,6 +80,7 @@ try
         if (historyFixture && Environment.GetEnvironmentVariable("POS_BROWSER_DRAWER_READINESS_FIXTURE") == "1")
         { await DrawerReadinessFixture.SeedAsync(database, branch); }
         if (reprintHistoryFixture) { await KitchenReprintHistoryFixture.SeedAsync(database, branch, SecondEmployee, Employee); }
+        if (noticeCopyFixture) { await TransferNoticeBrowserFixture.SeedProfileAsync(database, branch); }
     }
 
     using var key = RSA.Create(2048);
@@ -120,7 +123,7 @@ try
         await permissions.ApplyAsync(content, CancellationToken.None);
     }
     builder.Services.AddSingleton(permissions);
-    if (persistent && !historyFixture)
+    if (persistent && !historyFixture && !noticeCopyFixture)
     {
         const string delivery = "BranchCloudOutboxDelivery:";
         builder.Configuration[delivery + "Enabled"] = "true";
@@ -175,6 +178,8 @@ try
             }
         }
         await next(context);
+        if (noticeCopyFixture && context.Request.Method == "POST" && context.Request.Path == "/api/v1/ordering/tables/change" && context.Response.StatusCode == 200)
+        { await TransferNoticeBrowserFixture.RecordOriginalUnknownAsync(database, branch); }
     });
     app.UseBranchIdentity(builder.Configuration);
     app.MapBranchPairingRedemptionEndpointIfEnabled(builder.Configuration);
