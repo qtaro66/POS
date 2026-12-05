@@ -220,7 +220,7 @@ public sealed partial class BranchOrderingHttpApiTests
         ["BranchOrdering:DatabasePath"] = path
     }).Build();
 
-    private static ServiceCollection NoticeRuntimeServices(IConfiguration configuration, RuntimeNoticeRenderer renderer, RuntimeNoticeAdapter adapter)
+    private static ServiceCollection NoticeRuntimeServices(IConfiguration configuration, IPrintPayloadRenderer renderer, IPrintTransportAdapter adapter)
     {
         var services = new ServiceCollection(); services.AddLogging();
         services.AddSingleton<IPrintPayloadRenderer>(renderer);
