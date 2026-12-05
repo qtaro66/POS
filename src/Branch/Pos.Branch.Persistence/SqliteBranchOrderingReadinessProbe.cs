@@ -44,6 +44,8 @@ public static class SqliteBranchOrderingReadinessProbe
                 SELECT branch_id,next_sequence FROM transfer_notice_sequences LIMIT 0;
                 SELECT branch_id,transfer_event_id,request_id,event_json FROM transfer_notice_events LIMIT 0;
                 SELECT print_job_id,printer_id,lease_id,worker_id,lease_expires_at FROM transfer_notice_leases LIMIT 0;
+                SELECT print_job_id,printer_id,document_id,source_sha256,profile_sha256,maximum_automatic_retries,payload_bytes,payload_sha256,created_at FROM transfer_notice_payloads LIMIT 0;
+                SELECT attempt_id,print_job_id,printer_id,lease_id,payload_sha256,status,first_byte_at,started_at,finished_at,automatic_retry_allowed,error_code FROM transfer_notice_attempts LIMIT 0;
                 SELECT print_job_id,branch_id,transfer_event_id,content_json,content_sha256,status FROM transfer_notice_outbox LIMIT 0;
                 SELECT branch_id, table_session_id FROM cash_sales LIMIT 0;
                 """;

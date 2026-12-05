@@ -74,7 +74,10 @@ it does not claim or dispatch jobs. Architecture 0252 connects source validation
 current branch/station printer routing and transient payload preparation without
 transport or job-state changes. Schema 43/architecture 0253 adds pre-send durable
 notice leases and shared printer exclusion with the generic queue; no notice
-attempts or transport are activated. Add worker attempt/payload recovery, dispatch
+attempts or transport are activated in that slice. Schema 44/architecture 0254
+adds immutable persisted payloads, fenced attempts/first-byte/completion and
+shared expiry recovery. No notice worker, retry enqueue or transport is enabled.
+Add worker heartbeat/dispatcher lifecycle integration, dispatch
 activation and authorized reprint. Preserve
 old order jobs and their original table IDs. Post-commit print failure must not
 reverse a move; Unknown must not auto-retry under D20. Reprint authorization and

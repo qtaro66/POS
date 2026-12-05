@@ -61,7 +61,7 @@ public sealed class SqlitePrintDispatchStore
                 claimedAt,
                 cancellationToken);
 
-            await SqliteTransferNoticeLeaseStore.RecoverBeforeSendAsync(connection, transaction, claimedAt, cancellationToken);
+            await SqliteTransferNoticeLeaseStore.RecoverExpiredCoreAsync(connection, transaction, claimedAt, cancellationToken);
 
             var candidate = await FindCandidateAsync(
                 connection,
@@ -690,6 +690,7 @@ public sealed class SqlitePrintDispatchStore
               AND j.lease_owner IS NULL
               AND (j.assigned_printer_id IS NULL OR j.assigned_printer_id = p.printer_id)
               AND NOT EXISTS (SELECT 1 FROM transfer_notice_leases notice WHERE notice.printer_id=p.printer_id)
+              AND NOT EXISTS (SELECT 1 FROM transfer_notice_attempts notice WHERE notice.printer_id=p.printer_id AND notice.status IN ('Connecting','Dispatching'))
               AND NOT EXISTS (
                   SELECT 1 FROM print_jobs AS active
                   WHERE active.assigned_printer_id = p.printer_id

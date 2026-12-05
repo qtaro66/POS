@@ -8,6 +8,8 @@ namespace Pos.Branch.Infrastructure.Sqlite.Tests;
 
 public sealed class PersistedPrintSpoolWorkerTests
 {
+    // Host scheduling watchdog only; fake-clock lease deadlines and assertions remain unchanged.
+    private static readonly TimeSpan CoordinationTimeout = TimeSpan.FromSeconds(30);
     private static readonly DateTimeOffset Now =
         new(2026, 10, 15, 10, 0, 0, TimeSpan.Zero);
 
@@ -166,23 +168,30 @@ public sealed class PersistedPrintSpoolWorkerTests
             "PRINTER-01",
             "WORKER-01",
             TimeSpan.FromSeconds(30));
-        await renderer.Entered.WaitAsync(TimeSpan.FromSeconds(5));
-        await heartbeatDelay.FirstDelayEntered.WaitAsync(TimeSpan.FromSeconds(5));
-        time.Advance(TimeSpan.FromSeconds(10));
-        heartbeatDelay.ReleaseFirstDelay();
-        await heartbeatDelay.SecondDelayEntered.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            await renderer.Entered.WaitAsync(CoordinationTimeout);
+            await heartbeatDelay.FirstDelayEntered.WaitAsync(CoordinationTimeout);
+            time.Advance(TimeSpan.FromSeconds(10));
+            heartbeatDelay.ReleaseFirstDelay();
+            await heartbeatDelay.SecondDelayEntered.WaitAsync(CoordinationTimeout);
 
-        Assert.Equal(TimeSpan.FromSeconds(10), heartbeatDelay.RequestedDelays[0]);
-        Assert.Equal(
-            "2026-10-15T10:00:40.0000000+00:00",
-            await database.ScalarAsync<string>(
-                "SELECT lease_expires_at FROM print_jobs WHERE print_job_id = 'PRINT-01';"));
+            Assert.Equal(TimeSpan.FromSeconds(10), heartbeatDelay.RequestedDelays[0]);
+            Assert.Equal(
+                "2026-10-15T10:00:40.0000000+00:00",
+                await database.ScalarAsync<string>(
+                    "SELECT lease_expires_at FROM print_jobs WHERE print_job_id = 'PRINT-01';"));
 
-        renderer.Release();
-        var result = await cycle.WaitAsync(TimeSpan.FromSeconds(5));
-
-        Assert.Equal(PrintSpoolCycleOutcome.PrintDispatched, result.Outcome);
-        Assert.Equal(1, adapter.SendCount);
+            renderer.Release();
+            var result = await cycle.WaitAsync(CoordinationTimeout);
+            Assert.Equal(PrintSpoolCycleOutcome.PrintDispatched, result.Outcome);
+            Assert.Equal(1, adapter.SendCount);
+        }
+        finally
+        {
+            renderer.Release();
+            await cycle.WaitAsync(CoordinationTimeout);
+        }
     }
 
     [Fact]
@@ -266,13 +275,13 @@ public sealed class PersistedPrintSpoolWorkerTests
             "PRINTER-01",
             "WORKER-01",
             TimeSpan.FromSeconds(30));
-        await adapter.SendBlocked.WaitAsync(TimeSpan.FromSeconds(5));
-        await heartbeatDelay.FirstDelayEntered.WaitAsync(TimeSpan.FromSeconds(5));
+        await adapter.SendBlocked.WaitAsync(CoordinationTimeout);
+        await heartbeatDelay.FirstDelayEntered.WaitAsync(CoordinationTimeout);
         time.Advance(TimeSpan.FromSeconds(30));
         heartbeatDelay.ReleaseFirstDelay();
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            cycle.WaitAsync(TimeSpan.FromSeconds(5)));
+            cycle.WaitAsync(CoordinationTimeout));
         var recovery = await new SqlitePrintDispatchStore(database.Path)
             .RecoverExpiredLeasesAsync(time.GetUtcNow());
 
