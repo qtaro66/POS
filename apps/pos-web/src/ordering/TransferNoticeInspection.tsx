@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { createOrderingClient } from '../api/orderingClient.ts'
 import type { TransferNoticeReference } from './transferNoticeReference.ts'
+import { TransferNoticeAttempts } from './TransferNoticeAttempts.tsx'
 
 type Client = ReturnType<typeof createOrderingClient>
 type Result = Awaited<ReturnType<Client['transferNoticeInspection']>>
@@ -39,6 +40,7 @@ export function TransferNoticeInspection({ client, reference, printJobId, statio
         {attempt.automaticRetryAllowed && <p>มีหลักฐานว่ายังไม่เริ่มส่ง แต่ข้อมูลนี้ไม่ได้สั่งส่งซ้ำ</p>}
       </>}
       <p>ข้อมูลนี้ไม่ยืนยันว่ากระดาษออกแล้ว</p>
+      <TransferNoticeAttempts client={client} reference={reference} printJobId={printJobId} station={station} />
     </section>}
   </div>
 }

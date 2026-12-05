@@ -33,23 +33,32 @@ public sealed partial class SqliteTableSessionCommandStore
         BranchTransferNoticeAttemptObservation? attempt = null;
         if (!reader.IsDBNull(5))
         {
-            var state = reader.GetString(6);
-            var started = NoticeInspectionTime(reader.GetString(7));
-            var firstByte = reader.IsDBNull(8) ? (DateTimeOffset?)null : NoticeInspectionTime(reader.GetString(8));
-            var finished = reader.IsDBNull(9) ? (DateTimeOffset?)null : NoticeInspectionTime(reader.GetString(9));
-            var retry = reader.GetInt64(10) == 1;
-            var active = state is "Connecting" or "Dispatching";
-            if (state is not ("Connecting" or "Dispatching" or "PrintDispatched" or "Failed" or "Unknown") ||
-                active != (finished is null) || (state is "Dispatching" or "PrintDispatched") && firstByte is null ||
-                (state is "Connecting" or "Failed") && firstByte is not null || retry && state != "Failed" ||
-                firstByte < started || finished < started || finished < firstByte ||
-                status != (state == "Connecting" ? "PrintQueued" : state) && !(status == "PrintQueued" && state == "Failed" && retry))
+            attempt = ReadNoticeAttemptObservation(reader, 5);
+            if (status != (attempt.Status == "Connecting" ? "PrintQueued" : attempt.Status) &&
+                !(status == "PrintQueued" && attempt.Status == "Failed" && attempt.AutomaticRetryAllowed))
                 throw new InvalidDataException("Invalid notice attempt evidence.");
-            attempt = new(reader.GetString(5), state, started, firstByte, finished, retry);
         }
         if ((count == 0) != (attempt is null)) throw new InvalidDataException("Invalid notice attempt count.");
         return new(1, requestId, reader.GetString(0), reader.GetString(1), printJobId,
             reader.IsDBNull(2) ? null : reader.GetString(2), status, count, attempt);
+    }
+
+    private static BranchTransferNoticeAttemptObservation ReadNoticeAttemptObservation(SqliteDataReader reader, int offset)
+    {
+        var id = reader.GetString(offset); var state = reader.GetString(offset + 1);
+        var started = NoticeInspectionTime(reader.GetString(offset + 2));
+        var firstByte = reader.IsDBNull(offset + 3) ? (DateTimeOffset?)null : NoticeInspectionTime(reader.GetString(offset + 3));
+        var finished = reader.IsDBNull(offset + 4) ? (DateTimeOffset?)null : NoticeInspectionTime(reader.GetString(offset + 4));
+        var retryValue = reader.GetInt64(offset + 5); var retry = retryValue == 1;
+        var active = state is "Connecting" or "Dispatching";
+        if (string.IsNullOrWhiteSpace(id) || id.Length > 128 || id != id.Trim() || id.Any(char.IsControl) ||
+            state is not ("Connecting" or "Dispatching" or "PrintDispatched" or "Failed" or "Unknown") ||
+            retryValue is not (0 or 1) || active != (finished is null) ||
+            (state is "Dispatching" or "PrintDispatched") && firstByte is null ||
+            (state is "Connecting" or "Failed") && firstByte is not null || retry && state != "Failed" ||
+            firstByte < started || finished < started || finished < firstByte)
+            throw new InvalidDataException("Invalid notice attempt evidence.");
+        return new(id, state, started, firstByte, finished, retry);
     }
 
     private static DateTimeOffset NoticeInspectionTime(string value) =>

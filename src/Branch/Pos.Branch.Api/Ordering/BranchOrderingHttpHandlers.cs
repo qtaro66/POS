@@ -139,6 +139,30 @@ public static class BranchOrderingHttpHandlers
         { return TypedResults.Json(new BranchOrderingError(1, "TransferNoticeInspectionUnavailable"), statusCode: StatusCodes.Status503ServiceUnavailable); }
     }
 
+    public static async Task<IResult> TransferNoticeAttemptsAsync(ClaimsPrincipal principal, string requestId, string printJobId,
+        HttpContext context, BranchOrderingRuntime runtime, CancellationToken cancellationToken)
+    {
+        if (!AuthenticatedBranchRequestIdentityResolver.TryResolve(principal, out var identity)) return TypedResults.Unauthorized();
+        if (!AuthenticatedBranchRequestIdentityResolver.TryGetProvisionedDeviceRole(principal, out var role) || role != "PcPos") return TypedResults.StatusCode(403);
+        var invalid = new BranchOrderingError(1, "InvalidTransferNoticeAttemptsRequest");
+        try
+        {
+            requestId = Identifier(requestId); printJobId = TransferNoticeLineId(printJobId);
+            var values = context.Request.Query;
+            if (values.Keys.Any(key => key is not ("limit" or "cursor")) || values.Any(pair => pair.Value.Count != 1)) throw new ArgumentException();
+            var limit = 20;
+            if (values.TryGetValue("limit", out var rawLimit) &&
+                (!int.TryParse(rawLimit.ToString(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out limit) ||
+                    limit is < 1 or > 50 || rawLimit.ToString() != limit.ToString(System.Globalization.CultureInfo.InvariantCulture))) throw new ArgumentException();
+            var cursor = values.TryGetValue("cursor", out var rawCursor) ? rawCursor.ToString() : null;
+            var result = await runtime.TableCommands.ReadTransferNoticeAttemptsAsync(identity.BranchId, requestId, printJobId, new(limit, cursor), cancellationToken);
+            return result is null ? TypedResults.NotFound(new BranchOrderingError(1, "TransferNoticeAttemptsNotFound")) : TypedResults.Ok(result);
+        }
+        catch (ArgumentException) { return TypedResults.BadRequest(invalid); }
+        catch (Exception error) when (error is InvalidDataException or Microsoft.Data.Sqlite.SqliteException or FormatException or OverflowException)
+        { return TypedResults.Json(new BranchOrderingError(1, "TransferNoticeAttemptsUnavailable"), statusCode: StatusCodes.Status503ServiceUnavailable); }
+    }
+
     private static string TransferNoticeLineId(string? value) =>
         string.IsNullOrWhiteSpace(value) || value.Length > 1024 || value != value.Trim() || value.Any(char.IsControl)
             ? throw new ArgumentException("Invalid transfer line identifier.") : value;

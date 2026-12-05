@@ -47,7 +47,8 @@ expired attempt. Runtime expiry recovery remains the writer's responsibility.
 
 The parameterized query joins Branch/request/job and computes count/latest data
 in one SQLite read snapshot, through a ReadOnly connection. The response is
-constant-size; it does not expose full attempt history or add history pagination.
+constant-size. Full attempt history is available separately through the
+[paged history route](branch-transfer-notice-attempts-v1.md).
 Counting uses the existing attempt table; this slice adds no index or migration.
 Printer endpoints/profiles, payloads/hashes, lease/worker identifiers, operator
 identity and raw transport/error diagnostics are omitted.
