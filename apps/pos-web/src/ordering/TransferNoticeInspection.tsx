@@ -3,11 +3,12 @@ import type { createOrderingClient } from '../api/orderingClient.ts'
 import type { TransferNoticeReference } from './transferNoticeReference.ts'
 import { TransferNoticeAttempts } from './TransferNoticeAttempts.tsx'
 import { NoticeReprint } from './NoticeReprint.tsx'
+import { TransferNoticeCopies } from './TransferNoticeCopies.tsx'
 
 type Client = ReturnType<typeof createOrderingClient>
 type Result = Awaited<ReturnType<Client['transferNoticeInspection']>>
 const states = { Connecting: 'กำลังเชื่อมต่อ ยังไม่มีหลักฐานเริ่มส่ง', Dispatching: 'เริ่มส่งแล้ว', PrintDispatched: 'ส่งงานแล้ว ยังไม่ยืนยันใบพิมพ์', Failed: 'ส่งไม่สำเร็จก่อนเริ่มส่ง', Unknown: 'ไม่ทราบผล ห้ามส่งซ้ำเอง' }
-export function TransferNoticeInspection({ client, reference, printJobId, station }: { client: Client; reference: TransferNoticeReference; printJobId: string; station: string }) {
+export function TransferNoticeInspection({ client, reference, printJobId, station, copy = false }: { client: Client; reference: TransferNoticeReference; printJobId: string; station: string; copy?: boolean }) {
   const key = JSON.stringify([reference.requestId, reference.tableSessionId, printJobId])
   const [view, setView] = useState<{ owner: Client; key: string; loading: boolean; failed?: boolean; result?: Result }>()
   const generation = useRef(0), pending = useRef<AbortController | null>(null)
@@ -42,7 +43,8 @@ export function TransferNoticeInspection({ client, reference, printJobId, statio
       </>}
       <p>ข้อมูลนี้ไม่ยืนยันว่ากระดาษออกแล้ว</p>
       <TransferNoticeAttempts client={client} reference={reference} printJobId={printJobId} station={station} />
-      {detail.status === 'Unknown' && <NoticeReprint client={client} target={{ requestId: reference.requestId, tableSessionId: reference.tableSessionId, printJobId }} />}
+      {!copy && detail.status === 'Unknown' && <NoticeReprint client={client} target={{ requestId: reference.requestId, tableSessionId: reference.tableSessionId, printJobId }} />}
+      {!copy && <TransferNoticeCopies client={client} reference={reference} printJobId={printJobId} station={station} />}
     </section>}
   </div>
 }

@@ -101,7 +101,7 @@ describe('transfer notice inspection workspace', () => {
     await user.click(screen.getByRole('button', { name: 'ดูรายละเอียดการส่ง แคชเชียร์' }))
     await screen.findByText('งานรอส่งอีกครั้งตามนโยบาย ความพยายามก่อนหน้ายังไม่เริ่มส่ง')
     expect(screen.getByText('ส่งไม่สำเร็จก่อนเริ่มส่ง')).toBeDefined()
-    expect(screen.getAllByRole('button')).toHaveLength(2); expect(calls).toBe(1)
+    expect(screen.getByRole('button', { name: 'ตรวจประวัติสำเนา แคชเชียร์' })).toBeDefined(); expect(calls).toBe(1)
   })
   it('reads only on demand and shows uncertainty with a separately guarded copy workflow', async () => {
     let calls = 0; const user = userEvent.setup()
@@ -112,7 +112,7 @@ describe('transfer notice inspection workspace', () => {
     expect(view.container.querySelectorAll('time')).toHaveLength(3)
     expect(view.container.querySelector('time')?.getAttribute('dateTime')).toBe('2026-12-05T00:00:00Z')
     expect(screen.getByText('ข้อมูลนี้ไม่ยืนยันว่ากระดาษออกแล้ว')).toBeDefined()
-    expect(screen.getAllByRole('button')).toHaveLength(3); expect(calls).toBe(1)
+    expect(screen.getByRole('button', { name: 'ตรวจประวัติสำเนา แคชเชียร์' })).toBeDefined(); expect(calls).toBe(1)
     expect((screen.getByRole('button', { name: 'ยืนยันสร้างงานสำเนาใหม่' }) as HTMLButtonElement).disabled).toBe(true)
   })
   it('distinguishes no recorded attempt and a missing job', async () => {
