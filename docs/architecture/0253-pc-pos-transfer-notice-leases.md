@@ -1,5 +1,7 @@
 # Durable pre-send notice leases and shared printer exclusion
 
+Durable payload/attempt lifecycle and first-byte-aware recovery follow in [0254](0254-pc-pos-transfer-notice-attempts.md).
+
 Continue 0252 with schema 43's transfer_notice_leases. This round implements
 durable reservations before sending, not physical dispatch or attempt storage.
 No notice worker is registered, no transport/probe is constructed, and notice
