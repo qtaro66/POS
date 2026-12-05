@@ -17,12 +17,13 @@ public sealed class PrintRuntimeOptionsValidator : IValidateOptions<PrintRuntime
     private readonly IOptions<PrintSpoolRetentionOptions> _retentionOptions;
     private readonly IOptions<PrintStatusQueryOptions> _statusQueryOptions;
     private readonly IBranchDatabaseReadinessProbe _databaseReadiness;
+    private readonly IConfiguration? _configuration;
 
     public PrintRuntimeOptionsValidator(
         IOptions<PrintSpoolPollingOptions> pollingOptions,
         IOptions<PrintSpoolRetentionOptions> retentionOptions,
         IOptions<PrintStatusQueryOptions> statusQueryOptions,
-        IBranchDatabaseReadinessProbe databaseReadiness)
+        IBranchDatabaseReadinessProbe databaseReadiness, IConfiguration? configuration = null)
     {
         _pollingOptions = pollingOptions ?? throw new ArgumentNullException(nameof(pollingOptions));
         _retentionOptions = retentionOptions
@@ -31,6 +32,7 @@ public sealed class PrintRuntimeOptionsValidator : IValidateOptions<PrintRuntime
             ?? throw new ArgumentNullException(nameof(statusQueryOptions));
         _databaseReadiness = databaseReadiness ??
             throw new ArgumentNullException(nameof(databaseReadiness));
+        _configuration = configuration;
     }
 
     public ValidateOptionsResult Validate(string? name, PrintRuntimeOptions options)
@@ -45,6 +47,19 @@ public sealed class PrintRuntimeOptionsValidator : IValidateOptions<PrintRuntime
 
         var errors = new List<string>();
         ValidateDatabase(options.DatabasePath, errors);
+        if (_pollingOptions.Value.TransferNoticesEnabled && errors.Count == 0)
+        {
+            if (!SqliteBranchOrderingReadinessProbe.IsReady(options.DatabasePath))
+                errors.Add("Transfer notice polling requires complete current Branch ordering/spool structures.");
+            if (_configuration?.GetValue<bool>("BranchOrdering:Enabled") == true)
+            {
+                var orderingPath = _configuration["BranchOrdering:DatabasePath"];
+                if (string.IsNullOrWhiteSpace(orderingPath) || !Path.IsPathFullyQualified(orderingPath) ||
+                    !string.Equals(Path.GetFullPath(orderingPath), Path.GetFullPath(options.DatabasePath),
+                        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                    errors.Add("Transfer notice polling and BranchOrdering must use the same absolute database path.");
+            }
+        }
 
         return errors.Count == 0
             ? ValidateOptionsResult.Success

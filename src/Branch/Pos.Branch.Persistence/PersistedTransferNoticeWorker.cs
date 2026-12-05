@@ -3,7 +3,7 @@ using Pos.Printing.Abstractions;
 
 namespace Pos.Branch.Infrastructure.Sqlite;
 
-/// <summary>Explicit cycle only. Not registered with polling or hardware transports.</summary>
+/// <summary>Single durable cycle; the Branch runtime may opt in through its per-printer scheduler.</summary>
 public sealed partial class PersistedTransferNoticeWorker
 {
     private readonly SqliteTransferNoticeLeaseStore _store;

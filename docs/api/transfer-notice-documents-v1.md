@@ -4,8 +4,9 @@ D03 section 4.3.4 defines cashier/production notices for table and item moves.
 This internal print-document contract and pure planner are the foundation for
 that workflow. Schema 42 now uses this planner inside ChangeTable to persist its
 event and per-document notice outbox atomically. The API accepts station quantity
-selections and exposes read-only status; worker dispatch and POS UI controls are
-not activated yet. See [the ordering API](branch-ordering-v1.md).
+selections and exposes read-only status. The callable worker is now integrated
+through the default-off opt-in runtime in architecture 0256. See
+[the ordering API](branch-ordering-v1.md) for current status semantics.
 
 `TransferNoticeDocuments.Create(context, items)` produces a defensive immutable
 event snapshot and ordered printable documents. Callers supply a durably

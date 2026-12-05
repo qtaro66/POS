@@ -2,11 +2,15 @@ using Microsoft.Extensions.Options;
 
 namespace Pos.Branch.Api.Printing;
 
+/// <summary>Startup composition snapshot, not device health or proof of printed output.</summary>
+public sealed record TransferNoticeRuntimeState(bool Enabled);
+
 public sealed class PrintSpoolPollingOptions
 {
     public const string SectionName = "PrintSpoolPolling";
 
     public bool Enabled { get; init; }
+    public bool TransferNoticesEnabled { get; init; }
 
     public string[] PrinterIds { get; init; } = [];
 
@@ -28,6 +32,7 @@ public sealed class PrintSpoolPollingOptionsValidator : IValidateOptions<PrintSp
         ArgumentNullException.ThrowIfNull(options);
         if (!options.Enabled)
         {
+            if (options.TransferNoticesEnabled) return ValidateOptionsResult.Fail("TransferNoticesEnabled requires print polling Enabled.");
             return ValidateOptionsResult.Success;
         }
 
@@ -70,6 +75,13 @@ public sealed class PrintSpoolPollingOptionsValidator : IValidateOptions<PrintSp
         ValidatePositive(options.IdleDelay, nameof(options.IdleDelay), errors);
         ValidatePositive(options.BlockedDelay, nameof(options.BlockedDelay), errors);
         ValidatePositive(options.ErrorDelay, nameof(options.ErrorDelay), errors);
+        if (options.TransferNoticesEnabled)
+        {
+            if (printerIds.Any(value => value is not null && (value.Length > 128 || value.Any(char.IsControl))))
+                errors.Add("Notice printer identifiers must fit the 128-character worker contract without controls.");
+            if (options.WorkerIdPrefix is not null && (options.WorkerIdPrefix.Length > 84 || options.WorkerIdPrefix.Any(char.IsControl)))
+                errors.Add("Notice WorkerIdPrefix must be at most 84 characters without controls.");
+        }
         return errors.Count == 0
             ? ValidateOptionsResult.Success
             : ValidateOptionsResult.Fail(errors);

@@ -241,15 +241,15 @@ public sealed partial class BranchOrderingHttpApiTests
 
         public static async Task<Fixture> CreateAsync(bool cancellationEnabled = false,
             Pos.Application.Security.IBranchEmployeePinValidator? pinValidator = null, bool enableManualDrawerQueue = false,
-            bool includePermissionCache = true)
+            bool includePermissionCache = true, bool? noticeRuntimeEnabled = null)
         {
             var fixture = new Fixture();
-            try { await fixture.InitializeAsync(cancellationEnabled, pinValidator, enableManualDrawerQueue, includePermissionCache); return fixture; }
+            try { await fixture.InitializeAsync(cancellationEnabled, pinValidator, enableManualDrawerQueue, includePermissionCache, noticeRuntimeEnabled); return fixture; }
             catch { await fixture.DisposeAsync(); throw; }
         }
 
         private async Task InitializeAsync(bool cancellationEnabled, Pos.Application.Security.IBranchEmployeePinValidator? pinValidator, bool enableManualDrawerQueue,
-            bool includePermissionCache)
+            bool includePermissionCache, bool? noticeRuntimeEnabled)
         {
             await new SqliteTableSessionCommandStore(Path).InitializeAsync();
             await Execute($$"""
@@ -273,6 +273,7 @@ public sealed partial class BranchOrderingHttpApiTests
             var builder = WebApplication.CreateBuilder();
             builder.Configuration["BranchOrdering:UntrackedCancellationItems:BRANCH-01:0"] = "ITEM-1";
             builder.Services.AddSingleton(new BranchOrderingRuntime(Path, TimeProvider.System));
+            if (noticeRuntimeEnabled.HasValue) builder.Services.AddSingleton(new Pos.Branch.Api.Printing.TransferNoticeRuntimeState(noticeRuntimeEnabled.Value));
             builder.Services.AddSingleton(new Pos.Application.Security.BranchEmployeePinAuthenticationService(pinValidator ?? new LifecyclePins()));
             var permissions = new Pos.Branch.Api.Synchronization.BranchEmployeePermissionCache("BRANCH-01", System.IO.Path.Combine(_directory, "permissions.json"));
             using var snapshot = new MemoryStream(Encoding.UTF8.GetBytes("""{"schemaVersion":1,"branchId":"BRANCH-01","revision":1,"employees":[{"employeeId":"EMP-2","active":true,"setSoldOut":false,"openStore":true}]}"""));
