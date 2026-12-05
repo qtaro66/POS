@@ -16,6 +16,7 @@ public sealed partial class SqliteTransferNoticeLeaseStore(string databasePath)
         await using var connection = await OpenAsync(token);
         await using var transaction = connection.BeginTransaction(deferred: false);
         await RecoverExpiredCoreAsync(connection, transaction, now, token);
+        await PromoteDueRetryCoreAsync(connection, transaction, printerId, now, token);
         using var candidate = connection.CreateCommand(); candidate.Transaction = transaction;
         candidate.CommandText = """
             SELECT o.print_job_id,o.branch_id,p.production_station_id

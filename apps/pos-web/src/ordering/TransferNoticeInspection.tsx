@@ -32,6 +32,7 @@ export function TransferNoticeInspection({ client, reference, printJobId, statio
       {!attempt && <p>ยังไม่มีบันทึกความพยายามส่ง</p>}
       {attempt && <>
         <p>{states[attempt.status]}</p>
+        {detail.status === 'PrintQueued' && attempt.status === 'Failed' && attempt.automaticRetryAllowed && <p>งานรอส่งอีกครั้งตามนโยบาย ความพยายามก่อนหน้ายังไม่เริ่มส่ง</p>}
         <p>เริ่มความพยายาม: <time dateTime={attempt.startedAt}>{new Date(attempt.startedAt).toLocaleString('th-TH')}</time></p>
         {attempt.firstByteAt && <p>บันทึกเริ่มส่ง: <time dateTime={attempt.firstByteAt}>{new Date(attempt.firstByteAt).toLocaleString('th-TH')}</time></p>}
         {attempt.finishedAt && <p>บันทึกผล: <time dateTime={attempt.finishedAt}>{new Date(attempt.finishedAt).toLocaleString('th-TH')}</time></p>}
