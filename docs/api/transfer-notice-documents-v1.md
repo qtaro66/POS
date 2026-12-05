@@ -67,8 +67,11 @@ Raster encoding/cutter behavior reuse the existing path; no drawer pulse is adde
 ## Integration still required
 
 Atomic event/outbox persistence, durable per-document printJobIds and request-bound
-selection snapshots are implemented for ChangeTable in schema 42. Add POS selection
-and status/reprint controls, worker snapshot loading and routing. Preserve
+selection snapshots are implemented for ChangeTable in schema 42. POS selection
+and manual status reads are implemented in architecture 0250. Architecture 0251
+adds read-only persisted source preparation with event/document/hash binding;
+it does not claim or dispatch jobs. Add safe worker leases/routing, dispatch
+activation and authorized reprint. Preserve
 old order jobs and their original table IDs. Post-commit print failure must not
 reverse a move; Unknown must not auto-retry under D20. Reprint authorization and
 hardware acceptance remain required at their applicable stages. This foundation
