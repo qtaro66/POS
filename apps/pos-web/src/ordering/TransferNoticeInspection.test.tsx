@@ -54,6 +54,15 @@ describe('transfer notice inspection contract and client', () => {
     attempt.automaticRetryAllowed = state === 'Failed'
     expect(parse(body).latestAttempt?.status).toBe(state)
   })
+  it('accepts a queued safe retry while retaining the immutable previous failed attempt', () => {
+    const body = fixture(); body.status = 'PrintQueued'; latest(body).status = 'Failed'; latest(body).firstByteAt = null; latest(body).automaticRetryAllowed = true
+    const result = parse(body)
+    expect(result.status).toBe('PrintQueued'); expect(result.attemptCount).toBe(1); expect(result.latestAttempt?.status).toBe('Failed')
+  })
+  it('rejects a queued failure without recorded retry eligibility', () => {
+    const body = fixture(); body.status = 'PrintQueued'; latest(body).status = 'Failed'; latest(body).firstByteAt = null
+    expect(() => parse(body)).toThrow()
+  })
   it('authenticates a GET and URL-encodes the selected opaque job', async () => {
     const job = 'JOB/A ?1', controller = new AbortController(), body = fixture(); body.printJobId = job
     const client = createOrderingClient(identity, { fetch: async (url, init) => {
@@ -84,6 +93,16 @@ describe('transfer notice inspection contract and client', () => {
 })
 
 describe('transfer notice inspection workspace', () => {
+  it('distinguishes a queued policy retry without offering a resend control', async () => {
+    const body = fixture(); body.status = 'PrintQueued'; latest(body).status = 'Failed'; latest(body).firstByteAt = null; latest(body).automaticRetryAllowed = true
+    const user = userEvent.setup(); let calls = 0
+    const client = createOrderingClient(identity, { fetch: async (_, init) => { calls++; expect(init.method).toBe('GET'); return json(body) } })
+    render(<TransferNoticeInspection client={client} {...props} />)
+    await user.click(screen.getByRole('button'))
+    await screen.findByText('งานรอส่งอีกครั้งตามนโยบาย ความพยายามก่อนหน้ายังไม่เริ่มส่ง')
+    expect(screen.getByText('ส่งไม่สำเร็จก่อนเริ่มส่ง')).toBeDefined()
+    expect(screen.getAllByRole('button')).toHaveLength(1); expect(calls).toBe(1)
+  })
   it('reads only on demand and shows uncertainty, count and timestamp evidence without a send control', async () => {
     let calls = 0; const user = userEvent.setup()
     const client = createOrderingClient(identity, { fetch: async () => { calls++; return json(fixture()) } })

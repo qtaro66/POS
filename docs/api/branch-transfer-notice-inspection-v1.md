@@ -25,7 +25,10 @@ Latest means the greatest SQLite attempt recording row position, not a claim
 that clocks never move backwards. It is one observation with printAttemptId,
 status (Connecting, Dispatching, Failed, PrintDispatched or Unknown), UTC
 startedAt, nullable firstByteAt/finishedAt and automaticRetryAllowed.
-Connecting corresponds to a queued job; other attempt states agree with the job.
+Connecting corresponds to a queued job; other attempt states agree with the job,
+except that a queued safe retry retains the latest Failed attempt with
+automaticRetryAllowed=true until a new attempt is recorded. This explicit pair
+also applies while that queued retry is preflight-blocked.
 Connecting/Dispatching are unfinished, and terminal attempts are finished.
 Dispatching/PrintDispatched require first-byte evidence; Connecting/Failed must
 not have it. Retry eligibility is possible only for Failed. Timestamps require
@@ -33,7 +36,9 @@ explicit UTC, valid calendar values and nondecreasing within-attempt order.
 No attempt evidence is fabricated for a historical job lacking a recorded attempt.
 
 automaticRetryAllowed is stored safety evidence, not proof that a retry is
-queued, scheduled, authorized by this route or sent. Unknown does not permit
+queued, scheduled, authorized by this route or sent. Runtime safe retries now
+follow [architecture 0259](../architecture/0259-pc-pos-transfer-notice-safe-retry.md).
+Unknown does not permit
 automatic retry. PrintDispatched is transport completion, not paper confirmation.
 Invalid/mismatched evidence or unavailable schema returns sanitized 503 with
 TransferNoticeInspectionUnavailable. Cancellation propagates. Reads never create

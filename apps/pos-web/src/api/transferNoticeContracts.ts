@@ -82,7 +82,8 @@ export function parseTransferNoticeInspection(value: unknown, requestId: string,
     requireValue(!attempt.automaticRetryAllowed || attempt.status === 'Failed')
     requireValue((attempt.firstByteAt === null || inspectionTimeKey(attempt.firstByteAt) >= inspectionTimeKey(attempt.startedAt)) &&
       (attempt.finishedAt === null || inspectionTimeKey(attempt.finishedAt) >= inspectionTimeKey(attempt.firstByteAt ?? attempt.startedAt)))
-    requireValue(value.status === (attempt.status === 'Connecting' ? 'PrintQueued' : attempt.status))
+    requireValue(value.status === (attempt.status === 'Connecting' ? 'PrintQueued' : attempt.status) ||
+      value.status === 'PrintQueued' && attempt.status === 'Failed' && attempt.automaticRetryAllowed)
     latestAttempt = Object.freeze({ printAttemptId: attempt.printAttemptId, status: attempt.status as NonNullable<TransferNoticeInspection['latestAttempt']>['status'],
       startedAt: attempt.startedAt, firstByteAt: attempt.firstByteAt, finishedAt: attempt.finishedAt, automaticRetryAllowed: attempt.automaticRetryAllowed })
   }
