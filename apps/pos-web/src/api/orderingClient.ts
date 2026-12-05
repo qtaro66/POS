@@ -1,4 +1,4 @@
-import { snapshotTransferSelections, parseTransferNoticeStatus, isTransferNoticeIdentifier, type TransferNotificationSelection } from './transferNoticeContracts.ts'
+import { snapshotTransferSelections, parseTransferNoticeStatus, parseTransferNoticeInspection, isTransferNoticeIdentifier, type TransferNotificationSelection } from './transferNoticeContracts.ts'
 import { validateCashHistoryPrintQuery, parseCashHistoryPrintEvidence, parseCashHistoryPrintAttempts, type CashHistoryPrintQuery, type CashHistoryPrintEvidence, type CashHistoryPrintAttemptsPage } from './cashHistoryPrintContracts.ts'
 import { parseCashHistoryShiftContext, parseCashHistoryReceiptEvidence, type CashHistoryShiftContext, type CashHistoryReceiptEvidence } from './cashHistoryContextContracts.ts'
 import { validateCashHistoryProductionQuery, isProductionSnapshotId, parseCashHistoryProductionPage, parseCashHistoryProductionDetail, type CashHistoryProductionQuery, type CashHistoryProductionPage, type CashHistoryProductionDetail } from './cashHistoryProductionContracts.ts'
@@ -513,6 +513,13 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
       if ('status' in result && result.status === 404 && record(result.body) && result.body.schemaVersion === 1 && result.body.errorCode === 'TransferNoticeNotFound') return { kind: 'notFound' as const }
       if (!('status' in result) || result.status !== 200) throw new Error('Transfer notice status unavailable.')
       return { kind: 'ok' as const, value: parseTransferNoticeStatus(result.body, requestId, tableSessionId) }
+    },
+    async transferNoticeInspection(requestId: string, tableSessionId: string, printJobId: string, signal?: AbortSignal) {
+      if (!id(requestId) || !id(tableSessionId) || !isTransferNoticeIdentifier(printJobId, 1024)) throw new Error('Invalid notice identity.')
+      const result = await request('/tables/change/' + encodeURIComponent(requestId) + '/notices/' + encodeURIComponent(printJobId) + '/inspection', 'GET', undefined, signal)
+      if ('status' in result && result.status === 404 && record(result.body) && result.body.schemaVersion === 1 && result.body.errorCode === 'TransferNoticeInspectionNotFound') return { kind: 'notFound' as const }
+      if (!('status' in result) || result.status !== 200) throw new Error('Transfer notice inspection unavailable.')
+      return { kind: 'ok' as const, value: parseTransferNoticeInspection(result.body, requestId, tableSessionId, printJobId) }
     },
     prepareCloseTable(tableSessionId: string, expectedVersion: number, reason: string) {
       if (!integer(expectedVersion) || !isCloseTableReason(reason)) throw new Error('Invalid close-table request.')

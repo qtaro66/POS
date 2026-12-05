@@ -122,6 +122,23 @@ public static class BranchOrderingHttpHandlers
         return status is null ? TypedResults.NotFound(new BranchOrderingError(1, "TransferNoticeNotFound")) : TypedResults.Ok(status with { DispatchEnabled = enabled });
     }
 
+    public static async Task<IResult> TransferNoticeInspectionAsync(ClaimsPrincipal principal, string requestId, string printJobId,
+        HttpContext context, BranchOrderingRuntime runtime, CancellationToken cancellationToken)
+    {
+        if (!AuthenticatedBranchRequestIdentityResolver.TryResolve(principal, out var identity)) return TypedResults.Unauthorized();
+        if (!AuthenticatedBranchRequestIdentityResolver.TryGetProvisionedDeviceRole(principal, out var role) || role != "PcPos") return TypedResults.StatusCode(403);
+        try { requestId = Identifier(requestId); printJobId = TransferNoticeLineId(printJobId); }
+        catch (ArgumentException) { return InvalidRequest(); }
+        if (context.Request.Query.Count != 0) return InvalidRequest();
+        try
+        {
+            var result = await runtime.TableCommands.ReadTransferNoticeInspectionAsync(identity.BranchId, requestId, printJobId, cancellationToken);
+            return result is null ? TypedResults.NotFound(new BranchOrderingError(1, "TransferNoticeInspectionNotFound")) : TypedResults.Ok(result);
+        }
+        catch (Exception error) when (error is InvalidDataException or Microsoft.Data.Sqlite.SqliteException or FormatException or OverflowException)
+        { return TypedResults.Json(new BranchOrderingError(1, "TransferNoticeInspectionUnavailable"), statusCode: StatusCodes.Status503ServiceUnavailable); }
+    }
+
     private static string TransferNoticeLineId(string? value) =>
         string.IsNullOrWhiteSpace(value) || value.Length > 1024 || value != value.Trim() || value.Any(char.IsControl)
             ? throw new ArgumentException("Invalid transfer line identifier.") : value;
