@@ -1,5 +1,7 @@
 # POS transfer-notice selections and read-only status
 
+Read-only persisted source preparation follows in [0251](0251-pc-pos-transfer-notice-source.md).
+
 Continue 0249 with POS controls for the existing atomic ChangeTable notice
 contract. Schema remains 42. No worker, hardware dispatch, reprint, TransferItems
 execution or new business rule is introduced.
