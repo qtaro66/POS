@@ -152,12 +152,16 @@ public sealed partial class SqliteTransferNoticeLeaseStore
         return status switch { "Failed" => PrintDispatchOutcome.Failed, "PrintDispatched" => PrintDispatchOutcome.PrintDispatched, _ => PrintDispatchOutcome.Unknown };
     }
 
-    private async Task<RenderedPrintPayload> ReadPayloadCoreAsync(SqliteConnection connection, SqliteTransaction transaction,
-        TransferNoticeLease lease, CancellationToken token)
+    private Task<RenderedPrintPayload> ReadPayloadCoreAsync(SqliteConnection connection, SqliteTransaction transaction,
+        TransferNoticeLease lease, CancellationToken token) =>
+        ReadPayloadBindingCoreAsync(connection, transaction, lease.PrintJobId, lease.PrinterId, lease.BranchId, lease.StationId, token);
+
+    private async Task<RenderedPrintPayload> ReadPayloadBindingCoreAsync(SqliteConnection connection, SqliteTransaction transaction,
+        string printJobId, string printerId, string branchId, string stationId, CancellationToken token)
     {
         using var query = connection.CreateCommand(); query.Transaction = transaction;
         query.CommandText = "SELECT document_id,source_sha256,profile_sha256,payload_bytes,payload_sha256,maximum_automatic_retries FROM transfer_notice_payloads WHERE print_job_id=$job AND printer_id=$printer;";
-        query.Parameters.AddWithValue("$job", lease.PrintJobId); query.Parameters.AddWithValue("$printer", lease.PrinterId);
+        query.Parameters.AddWithValue("$job", printJobId); query.Parameters.AddWithValue("$printer", printerId);
         string document, sourceHash, profileHash, payloadHash; byte[] bytes; int maximum;
         await using (var reader = await query.ExecuteReaderAsync(token))
         {
@@ -166,10 +170,10 @@ public sealed partial class SqliteTransferNoticeLeaseStore
             bytes = (byte[])reader.GetValue(3); payloadHash = reader.GetString(4);
             maximum = reader.GetInt32(5);
         }
-        var source = await new SqliteTransferNoticeContentSource(databasePath).ReadAsync(lease.BranchId, lease.PrintJobId, token);
-        var profile = await new SqlitePrinterConfigurationProvider(databasePath).FindActivePrinterAsync(lease.BranchId, lease.StationId, token);
+        var source = await new SqliteTransferNoticeContentSource(databasePath).ReadAsync(branchId, printJobId, token);
+        var profile = await new SqlitePrinterConfigurationProvider(databasePath).FindActivePrinterAsync(branchId, stationId, token);
         var payload = new RenderedPrintPayload(document, bytes);
-        if (source is null || profile is null || profile.PrinterId != lease.PrinterId || document != source.DocumentId ||
+        if (source is null || profile is null || profile.PrinterId != printerId || document != source.DocumentId ||
             sourceHash != source.ContentSha256 || profileHash != Fingerprint(profile) || payloadHash != payload.Sha256 || maximum != profile.MaximumAutomaticRetriesBeforeSend)
             throw new InvalidDataException("Persisted transfer payload/source/profile binding mismatch.");
         return payload;

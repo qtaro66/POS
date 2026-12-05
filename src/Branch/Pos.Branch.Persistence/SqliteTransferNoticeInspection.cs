@@ -43,7 +43,7 @@ public sealed partial class SqliteTableSessionCommandStore
                 active != (finished is null) || (state is "Dispatching" or "PrintDispatched") && firstByte is null ||
                 (state is "Connecting" or "Failed") && firstByte is not null || retry && state != "Failed" ||
                 firstByte < started || finished < started || finished < firstByte ||
-                status != (state == "Connecting" ? "PrintQueued" : state))
+                status != (state == "Connecting" ? "PrintQueued" : state) && !(status == "PrintQueued" && state == "Failed" && retry))
                 throw new InvalidDataException("Invalid notice attempt evidence.");
             attempt = new(reader.GetString(5), state, started, firstByte, finished, retry);
         }
