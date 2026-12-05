@@ -27,7 +27,8 @@ public enum PrintDocumentKind
     KitchenOrder,
     CancellationInspection,
     KitchenOrderReprint,
-    TransferNotice
+    TransferNotice,
+    TransferNoticeReprint
 }
 
 public sealed record PrintSourceDocument(

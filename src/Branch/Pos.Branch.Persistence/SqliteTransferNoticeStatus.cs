@@ -17,6 +17,7 @@ public sealed partial class SqliteTableSessionCommandStore
                    o.print_job_id,o.target_station_id,o.status
             FROM transfer_notice_events e JOIN transfer_notice_outbox o USING(branch_id,transfer_event_id)
             WHERE e.branch_id=$branch AND e.request_id=$request
+              AND NOT EXISTS(SELECT 1 FROM transfer_notice_reprints r WHERE r.reprint_print_job_id=o.print_job_id)
             ORDER BY o.target_station_id IS NOT NULL,o.target_station_id,o.print_job_id;
             """;
         command.Parameters.AddWithValue("$branch", branchId); command.Parameters.AddWithValue("$request", requestId);

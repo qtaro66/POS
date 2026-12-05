@@ -41,6 +41,7 @@ public sealed class EscPosRasterPayloadRenderer : IPrintPayloadRenderer
             PrintDocumentKind.KitchenOrderReprint => BuildKitchenOrder(request.Document.ContentJson, reprint: true),
             PrintDocumentKind.CancellationInspection => BuildCancellationInspection(request.Document.ContentJson),
             PrintDocumentKind.TransferNotice => BuildTransferNotice(request.Document.ContentJson),
+            PrintDocumentKind.TransferNoticeReprint => BuildTransferNotice(request.Document.ContentJson, reprint: true),
             _ => throw new InvalidDataException("Unsupported print document kind.")
         };
         var raster = _rasterizer.Rasterize(
@@ -56,7 +57,7 @@ public sealed class EscPosRasterPayloadRenderer : IPrintPayloadRenderer
         return Task.FromResult(new RenderedPrintPayload(request.Document.DocumentId, payload));
     }
 
-    private static IReadOnlyList<EscPosTextLine> BuildTransferNotice(string json)
+    private static IReadOnlyList<EscPosTextLine> BuildTransferNotice(string json, bool reprint = false)
     {
         var document = TransferNoticeDocuments.Parse(json);
         var lines = new List<EscPosTextLine>
@@ -66,6 +67,7 @@ public sealed class EscPosRasterPayloadRenderer : IPrintPayloadRenderer
             new(document.MovementKind == "ChangeTable" ? "ประเภท: ย้ายโต๊ะ" : "ประเภท: ย้ายรายการ"),
             new(document.TargetStationId is null ? "ใบรวมแคชเชียร์" : $"แจ้ง {document.TargetStationName}", Bold: true)
         };
+        if (reprint) lines.Insert(0, new("สำเนา / พิมพ์ซ้ำ", FontSize: 36, Bold: true, Alignment: EscPosTextAlignment.Center));
         foreach (var item in document.Lines)
         {
             lines.Add(new($"ย้าย {item.MovedQuantity} จากเดิม {item.OriginalQuantity}", Bold: true, TopSpacingDots: 10));

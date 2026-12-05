@@ -19,6 +19,8 @@ public static class SqliteBranchOrderingReadinessProbe
             connection.Open();
             using var command = connection.CreateCommand();
             command.CommandText = """
+                SELECT branch_id,request_id,original_print_job_id,reprint_print_job_id,move_request_id,device_id,employee_id,reason,printer_inspected,duplicate_risk_accepted,command_json,receipt_json,created_at FROM transfer_notice_reprints LIMIT 0;
+                SELECT branch_id,request_id,original_print_job_id,reprint_print_job_id,device_id,employee_id,reason,resolution,created_at FROM transfer_notice_reprint_audit LIMIT 0;
                 SELECT table_session_id, table_id, status, version FROM table_sessions LIMIT 0;
                 SELECT master_data_version FROM table_session_billing_policy LIMIT 0;
                 SELECT lifecycle_status, master_data_version FROM master_data_packages LIMIT 0;
