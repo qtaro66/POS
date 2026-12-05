@@ -4,6 +4,7 @@ using Pos.Application.MasterData;
 using Pos.Application.Orders;
 using Pos.Application.TableSessions;
 using Pos.Branch.Api.Commands;
+using Pos.Branch.Api.Printing;
 using Pos.Branch.Api.Security;
 using Pos.Contracts.Ordering;
 using Pos.Domain.TableSessions;
@@ -117,7 +118,8 @@ public static class BranchOrderingHttpHandlers
         catch (ArgumentException) { return InvalidRequest(); }
         if (context.Request.Query.Count != 0) return InvalidRequest();
         var status = await runtime.TableCommands.ReadTransferNoticeStatusAsync(identity.BranchId, requestId, cancellationToken);
-        return status is null ? TypedResults.NotFound(new BranchOrderingError(1, "TransferNoticeNotFound")) : TypedResults.Ok(status);
+        var enabled = context.RequestServices.GetService<TransferNoticeRuntimeState>()?.Enabled ?? false;
+        return status is null ? TypedResults.NotFound(new BranchOrderingError(1, "TransferNoticeNotFound")) : TypedResults.Ok(status with { DispatchEnabled = enabled });
     }
 
     private static string TransferNoticeLineId(string? value) =>

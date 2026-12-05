@@ -26,13 +26,17 @@ public static class PrintRuntimeServiceCollectionExtensions
         services
             .AddOptions<PrintStatusQueryOptions>()
             .Bind(configuration.GetSection(PrintStatusQueryOptions.SectionName));
-        services.AddSingleton<
-            IValidateOptions<PrintRuntimeOptions>,
-            PrintRuntimeOptionsValidator>();
+        services.AddSingleton<IValidateOptions<PrintRuntimeOptions>>(provider => new PrintRuntimeOptionsValidator(
+            provider.GetRequiredService<IOptions<PrintSpoolPollingOptions>>(),
+            provider.GetRequiredService<IOptions<PrintSpoolRetentionOptions>>(),
+            provider.GetRequiredService<IOptions<PrintStatusQueryOptions>>(),
+            provider.GetRequiredService<IBranchDatabaseReadinessProbe>(), configuration));
 
         var pollingEnabled = configuration
             .GetSection(PrintSpoolPollingOptions.SectionName)
             .GetValue<bool>(nameof(PrintSpoolPollingOptions.Enabled));
+        var noticeEnabled = pollingEnabled && configuration.GetValue<bool>(PrintSpoolPollingOptions.SectionName + ":" + nameof(PrintSpoolPollingOptions.TransferNoticesEnabled));
+        services.TryAddSingleton(new TransferNoticeRuntimeState(noticeEnabled));
         var retentionEnabled = configuration
             .GetSection(PrintSpoolRetentionOptions.SectionName)
             .GetValue<bool>(nameof(PrintSpoolRetentionOptions.Enabled));
@@ -85,7 +89,19 @@ public static class PrintRuntimeServiceCollectionExtensions
                 provider.GetRequiredService<IPrintPayloadRenderer>(),
                 provider.GetRequiredService<IPrintDispatcher>(),
                 provider.GetRequiredService<TimeProvider>()));
-        services.TryAddSingleton<IPrintSpoolCycleProcessor, PersistedPrintSpoolCycleProcessor>();
+        if (noticeEnabled)
+        {
+            services.TryAddSingleton(provider => new SqliteTransferNoticeLeaseStore(DatabasePath(provider)));
+            services.TryAddSingleton(provider => new SqliteTransferNoticeContentSource(DatabasePath(provider)));
+            services.TryAddSingleton<TransferNoticePayloadPreparation>();
+            services.TryAddSingleton(provider => new PersistedTransferNoticeWorker(
+                provider.GetRequiredService<SqliteTransferNoticeLeaseStore>(), provider.GetRequiredService<TransferNoticePayloadPreparation>(),
+                provider.GetRequiredService<IPrintDispatcher>(), provider.GetRequiredService<TimeProvider>()));
+            services.TryAddSingleton<IPrintSpoolCycleProcessor>(provider => new InterleavedPrintSpoolCycleProcessor(
+                new PersistedPrintSpoolCycleProcessor(provider.GetRequiredService<PersistedPrintSpoolWorker>()),
+                new TransferNoticeSpoolCycleProcessor(provider.GetRequiredService<PersistedTransferNoticeWorker>())));
+        }
+        else services.TryAddSingleton<IPrintSpoolCycleProcessor, PersistedPrintSpoolCycleProcessor>();
         return services;
     }
 

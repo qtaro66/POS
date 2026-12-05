@@ -356,10 +356,15 @@ station. Old order snapshots/jobs retain their old table and payload.
 GET /tables/change/{requestId}/notices requires the same complete identity and
 PcPos role, HTTPS and no-store. It has no query filters. Successful responses
 contain schemaVersion 1, requestId, transferEventId, tableSessionId, original
-sourceTableId/destinationTableId, createdAt, dispatchEnabled=false and jobs
+sourceTableId/destinationTableId, createdAt, dispatchEnabled and jobs
 with printJobId, nullable targetStationId (null means cashier) and status.
-Queued means persisted, not physically printed. The notice worker is not
-activated in this slice. No operator identity or document payload is exposed.
+Queued means persisted, not physically printed. dispatchEnabled is false by
+default. It reflects the startup composition of PrintSpoolPolling:Enabled and
+PrintSpoolPolling:TransferNoticesEnabled (both must be true), not device health,
+per-job printer eligibility, completed delivery or paper output. Configuration
+changes require restart to change that composition; reads do not activate a
+worker. See architecture 0256 for fail-closed opt-in runtime validation.
+No operator identity or document payload is exposed.
 The single joined query uses a read-only SQLite connection and never creates a
 database or repairs schema. History remains available after session closure.
 
@@ -369,8 +374,8 @@ its original result without backfilling invented notice history. Omitted/null
 selection serialization remains compatible with schema-41 request bindings;
 an explicit [] is a distinct bound choice. Content/event triggers prevent
 updates/deletes, while later job-state updates cannot reverse the move or let
-original request replay reset a failed job. Worker dispatch, UI selection/status
-controls and reprint remain outside this slice; D20 Unknown/retry rules still apply.
+original request replay reset a failed job. Optional runtime dispatch is described
+in architecture 0256. Reprint remains separate; D20 Unknown/retry rules still apply.
 
 ## Verification and rollout
 
