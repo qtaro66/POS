@@ -1,3 +1,4 @@
+import { snapshotTransferSelections, parseTransferNoticeStatus, isTransferNoticeIdentifier, type TransferNotificationSelection } from './transferNoticeContracts.ts'
 import { validateCashHistoryPrintQuery, parseCashHistoryPrintEvidence, parseCashHistoryPrintAttempts, type CashHistoryPrintQuery, type CashHistoryPrintEvidence, type CashHistoryPrintAttemptsPage } from './cashHistoryPrintContracts.ts'
 import { parseCashHistoryShiftContext, parseCashHistoryReceiptEvidence, type CashHistoryShiftContext, type CashHistoryReceiptEvidence } from './cashHistoryContextContracts.ts'
 import { validateCashHistoryProductionQuery, isProductionSnapshotId, parseCashHistoryProductionPage, parseCashHistoryProductionDetail, type CashHistoryProductionQuery, type CashHistoryProductionPage, type CashHistoryProductionDetail } from './cashHistoryProductionContracts.ts'
@@ -98,7 +99,7 @@ export function validateCommandSnapshot(value: unknown): CommandSnapshot {
     : value.action === 'CancelPaymentRequest'
       ? (integer(payload.expectedVersion) ? { expectedVersion: payload.expectedVersion } : null)
       : value.action === 'ChangeTable'
-        ? (integer(payload.expectedVersion) && id(payload.destinationTableId) && isCloseTableReason(payload.reason) ? { expectedVersion: payload.expectedVersion, destinationTableId: payload.destinationTableId, reason: payload.reason } : null)
+        ? (integer(payload.expectedVersion) && id(payload.destinationTableId) && isCloseTableReason(payload.reason) ? { expectedVersion: payload.expectedVersion, destinationTableId: payload.destinationTableId, reason: payload.reason, ...(payload.notificationSelections === undefined ? {} : { notificationSelections: snapshotTransferSelections(payload.notificationSelections) }) } : null)
       : value.action === 'CloseTable'
         ? (integer(payload.expectedVersion) && isCloseTableReason(payload.reason) ? { expectedVersion: payload.expectedVersion, reason: payload.reason } : null)
         : { lines: snapshotOrderLines(payload.lines as OrderLine[]) }
@@ -191,6 +192,7 @@ function detail(body: unknown, sessionId: string): SessionDetail {
     for (const line of batch.lines) {
       requireValid(record(line) && text(line.orderLineId) && !lines.has(line.orderLineId) && integer(line.lineSequence) && text(line.sellableItemId) && text(line.displayName))
       lines.add(line.orderLineId)
+      requireValid(line.productionStationId === undefined || line.productionStationId === null || isTransferNoticeIdentifier(line.productionStationId, 1024))
       requireValid(integer(line.originalQuantity) && integer(line.activeQuantity, 0) && line.activeQuantity <= line.originalQuantity)
       requireValid(line.status === 'Active' || line.status === 'Cancelled')
       requireValid(line.status !== 'Cancelled' || line.activeQuantity === 0)
@@ -501,9 +503,16 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
       if (!integer(expectedVersion)) throw new Error('Invalid table version.')
       return prepare('CancelPaymentRequest', tableSessionId, { expectedVersion })
     },
-    prepareChangeTable(tableSessionId: string, expectedVersion: number, destinationTableId: string, reason: string) {
+    prepareChangeTable(tableSessionId: string, expectedVersion: number, destinationTableId: string, reason: string, notificationSelections?: readonly TransferNotificationSelection[]) {
       if (!integer(expectedVersion) || !id(destinationTableId) || !isCloseTableReason(reason)) throw new Error('Invalid change-table request.')
-      return prepare('ChangeTable', tableSessionId, { expectedVersion, destinationTableId, reason })
+      return prepare('ChangeTable', tableSessionId, { expectedVersion, destinationTableId, reason, ...(notificationSelections === undefined ? {} : { notificationSelections: snapshotTransferSelections(notificationSelections) }) })
+    },
+    async transferNoticeStatus(requestId: string, tableSessionId: string, signal?: AbortSignal) {
+      if (!id(requestId) || !id(tableSessionId)) throw new Error('Invalid notice identity.')
+      const result = await request('/tables/change/' + encodeURIComponent(requestId) + '/notices', 'GET', undefined, signal)
+      if ('status' in result && result.status === 404 && record(result.body) && result.body.schemaVersion === 1 && result.body.errorCode === 'TransferNoticeNotFound') return { kind: 'notFound' as const }
+      if (!('status' in result) || result.status !== 200) throw new Error('Transfer notice status unavailable.')
+      return { kind: 'ok' as const, value: parseTransferNoticeStatus(result.body, requestId, tableSessionId) }
     },
     prepareCloseTable(tableSessionId: string, expectedVersion: number, reason: string) {
       if (!integer(expectedVersion) || !isCloseTableReason(reason)) throw new Error('Invalid close-table request.')

@@ -1,5 +1,7 @@
 # Atomic ChangeTable notice event/outbox and read-only status
 
+POS selection/status integration follows in [0250](0250-pc-pos-transfer-notice-workspace.md).
+
 After PR #467's document/raster foundation, connect the existing ChangeTable
 transaction to immutable event and notice storage. This approved slice covers
 backend capture, the selection HTTP contract, branch/PcPos status reads and

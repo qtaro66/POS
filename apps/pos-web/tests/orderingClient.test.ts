@@ -1,7 +1,54 @@
 import { parseStoreCashSummary, parseStoreTableTotals, readClosingBlockedTables } from '../src/api/storeLifecycleContracts.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createOrderingClient } from '../src/api/orderingClient.ts'
+import { createOrderingClient, validateCommandSnapshot } from '../src/api/orderingClient.ts'
+import { parseTransferNoticeStatus, snapshotTransferSelections } from '../src/api/transferNoticeContracts.ts'
+
+const noticeStatusFixture = () => ({ schemaVersion: 1, requestId: 'MOVE-1', transferEventId: 'TRF-000001', tableSessionId: 'SESSION-1',
+  sourceTableId: 'A01', destinationTableId: 'A02', createdAt: '2026-12-05T00:14:32.1234567+00:00', dispatchEnabled: false,
+  jobs: [{ printJobId: 'JOB-1', targetStationId: null, status: 'PrintQueued' }, { printJobId: 'JOB-2', targetStationId: 'KITCHEN', status: 'Unknown' }] })
+
+test('transfer choices are cloned, bounded and preserve explicit zero/empty versus omitted legacy body', () => {
+  const input = [{ orderLineId: 'LINE-1', quantity: 0 }], saved = snapshotTransferSelections(input)
+  input[0].quantity = 7; assert.equal(saved[0].quantity, 0); assert.ok(Object.isFrozen(saved[0]))
+  assert.deepEqual(snapshotTransferSelections([]), [])
+  for (const invalid of [null, [{ orderLineId: 'L', quantity: -1 }], [{ orderLineId: 'L', quantity: 1.5 }], [{ orderLineId: 'L', quantity: 2147483648 }], [{ orderLineId: 'L', quantity: 1, extra: true }], [{ orderLineId: 'L', quantity: 0 }, { orderLineId: 'L', quantity: 0 }]]) assert.throws(() => snapshotTransferSelections(invalid))
+  const client = createOrderingClient({ serviceOrigin: 'https://branch.test', branchId: 'BRANCH', deviceId: 'DEVICE', employeeId: 'EMPLOYEE', deviceCredential: 'v1.device', employeeSessionToken: 'v1.session' })
+  const legacy = client.snapshot(client.prepareChangeTable('SESSION-1', 1, 'A02', 'Reason'))
+  assert.equal(Object.hasOwn(JSON.parse(legacy.body), 'notificationSelections'), false); assert.deepEqual(validateCommandSnapshot(legacy), legacy)
+  const explicit = client.snapshot(client.prepareChangeTable('SESSION-1', 1, 'A02', 'Reason', []))
+  assert.deepEqual(JSON.parse(explicit.body).notificationSelections, []); assert.deepEqual(validateCommandSnapshot(explicit), explicit)
+  const corrupt = { ...explicit, body: explicit.body.replace('"notificationSelections":[]', '"notificationSelections":[{"orderLineId":"L","quantity":-1}]') }
+  assert.throws(() => validateCommandSnapshot(corrupt))
+})
+
+test('notice status binds the original request/session and freezes a validated nonempty one-cashier job set', () => {
+  const fixture = noticeStatusFixture(), result = parseTransferNoticeStatus(fixture, 'MOVE-1', 'SESSION-1')
+  fixture.jobs[0].status = 'Completed'; assert.equal(result.jobs[0].status, 'PrintQueued'); assert.ok(Object.isFrozen(result.jobs))
+  const invalid = [
+    { ...noticeStatusFixture(), requestId: 'OTHER' }, { ...noticeStatusFixture(), tableSessionId: 'OTHER' },
+    { ...noticeStatusFixture(), destinationTableId: 'A01' }, { ...noticeStatusFixture(), jobs: [] },
+    { ...noticeStatusFixture(), createdAt: '2026-02-30T00:00:00Z' }, { ...noticeStatusFixture(), createdAt: '2026-01-01T00:00:00+07:00' },
+    { ...noticeStatusFixture(), jobs: [{ printJobId: 'JOB', targetStationId: 'K', status: 'PrintQueued' }] },
+    { ...noticeStatusFixture(), jobs: [{ printJobId: 'JOB', targetStationId: null, status: 'OK' }] },
+    { ...noticeStatusFixture(), jobs: [{ printJobId: 'JOB', targetStationId: null, status: 'Unknown' }, { printJobId: 'JOB', targetStationId: 'K', status: 'Unknown' }] },
+    { ...noticeStatusFixture(), dispatchEnabled: 'false' }, { ...noticeStatusFixture(), privateField: true },
+  ]
+  for (const value of invalid) assert.throws(() => parseTransferNoticeStatus(value, 'MOVE-1', 'SESSION-1'))
+})
+
+test('notice client only reads status and distinguishes exact legacy not-found from unavailable/malformed results', async () => {
+  const identity = { serviceOrigin: 'https://branch.test', branchId: 'BRANCH', deviceId: 'DEVICE', employeeId: 'EMPLOYEE', deviceCredential: 'v1.device', employeeSessionToken: 'v1.session' }
+  const calls: RequestInit[] = []
+  const client = createOrderingClient(identity, { fetch: async (_url, init) => { calls.push(init); return json(noticeStatusFixture()) } })
+  assert.equal((await client.transferNoticeStatus('MOVE-1', 'SESSION-1')).kind, 'ok'); assert.deepEqual(calls.map(call => call.method), ['GET'])
+  const missing = createOrderingClient(identity, { fetch: async () => json({ schemaVersion: 1, errorCode: 'TransferNoticeNotFound' }, 404) })
+  assert.deepEqual(await missing.transferNoticeStatus('MOVE-1', 'SESSION-1'), { kind: 'notFound' })
+  for (const status of [200, 401, 403, 404, 503]) {
+    const failed = createOrderingClient(identity, { fetch: async () => json({ error: 'PRIVATE' }, status) })
+    await assert.rejects(() => failed.transferNoticeStatus('MOVE-1', 'SESSION-1'))
+  }
+})
 import { parsePrintAttentionPage } from '../src/api/printAttentionContracts.ts'
 import { parseCloudOutboxPage } from '../src/api/cloudOutboxContracts.ts'
 import { parseCloudReplayPage } from '../src/api/cloudReplayContracts.ts'

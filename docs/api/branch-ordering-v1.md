@@ -84,6 +84,20 @@ to enforce current Sold Out/activation rules and the `PaymentPending` lock.
 
 ## Durable results and retry
 
+Session detail's accepted lines include additive `productionStationId` (string
+or explicit null). This is captured order-line routing, independent of later
+master-data edits. POS uses it to present ChangeTable notification choices;
+stationless lines display the staff-check instruction. Older responses with the
+field omitted remain readable, but new POS moves require refreshed routing
+metadata. Pending legacy commands retain their original omitted choices.
+
+POS sends explicit per-line notification quantities and invalidates confirmation
+when the active-line snapshot changes, including same-version new orders.
+After confirmed acceptance it retains a scoped request/session reference locally
+for manual-only notice status reads. This reference confers no authority and
+stores no credentials or print results. Status loading/failure never implies
+printing success. See architecture 0250 for UI/recovery boundaries.
+
 ### Close an empty table
 
 `POST /tables/close` requires schemaVersion 1, the authenticated command `context`,

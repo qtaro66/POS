@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { IDBFactory } from 'fake-indexeddb'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createOrderingClient, validateCommandSnapshot } from '../api/orderingClient.ts'
 import { createCommandJournal } from './commandJournal.ts'
 import { createBasketStore } from './basketStore.ts'
@@ -44,6 +44,64 @@ async function send(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('change table with preserved session and global command recovery', () => {
+  beforeEach(() => sessionStorage.clear())
+  it('defaults station quantities, supports a subset/deselection and hides controls for stationless lines', async () => {
+    const h = harness([json(receipt())]), user = userEvent.setup()
+    const source = { ...detail, batches: detail.batches.map(batch => ({ ...batch, lines: batch.lines.map((line, index) => index === 1 ? { ...line, productionStationId: null } : line) })) }
+    render(<ChangeTable port={h.port} detail={source} refresh={vi.fn()} />)
+    await screen.findByRole('checkbox', { name: 'แจ้ง KITCHEN' })
+    expect((screen.getByRole('checkbox', { name: 'แจ้ง KITCHEN' }) as HTMLInputElement).checked).toBe(true)
+    expect(screen.queryByLabelText('จำนวนแจ้งรายการ 2')).toBeNull()
+    const quantity = screen.getByLabelText('จำนวนแจ้งรายการ 1')
+    await user.clear(quantity); await user.type(quantity, '1')
+    await send(user); await screen.findByText('ย้ายโต๊ะแล้ว')
+    expect(JSON.parse(h.calls[0].init.body as string).notificationSelections).toEqual([{ orderLineId: 'SESSION:L1', quantity: 1 }])
+    expect(screen.getByRole('button', { name: 'ตรวจสถานะใบแจ้งย้ายล่าสุด' })).toBeDefined()
+    expect(h.calls).toHaveLength(1)
+  })
+  it('invalidates confirmation on choice changes and on appended lines even at the same table version', async () => {
+    const h = harness(), user = userEvent.setup(), view = render(<ChangeTable port={h.port} detail={detail} refresh={vi.fn()} />)
+    await choose(user); await user.click(screen.getByRole('checkbox', { name: 'แจ้ง KITCHEN' }))
+    expect(screen.queryByRole('button', { name: 'ยืนยันย้ายโต๊ะ' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'ย้ายโต๊ะ' }))
+    view.rerender(<ChangeTable port={h.port} detail={{ ...detail, batches: [...detail.batches, { ...detail.batches[0], orderBatchId: 'APPENDED', lines: [{ ...detail.batches[0].lines[0], orderLineId: 'NEW-LINE' }] }] }} refresh={vi.fn()} />)
+    expect(screen.queryByRole('button', { name: 'ยืนยันย้ายโต๊ะ' })).toBeNull(); expect(h.calls).toHaveLength(0)
+  })
+  it('blocks invalid quantities and missing legacy routing metadata before any move POST', async () => {
+    const h = harness(), user = userEvent.setup(), view = render(<ChangeTable port={h.port} detail={detail} refresh={vi.fn()} />)
+    await screen.findByRole('checkbox', { name: 'แจ้ง KITCHEN' })
+    await user.clear(screen.getByLabelText('จำนวนแจ้งรายการ 1')); await user.type(screen.getByLabelText('จำนวนแจ้งรายการ 1'), '99')
+    await choose(user)
+    expect(screen.queryByRole('button', { name: 'ยืนยันย้ายโต๊ะ' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'ย้ายโต๊ะ' }).hasAttribute('disabled')).toBe(true)
+    const legacy = { ...detail, batches: detail.batches.map(batch => ({ ...batch, lines: batch.lines.map(line => ({ ...line, productionStationId: undefined })) })) }
+    view.rerender(<ChangeTable port={h.port} detail={legacy} refresh={vi.fn()} />)
+    await screen.findByText('ข้อมูลสถานีของรายการไม่ครบ กรุณารีเฟรชข้อมูลก่อนย้ายโต๊ะ')
+    expect(h.calls).toHaveLength(0)
+  })
+  it('retains latest confirmed reference after reload without automatically querying status and hides it from another employee', async () => {
+    const h = harness([json(receipt())]), user = userEvent.setup(), view = render(<ChangeTable port={h.port} detail={detail} refresh={vi.fn()} />)
+    await send(user); await screen.findByText('ย้ายโต๊ะแล้ว'); view.unmount()
+    const next = harness([], h.port.factory)
+    const mounted = render(<ChangeTable port={next.port} detail={null} refresh={vi.fn()} />)
+    expect(await screen.findByRole('button', { name: 'ตรวจสถานะใบแจ้งย้ายล่าสุด' })).toBeDefined(); expect(next.calls).toHaveLength(0)
+    mounted.unmount()
+    render(<ChangeTable port={harness([], h.port.factory, 'OTHER').port} detail={null} refresh={vi.fn()} />)
+    expect(screen.queryByRole('button', { name: 'ตรวจสถานะใบแจ้งย้ายล่าสุด' })).toBeNull()
+  })
+  it('keeps accepted movement final when the local status reference cannot be saved', async () => {
+    const blocked = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('Blocked') })
+    try {
+      const h = harness([json(receipt())]), user = userEvent.setup(), refresh = vi.fn()
+      render(<ChangeTable port={h.port} detail={detail} refresh={refresh} />)
+      await send(user)
+      await screen.findByText('ย้ายโต๊ะแล้ว แต่บันทึกลิงก์สถานะในเครื่องไม่ได้')
+      await waitFor(() => expect(refresh).toHaveBeenCalledOnce())
+      expect(screen.getByRole('button', { name: 'ตรวจสถานะใบแจ้งย้ายล่าสุด' })).toBeDefined()
+      expect(h.calls).toHaveLength(1)
+      expect(await createCommandJournal(h.port.factory).list(h.port.client.scope)).toEqual([])
+    } finally { blocked.mockRestore() }
+  })
   it('requires destination/reason/confirmation, keeps a saved basket and refreshes after durable acceptance', async () => {
     const h = harness([json(receipt())]), user = userEvent.setup(), refresh = vi.fn()
     const baskets = createBasketStore(h.port.factory), scope = { ...h.port.client.scope, employeeId: identity.employeeId, tableSessionId: 'SESSION' }

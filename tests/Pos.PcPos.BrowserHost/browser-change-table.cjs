@@ -1,6 +1,6 @@
 const boundaries = require('./browser-change-table-boundaries.cjs')
 const cases = ['MoveFlow', 'MoveLost', 'MoveUnsent', 'MoveRestart', 'MoveOccupied',
-  'MoveStatusFailure', 'MoveOwnerReplacement', 'MoveWrongReceipt', 'MoveUnsentRestart', 'MoveRequestConflict', ...boundaries.cases]
+  'MoveStatusFailure', 'MoveOwnerReplacement', 'MoveWrongReceipt', 'MoveUnsentRestart', 'MoveRequestConflict', 'MoveDeselect', 'MoveSubset', ...boundaries.cases]
 
 async function run({ scenario, page, browser, fixture, origin, check, rows, replayHeaders, observe, restart, result }) {
   if (boundaries.cases.includes(scenario)) {
@@ -11,17 +11,24 @@ async function run({ scenario, page, browser, fixture, origin, check, rows, repl
   const url = origin + '/api/v1/ordering/tables/change', pattern = '**/tables/change', posts = [], trace = []
   const recovery = ['MoveLost', 'MoveUnsent', 'MoveRestart', 'MoveStatusFailure', 'MoveOwnerReplacement', 'MoveWrongReceipt', 'MoveUnsentRestart', 'MoveRequestConflict'].includes(scenario)
   const unsent = ['MoveUnsent', 'MoveOwnerReplacement', 'MoveUnsentRestart'].includes(scenario)
-  const order = async () => {
+  const order = async (quantity = 1) => {
+    const previousReceipt = page.getByRole('button', { name: 'ปิดข้อความรับออร์เดอร์', exact: true })
+    if (await previousReceipt.count()) await previousReceipt.click()
     await b(page, 'เปิดหน้ารายการ').click()
     await page.getByRole('button', { name: /Browser test item/ }).first().click(); await b(page, 'ลงตะกร้า').click()
+    for (let current = 2; current <= quantity; current++) {
+      await page.getByRole('button', { name: /^เพิ่มจำนวน Browser test item/ }).click()
+      await page.getByLabel(/^จำนวน Browser test item/).filter({ hasText: new RegExp('^' + current + '$') }).waitFor()
+    }
     const submitted = page.waitForResponse(response => response.url().endsWith('/api/v1/ordering/orders'))
     await b(page, 'ส่งออเดอร์ 1 รายการ').click(); check((await submitted).status(), 200)
+    await page.getByRole('status').filter({ hasText: 'สาขารับออร์เดอร์แล้ว · Request ID:' }).waitFor()
     await b(page, 'กลับผังโต๊ะ').click()
   }
   result.Phase = scenario
   await page.getByRole('heading', { name: 'โต๊ะ: A01', exact: true }).waitFor()
   const session = rows('table_sessions')[0].table_session_id
-  result.Phase = 'move-first-order'; await order()
+  result.Phase = 'move-first-order'; await order(scenario === 'MoveSubset' ? 3 : 1)
   const frozen = JSON.stringify(rows('production_order_snapshots'))
   const sessionPolicy = () => rows('table_session_billing_policy').filter(row => row.table_session_id === session)
   const policy = JSON.stringify(sessionPolicy())
@@ -33,6 +40,12 @@ async function run({ scenario, page, browser, fixture, origin, check, rows, repl
   result.Phase = 'move-destination'
   await page.getByRole('option', { name: 'Browser table A02' }).waitFor({ state: 'attached' })
   await page.getByLabel('โต๊ะปลายทาง').selectOption('A02'); await page.getByLabel('เหตุผลย้ายโต๊ะ').fill('Guests moved')
+  if (['MoveDeselect', 'MoveSubset'].includes(scenario)) {
+    const selection = page.getByRole('checkbox', { name: /^แจ้ง / }).first()
+    check(await selection.isChecked(), true)
+    if (scenario === 'MoveDeselect') { await selection.uncheck(); check(await selection.isChecked(), false) }
+    else await page.getByLabel('จำนวนแจ้งรายการ 1', { exact: true }).fill('1')
+  }
   if (scenario === 'MoveOccupied') {
     const otherContext = await browser.newContext({ ignoreHTTPSErrors: true }), other = await otherContext.newPage()
     other.setDefaultTimeout(15000); observe(other)
@@ -144,18 +157,53 @@ async function run({ scenario, page, browser, fixture, origin, check, rows, repl
     const notice = await noticeStatus.json()
     check(notice.dispatchEnabled, false); check(notice.tableSessionId, session)
     check(notice.sourceTableId, 'A01'); check(notice.destinationTableId, 'A02')
-    check(notice.jobs.length, 2); check(new Set(notice.jobs.map(job => job.printJobId)).size, 2)
+    const expectedJobs = scenario === 'MoveDeselect' ? 1 : 2
+    check(notice.jobs.length, expectedJobs); check(new Set(notice.jobs.map(job => job.printJobId)).size, expectedJobs)
     check(notice.jobs.every(job => job.status === 'PrintQueued'), true)
-    check(rows('transfer_notice_events').length, 1); check(rows('transfer_notice_outbox').length, 2)
+    check(rows('transfer_notice_events').length, 1); check(rows('transfer_notice_outbox').length, expectedJobs)
   } else check(rows('transfer_notice_events').length, 0)
+  if (['MoveDeselect', 'MoveSubset'].includes(scenario)) {
+    result.Phase = 'move-notice-choice-status'
+    const selected = scenario === 'MoveDeselect' ? 0 : 1
+    check(posts[0].postDataJSON().notificationSelections[0].quantity, selected)
+    const cashier = JSON.parse(rows('transfer_notice_outbox').find(job => job.target_station_id === null).content_json)
+    check(cashier.lines[0].notifyQuantity, selected); check(cashier.lines[0].movedQuantity, scenario === 'MoveSubset' ? 3 : 1)
+    let reads = 0
+    page.on('request', request => { if (request.method() === 'GET' && request.url().endsWith('/notices')) reads++ })
+    const readStatus = async () => {
+      const checked = page.waitForResponse(response => response.url().endsWith('/notices'))
+      await b(page, 'ตรวจสถานะใบแจ้งย้ายล่าสุด').click(); check((await checked).status(), 200)
+      await page.getByText('แคชเชียร์: รอส่งพิมพ์', { exact: true }).waitFor()
+      await page.getByText('ระบบส่งพิมพ์ใบแจ้งย้ายยังไม่เปิดใช้งาน งานที่รอส่งยังไม่ได้พิมพ์', { exact: true }).waitFor()
+    }
+    await b(page, 'ตรวจสถานะใบแจ้งย้ายล่าสุด').waitFor(); check(reads, 0); await readStatus(); check(reads, 1)
+    await page.reload(); await page.getByLabel('PIN', { exact: true }).fill(scenario === 'MoveDeselect' ? '000001' : fixture.pin)
+    await b(page, 'เข้าสู่ระบบ').click(); await b(page, 'โต๊ะ').click()
+    if (scenario === 'MoveDeselect') {
+      check(await b(page, 'ตรวจสถานะใบแจ้งย้ายล่าสุด').count(), 0); check(reads, 1)
+      await page.reload(); await page.getByLabel('PIN', { exact: true }).fill(fixture.pin)
+      await b(page, 'เข้าสู่ระบบ').click(); await b(page, 'โต๊ะ').click()
+    }
+    await b(page, 'ตรวจสถานะใบแจ้งย้ายล่าสุด').waitFor(); check(reads, 1); await readStatus(); check(reads, 2)
+    await page.getByRole('button', { name: /^A02 / }).click(); await b(page, 'เปิดหน้ารายการ').waitFor()
+    check(posts.length, 1)
+  }
   result.Phase = 'move-second-order'
   if (scenario !== 'MoveOccupied') await order()
   result.Phase = 'move-settle'
-  await b(page, 'ขอชำระเงิน').click(); await page.getByLabel('เงินสดที่รับ').fill(scenario === 'MoveOccupied' ? '150' : '250')
+  if (['MoveDeselect', 'MoveSubset'].includes(scenario)) {
+    await page.getByRole('button', { name: /^A02 / }).click()
+    await page.getByRole('heading', { name: 'โต๊ะ: A02', exact: true }).waitFor()
+  }
+  const total = scenario === 'MoveOccupied' ? 100 : scenario === 'MoveSubset' ? 400 : 200
+  await b(page, 'ขอชำระเงิน').click()
+  result.Phase = 'move-cash-input'
+  await page.getByLabel('เงินสดที่รับ').fill(String(total + 50))
   const paid = page.waitForResponse(value => value.url().endsWith('/tables/complete-cash-sale'))
   await b(page, 'ปิดบิลเงินสด (ทดสอบ)').click()
+  result.Phase = 'move-cash-response'
   const cash = await paid; check(cash.status(), 200)
-  const sale = await cash.json(); check(sale.appliedAmount, scenario === 'MoveOccupied' ? 100 : 200); check(sale.changeAmount, 50)
+  const sale = await cash.json(); check(sale.appliedAmount, total); check(sale.changeAmount, 50)
   check(rows('table_sessions').find(row => row.table_session_id === session).status, 'Completed')
   check(rows('cash_sales').length, 1); check(rows('simulated_cash_receipt_jobs').length, 1)
   check(rows('order_lines').length, scenario === 'MoveOccupied' ? 1 : 2)
