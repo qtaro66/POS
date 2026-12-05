@@ -77,7 +77,9 @@ notice leases and shared printer exclusion with the generic queue; no notice
 attempts or transport are activated in that slice. Schema 44/architecture 0254
 adds immutable persisted payloads, fenced attempts/first-byte/completion and
 shared expiry recovery. No notice worker, retry enqueue or transport is enabled.
-Add worker heartbeat/dispatcher lifecycle integration, dispatch
+Architecture 0255 connects an explicitly invoked worker cycle, heartbeat and
+dispatcher lifecycle with persisted spool reuse; it has no polling/DI activation
+and is tested with fake transports only. Add production scheduling/activation, dispatch
 activation and authorized reprint. Preserve
 old order jobs and their original table IDs. Post-commit print failure must not
 reverse a move; Unknown must not auto-retry under D20. Reprint authorization and

@@ -8,6 +8,23 @@ namespace Pos.Branch.Infrastructure.Sqlite;
 
 public sealed partial class SqliteTransferNoticeLeaseStore
 {
+    public async Task<PreparedTransferNotice?> FindPreparedPayloadAsync(TransferNoticeLease lease, DateTimeOffset now, CancellationToken token = default)
+    {
+        await using var connection = await OpenAsync(token);
+        await using var transaction = connection.BeginTransaction(deferred: false);
+        await RequireActiveAsync(connection, transaction, lease, now, "PrintQueued", token);
+        using var query = connection.CreateCommand(); query.Transaction = transaction;
+        query.CommandText = "SELECT source_sha256 FROM transfer_notice_payloads WHERE print_job_id=$job;";
+        query.Parameters.AddWithValue("$job", lease.PrintJobId);
+        var sourceHash = await query.ExecuteScalarAsync(token) as string;
+        if (sourceHash is null) { await transaction.CommitAsync(token); return null; }
+        var payload = await ReadPayloadCoreAsync(connection, transaction, lease, token);
+        var printer = await new SqlitePrinterConfigurationProvider(databasePath).FindActivePrinterAsync(lease.BranchId, lease.StationId, token)
+            ?? throw new InvalidDataException("Transfer printer is unavailable.");
+        await transaction.CommitAsync(token);
+        return new(lease.PrintJobId, lease.BranchId, lease.StationId, sourceHash, printer, payload);
+    }
+
     public async Task SavePayloadAsync(TransferNoticeLease lease, PreparedTransferNotice prepared,
         DateTimeOffset now, CancellationToken token = default)
     {
@@ -88,6 +105,12 @@ public sealed partial class SqliteTransferNoticeLeaseStore
     public async Task CompleteAttemptAsync(TransferNoticeLease lease, string attemptId, PrintDispatchResult result,
         DateTimeOffset now, CancellationToken token = default)
     {
+        await CompleteAttemptWithOutcomeAsync(lease, attemptId, result, now, token);
+    }
+
+    public async Task<PrintDispatchOutcome> CompleteAttemptWithOutcomeAsync(TransferNoticeLease lease, string attemptId, PrintDispatchResult result,
+        DateTimeOffset now, CancellationToken token = default)
+    {
         Require(attemptId); ArgumentNullException.ThrowIfNull(result);
         if (result.PrintJobId != lease.PrintJobId || result.PrinterId != lease.PrinterId || result.Outcome is not
             (PrintDispatchOutcome.Failed or PrintDispatchOutcome.Unknown or PrintDispatchOutcome.PrintDispatched))
@@ -126,6 +149,7 @@ public sealed partial class SqliteTransferNoticeLeaseStore
         await SetJobAsync(connection, transaction, lease.PrintJobId, state == "Connecting" ? "PrintQueued" : "Dispatching", status, token);
         await DeleteLeaseAsync(connection, transaction, lease, token);
         await transaction.CommitAsync(token);
+        return status switch { "Failed" => PrintDispatchOutcome.Failed, "PrintDispatched" => PrintDispatchOutcome.PrintDispatched, _ => PrintDispatchOutcome.Unknown };
     }
 
     private async Task<RenderedPrintPayload> ReadPayloadCoreAsync(SqliteConnection connection, SqliteTransaction transaction,
