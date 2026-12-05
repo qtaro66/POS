@@ -1,5 +1,7 @@
 # Persisted notice payloads, attempts and first-byte recovery
 
+Callable worker/heartbeat/dispatcher integration follows in [0255](0255-pc-pos-transfer-notice-worker.md).
+
 Continue 0253 with schema 44's transfer_notice_payloads and
 transfer_notice_attempts. This round completes durable attempt storage and
 recovery beneath a future worker. It adds no transport, polling registration,
