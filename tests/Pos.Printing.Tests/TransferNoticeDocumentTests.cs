@@ -249,6 +249,18 @@ public sealed class TransferNoticeDocumentTests
         PrinterProtocol.RawTcpEscPos, "epson-tm-t82x-m352a-v1", "Epson", "TM-T82X", null, null, 80, 203, 576,
         PrinterRenderMode.BitmapRaster, PrinterThaiEncodingMode.UnicodeRaster, PrinterStatusMode.Unsupported, true,
         "1D5601", "1B700019FA", null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1), 1, TimeSpan.FromSeconds(1));
+    [Fact]
+    public async Task Notice_copy_marks_original_snapshot_as_copy_without_operator_identity_or_drawer_pulse()
+    {
+        var original = TransferNoticeDocuments.Create(Context("ChangeTable"), [Item() with { MovedQuantity = 3 }]).Documents[0].ToPrintSource();
+        var capture = new CapturingRasterizer(); var renderer = new EscPosRasterPayloadRenderer(capture);
+        var result = await renderer.RenderAsync(new(original with { DocumentId = "COPY", Kind = PrintDocumentKind.TransferNoticeReprint }, Profile()), default);
+        Assert.Equal("สำเนา / พิมพ์ซ้ำ", capture.Lines[0].Text);
+        Assert.Contains(capture.Lines, line => line.Text == "ใบแจ้งย้ายโต๊ะ");
+        Assert.DoesNotContain(capture.Lines, line => line.Text.Contains("EMPLOYEE", StringComparison.Ordinal));
+        Assert.False(result.Bytes.Span.IndexOf(new byte[] { 0x1B, 0x70 }) >= 0);
+    }
+
     private sealed class CapturingRasterizer : IEscPosDocumentRasterizer
     {
         public IReadOnlyList<EscPosTextLine> Lines { get; private set; } = [];

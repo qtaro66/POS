@@ -103,7 +103,7 @@ describe('transfer notice inspection workspace', () => {
     expect(screen.getByText('ส่งไม่สำเร็จก่อนเริ่มส่ง')).toBeDefined()
     expect(screen.getAllByRole('button')).toHaveLength(2); expect(calls).toBe(1)
   })
-  it('reads only on demand and shows uncertainty, count and timestamp evidence without a send control', async () => {
+  it('reads only on demand and shows uncertainty with a separately guarded copy workflow', async () => {
     let calls = 0; const user = userEvent.setup()
     const client = createOrderingClient(identity, { fetch: async () => { calls++; return json(fixture()) } })
     const view = render(<TransferNoticeInspection client={client} {...props} />)
@@ -112,7 +112,8 @@ describe('transfer notice inspection workspace', () => {
     expect(view.container.querySelectorAll('time')).toHaveLength(3)
     expect(view.container.querySelector('time')?.getAttribute('dateTime')).toBe('2026-12-05T00:00:00Z')
     expect(screen.getByText('ข้อมูลนี้ไม่ยืนยันว่ากระดาษออกแล้ว')).toBeDefined()
-    expect(screen.getAllByRole('button')).toHaveLength(2); expect(calls).toBe(1)
+    expect(screen.getAllByRole('button')).toHaveLength(3); expect(calls).toBe(1)
+    expect((screen.getByRole('button', { name: 'ยืนยันสร้างงานสำเนาใหม่' }) as HTMLButtonElement).disabled).toBe(true)
   })
   it('distinguishes no recorded attempt and a missing job', async () => {
     let calls = 0; const user = userEvent.setup(); const body = fixture(); body.status = 'PrintQueued'; body.attemptCount = 0; body.latestAttempt = null

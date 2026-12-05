@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { createOrderingClient } from '../api/orderingClient.ts'
 import type { TransferNoticeReference } from './transferNoticeReference.ts'
 import { TransferNoticeAttempts } from './TransferNoticeAttempts.tsx'
+import { NoticeReprint } from './NoticeReprint.tsx'
 
 type Client = ReturnType<typeof createOrderingClient>
 type Result = Awaited<ReturnType<Client['transferNoticeInspection']>>
@@ -41,6 +42,7 @@ export function TransferNoticeInspection({ client, reference, printJobId, statio
       </>}
       <p>ข้อมูลนี้ไม่ยืนยันว่ากระดาษออกแล้ว</p>
       <TransferNoticeAttempts client={client} reference={reference} printJobId={printJobId} station={station} />
+      {detail.status === 'Unknown' && <NoticeReprint client={client} target={{ requestId: reference.requestId, tableSessionId: reference.tableSessionId, printJobId }} />}
     </section>}
   </div>
 }

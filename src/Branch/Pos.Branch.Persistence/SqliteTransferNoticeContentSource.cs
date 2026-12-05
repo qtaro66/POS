@@ -21,6 +21,13 @@ public sealed class SqliteTransferNoticeContentSource(string databasePath)
     public async Task<PrintSourceDocument?> ReadAsync(string branchId, string printJobId, CancellationToken token = default)
     {
         RequireIdentifier(branchId); RequireIdentifier(printJobId);
+        var copy = await NoticeReprintRecords.ReadAsync(databasePath, branchId, null, printJobId, token);
+        if (copy is not null)
+        {
+            var original = await ReadAsync(branchId, copy.Value.Command.OriginalPrintJobId, token)
+                ?? throw new InvalidDataException("Missing original notice source.");
+            return original with { DocumentId = copy.Value.Receipt.ReprintPrintJobId, Kind = PrintDocumentKind.TransferNoticeReprint };
+        }
         await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
         { DataSource = databasePath, Mode = SqliteOpenMode.ReadOnly, Pooling = false, DefaultTimeout = 5 }.ToString());
         await connection.OpenAsync(token);

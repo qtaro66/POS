@@ -1,5 +1,6 @@
 import { snapshotTransferSelections, parseTransferNoticeStatus, parseTransferNoticeInspection, isTransferNoticeIdentifier, type TransferNotificationSelection } from './transferNoticeContracts.ts'
 import { parseTransferNoticeAttempts, validateTransferNoticeAttemptsQuery, type TransferNoticeAttemptsQuery } from './transferNoticeAttemptsContracts.ts'
+import { validateNoticeCopyIntent, validateNoticeCopyTarget, parseNoticeCopyReceipt, parseNoticeCopyStatus, isNoticeCopyCommandId, type NoticeCopyTarget, type NoticeCopyIntent } from './noticeReprintContracts.ts'
 import { validateCashHistoryPrintQuery, parseCashHistoryPrintEvidence, parseCashHistoryPrintAttempts, type CashHistoryPrintQuery, type CashHistoryPrintEvidence, type CashHistoryPrintAttemptsPage } from './cashHistoryPrintContracts.ts'
 import { parseCashHistoryShiftContext, parseCashHistoryReceiptEvidence, type CashHistoryShiftContext, type CashHistoryReceiptEvidence } from './cashHistoryContextContracts.ts'
 import { validateCashHistoryProductionQuery, isProductionSnapshotId, parseCashHistoryProductionPage, parseCashHistoryProductionDetail, type CashHistoryProductionQuery, type CashHistoryProductionPage, type CashHistoryProductionDetail } from './cashHistoryProductionContracts.ts'
@@ -338,6 +339,20 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
       catch { return { kind: 'unavailable', reason: 'protocol' } }
     },
     kitchenReprintScope: Object.freeze({ ...scope, employeeId: identity.employeeId }),
+    noticeReprintScope: Object.freeze({ ...scope, employeeId: identity.employeeId }),
+    async queueNoticeReprint(target: NoticeCopyTarget, intent: NoticeCopyIntent, signal?: AbortSignal) {
+      const selected = validateNoticeCopyTarget(target), body = validateNoticeCopyIntent(intent)
+      const result = await request('/tables/change/' + encodeURIComponent(selected.requestId) + '/notices/' + encodeURIComponent(selected.printJobId) + '/reprints', 'POST', JSON.stringify(body), signal)
+      if (!('status' in result) || result.status !== 200) throw new Error('Notice copy outcome unconfirmed.')
+      return parseNoticeCopyReceipt(result.body, identity.branchId, body.commandRequestId, selected)
+    },
+    async noticeReprintStatus(command: string, target: NoticeCopyTarget, signal?: AbortSignal) {
+      validateNoticeCopyTarget(target); if (!isNoticeCopyCommandId(command)) throw new Error('Invalid notice copy command.')
+      const result = await request('/tables/change/notice-reprints/' + command, 'GET', undefined, signal)
+      if ('status' in result && result.status === 404 && record(result.body) && result.body.schemaVersion === 1 && result.body.errorCode === 'NoticeReprintNotFound') return { kind: 'notFound' as const }
+      if (!('status' in result) || result.status !== 200) throw new Error('Notice copy status unavailable.')
+      return { kind: 'ok' as const, value: parseNoticeCopyStatus(result.body, identity.branchId, command, target) }
+    },
     async kitchenReprint(target: KitchenReprintTarget, commandRequestId: string, reason: string, pin: string, signal?: AbortSignal): Promise<KitchenReprintResult> {
       let selected: KitchenReprintTarget
       try {
