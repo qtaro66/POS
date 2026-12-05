@@ -72,7 +72,9 @@ and manual status reads are implemented in architecture 0250. Architecture 0251
 adds read-only persisted source preparation with event/document/hash binding;
 it does not claim or dispatch jobs. Architecture 0252 connects source validation,
 current branch/station printer routing and transient payload preparation without
-transport or job-state changes. Add safe shared worker scheduling/leases, dispatch
+transport or job-state changes. Schema 43/architecture 0253 adds pre-send durable
+notice leases and shared printer exclusion with the generic queue; no notice
+attempts or transport are activated. Add worker attempt/payload recovery, dispatch
 activation and authorized reprint. Preserve
 old order jobs and their original table IDs. Post-commit print failure must not
 reverse a move; Unknown must not auto-retry under D20. Reprint authorization and

@@ -1,5 +1,7 @@
 # Transfer-notice routing and transient payload preparation
 
+Durable pre-send reservations and shared exclusion follow in [0253](0253-pc-pos-transfer-notice-leases.md).
+
 Continue 0251 by joining the validated persisted source, existing branch printer
 configuration and payload renderer. TransferNoticePayloadPreparation is an
 explicitly invoked preparation service, with no transport, condition probe,
