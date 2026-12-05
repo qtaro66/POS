@@ -159,6 +159,8 @@ public static class BranchOrderingEndpoints
             .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBodySize)).Produces<BranchTransferNoticeReprintReceipt>().WithName("QueueTransferNoticeReprint");
         group.MapGet("/tables/change/notice-reprints/{commandRequestId}", TransferNoticeReprintEndpoints.Read)
             .Produces<BranchTransferNoticeReprintStatus>().WithName("GetTransferNoticeReprint");
+        group.MapGet("/tables/change/{requestId}/notices/{printJobId}/reprints", TransferNoticeReprintEndpoints.History)
+            .Produces<BranchTransferNoticeCopiesPage>().WithName("GetTransferNoticeCopies");
         group.MapPost("/tables/close", BranchOrderingHttpHandlers.CloseTableAsync)
             .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBodySize))
             .Produces<BranchOrderingCommandResponse>().Produces<BranchOrderingCommandResponse>(409)

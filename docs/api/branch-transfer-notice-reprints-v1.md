@@ -57,7 +57,12 @@ new dispatch. Context/unmount cancellation and scope isolation prevent stale
 responses or another employee's intent from appearing. PINs/credentials/tokens
 are not persisted or logged; the bounded business reason is part of the saved intent.
 
+The [copy-history GET](branch-transfer-notice-copies-v1.md) lists durable copies
+of an original notice for operational inspection after pending recovery clears.
+It does not change the owner-only command-recovery GET or permit copy-of-copy.
+
 Schema 45 is additive and requires D21.3 explicit approval before merge, alongside
 printing/contracts/security review. This change does not enable real polling or
 perform hardware acceptance. It covers Unknown original notices; other copy entry
-points and listing completed copies remain separate work.
+points remain separate work. Historical copies can be listed independently of
+their observed status through the history API.

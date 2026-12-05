@@ -1,6 +1,7 @@
 import { snapshotTransferSelections, parseTransferNoticeStatus, parseTransferNoticeInspection, isTransferNoticeIdentifier, type TransferNotificationSelection } from './transferNoticeContracts.ts'
 import { parseTransferNoticeAttempts, validateTransferNoticeAttemptsQuery, type TransferNoticeAttemptsQuery } from './transferNoticeAttemptsContracts.ts'
 import { validateNoticeCopyIntent, validateNoticeCopyTarget, parseNoticeCopyReceipt, parseNoticeCopyStatus, isNoticeCopyCommandId, type NoticeCopyTarget, type NoticeCopyIntent } from './noticeReprintContracts.ts'
+import { validateNoticeCopiesQuery, parseNoticeCopies, type NoticeCopiesQuery } from './noticeCopiesContracts.ts'
 import { validateCashHistoryPrintQuery, parseCashHistoryPrintEvidence, parseCashHistoryPrintAttempts, type CashHistoryPrintQuery, type CashHistoryPrintEvidence, type CashHistoryPrintAttemptsPage } from './cashHistoryPrintContracts.ts'
 import { parseCashHistoryShiftContext, parseCashHistoryReceiptEvidence, type CashHistoryShiftContext, type CashHistoryReceiptEvidence } from './cashHistoryContextContracts.ts'
 import { validateCashHistoryProductionQuery, isProductionSnapshotId, parseCashHistoryProductionPage, parseCashHistoryProductionDetail, type CashHistoryProductionQuery, type CashHistoryProductionPage, type CashHistoryProductionDetail } from './cashHistoryProductionContracts.ts'
@@ -340,6 +341,15 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
     },
     kitchenReprintScope: Object.freeze({ ...scope, employeeId: identity.employeeId }),
     noticeReprintScope: Object.freeze({ ...scope, employeeId: identity.employeeId }),
+    async noticeCopies(target: NoticeCopyTarget, query: NoticeCopiesQuery = {}, signal?: AbortSignal) {
+      const selected = validateNoticeCopyTarget(target), validated = validateNoticeCopiesQuery(query)
+      const parameters = new URLSearchParams({ limit: String(validated.limit) })
+      if (validated.cursor !== undefined) parameters.set('cursor', validated.cursor)
+      const result = await request('/tables/change/' + encodeURIComponent(selected.requestId) + '/notices/' + encodeURIComponent(selected.printJobId) + '/reprints?' + parameters, 'GET', undefined, signal)
+      if ('status' in result && result.status === 404 && record(result.body) && result.body.schemaVersion === 1 && result.body.errorCode === 'NoticeCopiesNotFound') return { kind: 'notFound' as const }
+      if (!('status' in result) || result.status !== 200) throw new Error('Notice copy history unavailable.')
+      return { kind: 'ok' as const, value: parseNoticeCopies(result.body, selected, query) }
+    },
     async queueNoticeReprint(target: NoticeCopyTarget, intent: NoticeCopyIntent, signal?: AbortSignal) {
       const selected = validateNoticeCopyTarget(target), body = validateNoticeCopyIntent(intent)
       const result = await request('/tables/change/' + encodeURIComponent(selected.requestId) + '/notices/' + encodeURIComponent(selected.printJobId) + '/reprints', 'POST', JSON.stringify(body), signal)

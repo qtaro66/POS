@@ -47,5 +47,29 @@ public static class TransferNoticeReprintEndpoints
         { return TypedResults.Json(new BranchOrderingError(1, "NoticeReprintUnavailable"), statusCode: 503); }
     }
 
+    public static async Task<IResult> History(ClaimsPrincipal principal, string requestId, string printJobId, HttpContext context,
+        BranchOrderingRuntime runtime, CancellationToken cancellationToken)
+    {
+        if (!AuthenticatedBranchRequestIdentityResolver.TryResolve(principal, out var identity)) return TypedResults.Unauthorized();
+        if (!AuthenticatedBranchRequestIdentityResolver.TryGetProvisionedDeviceRole(principal, out var role) || role != "PcPos") return TypedResults.StatusCode(403);
+        try
+        {
+            if (string.IsNullOrWhiteSpace(requestId) || requestId.Length > 128 || requestId != requestId.Trim() || requestId.Any(char.IsControl) ||
+                string.IsNullOrWhiteSpace(printJobId) || printJobId.Length > 1024 || printJobId != printJobId.Trim() || printJobId.Any(char.IsControl)) throw new ArgumentException();
+            var values = context.Request.Query;
+            if (values.Keys.Any(key => key is not ("limit" or "cursor")) || values.Any(pair => pair.Value.Count != 1)) throw new ArgumentException();
+            var limit = 20;
+            if (values.TryGetValue("limit", out var rawLimit) &&
+                (!int.TryParse(rawLimit.ToString(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out limit) ||
+                    limit is < 1 or > 50 || rawLimit.ToString() != limit.ToString(System.Globalization.CultureInfo.InvariantCulture))) throw new ArgumentException();
+            var cursor = values.TryGetValue("cursor", out var rawCursor) ? rawCursor.ToString() : null;
+            var page = await runtime.TableCommands.ReadTransferNoticeCopiesAsync(identity.BranchId, requestId, printJobId, new(limit, cursor), cancellationToken);
+            return page is null ? TypedResults.NotFound(new BranchOrderingError(1, "NoticeCopiesNotFound")) : TypedResults.Ok(page);
+        }
+        catch (ArgumentException) { return TypedResults.BadRequest(new BranchOrderingError(1, "InvalidNoticeCopiesRequest")); }
+        catch (Exception error) when (error is SqliteException or InvalidDataException or JsonException or FormatException or OverflowException)
+        { return TypedResults.Json(new BranchOrderingError(1, "NoticeCopiesUnavailable"), statusCode: 503); }
+    }
+
     private static IResult Invalid() => TypedResults.BadRequest(new BranchOrderingError(1, "InvalidNoticeReprintRequest"));
 }
