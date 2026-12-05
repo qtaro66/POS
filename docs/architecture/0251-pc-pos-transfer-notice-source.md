@@ -1,5 +1,7 @@
 # Read-only persisted transfer-notice source
 
+Routing and transient payload preparation follow in [0252](0252-pc-pos-transfer-notice-preparation.md).
+
 Continue 0250 with the source-loading boundary needed before worker integration.
 SqliteTransferNoticeContentSource reads one ChangeTable notice by exact branch
 and durable printJobId. It opens SQLite read-only, without creating a missing
