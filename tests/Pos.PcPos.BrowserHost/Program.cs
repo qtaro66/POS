@@ -23,7 +23,9 @@ if (args.Length is < 1 or > 2 || !File.Exists(Path.Combine(args[0], "index.html"
 var alternate = Environment.GetEnvironmentVariable("POS_BROWSER_ALTERNATE_BRANCH") == "1";
 var historyFixture = Environment.GetEnvironmentVariable("POS_BROWSER_HISTORY_FIXTURE") == "1";
 var noticeCopyFixture = Environment.GetEnvironmentVariable("POS_BROWSER_NOTICE_COPY_FIXTURE") == "1";
+var discountFixture = Environment.GetEnvironmentVariable("POS_BROWSER_DISCOUNT_FIXTURE") == "1";
 var transferChainFixture = Environment.GetEnvironmentVariable("POS_BROWSER_TRANSFER_CHAIN_FIXTURE") == "1";
+if (discountFixture && (!noticeCopyFixture || transferChainFixture)) { throw new ArgumentException("Discount fixture requires isolated notice-copy mode without transfer-chain mode."); }
 if (transferChainFixture && !noticeCopyFixture) { throw new ArgumentException("Transfer-chain fixture requires isolated notice-copy mode."); }
 if (noticeCopyFixture && (historyFixture || alternate)) { throw new ArgumentException("Notice-copy fixture requires its isolated default Branch."); }
 var reprintFixture = historyFixture && Environment.GetEnvironmentVariable("POS_BROWSER_REPRINT_FIXTURE") == "1";
@@ -121,7 +123,7 @@ try
     var permissions = new BranchEmployeePermissionCache(branch, Path.Combine(directory.FullName, "fixture-permissions.json"));
     using (var content = new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
         new Pos.Contracts.Security.BranchEmployeePermissionSnapshot(1, branch, 1,
-            [new(Employee, true, false, true, reprintFixture, drawerQueueFixture), new(SecondEmployee, true, false, false)]))))
+            [new(Employee, true, false, true, reprintFixture, drawerQueueFixture), new(SecondEmployee, true, false, false, false, false, discountFixture)]))))
     {
         await permissions.ApplyAsync(content, CancellationToken.None);
     }
