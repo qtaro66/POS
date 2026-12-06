@@ -19,6 +19,7 @@ public static class SqliteBranchOrderingReadinessProbe
             connection.Open();
             using var command = connection.CreateCommand();
             command.CommandText = """
+                SELECT branch_id,request_id,table_session_id,device_id,requester_employee_id,approver_employee_id,request_json,receipt_json,evidence_json,evidence_sha256,created_at FROM discount_commands LIMIT 0;
                 SELECT request_json,receipt_json,evidence_json,device_id,employee_id,created_at FROM transfer_items_commands LIMIT 0;
                 SELECT source_line_id,destination_line_id,original_snapshot_json,allocation_json FROM transfer_items_lines LIMIT 0;
                 SELECT transferred_quantity FROM order_lines LIMIT 0;

@@ -175,6 +175,10 @@ public static class BranchOrderingEndpoints
             .Produces<BranchTransferItemsHistoryPage>().WithName("GetTransferItemsHistory");
         group.MapGet("/tables/transfer-items/{commandRequestId}/details", TransferItemsEndpoints.Details)
             .Produces<BranchTransferItemDetails>().WithName("GetTransferItemDetails");
+        group.MapPost("/tables/discounts", DiscountEndpoints.Apply).AddEndpointFilter<DiscountEndpoints.RequestFilter>()
+            .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBodySize)).Produces<BranchDiscountReceipt>().WithName("ApplyBranchDiscount");
+        group.MapGet("/tables/discounts/{commandRequestId}", DiscountEndpoints.Read)
+            .Produces<BranchDiscountReceipt>().WithName("GetBranchDiscount");
         group.MapPost("/orders", BranchOrderingHttpHandlers.SubmitAsync)
             .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBodySize))
             .Produces<BranchOrderingCommandResponse>().Produces<BranchOrderingCommandResponse>(409)

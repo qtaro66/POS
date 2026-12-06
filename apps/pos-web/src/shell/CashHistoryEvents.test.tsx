@@ -17,6 +17,12 @@ it('shows transferred item evidence using its recorded action instead of treatin
   expect(await screen.findByRole('heading', { name: 'ย้ายรายการข้ามโต๊ะ' })).toBeDefined()
   expect(screen.getByText(/รหัสโต๊ะเดิม A01 → A01/)).toBeDefined()
 })
+it('shows discount change evidence', async () => {
+  const event = sessionEvidence('discount-audit'); event.session = { ...event.session!, action: 'ApplyDiscount', currentTableId: 'A01' }
+  render(<CashHistoryEvents {...props} read={reader().mockResolvedValue(ok(eventPage('Session', [event])))} />)
+  expect(await screen.findByRole('heading', { name: 'ปรับส่วนลด' })).toBeDefined()
+  expect(screen.getByText(/รหัสโต๊ะเดิม A01 → A01/)).toBeDefined()
+})
 
 it('releases interrupted continuation state when its reader is replaced', async () => {
   let finish!: (value: QueryResult<CashHistoryEventPage>) => void
