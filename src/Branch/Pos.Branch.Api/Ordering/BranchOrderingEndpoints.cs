@@ -165,6 +165,12 @@ public static class BranchOrderingEndpoints
             .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBodySize))
             .Produces<BranchOrderingCommandResponse>().Produces<BranchOrderingCommandResponse>(409)
             .WithName("CloseBranchTable");
+        group.MapPost("/tables/transfer-items/preview", TransferItemsEndpoints.Preview)
+            .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBodySize)).Produces<BranchTransferItemsPreview>().WithName("PreviewTransferItems");
+        group.MapPost("/tables/transfer-items", TransferItemsEndpoints.Commit)
+            .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBodySize)).Produces<BranchTransferItemsReceipt>().WithName("CommitTransferItems");
+        group.MapGet("/tables/transfer-items/{commandRequestId}", TransferItemsEndpoints.Read)
+            .Produces<BranchTransferItemsReceipt>().WithName("GetTransferItems");
         group.MapPost("/orders", BranchOrderingHttpHandlers.SubmitAsync)
             .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBodySize))
             .Produces<BranchOrderingCommandResponse>().Produces<BranchOrderingCommandResponse>(409)

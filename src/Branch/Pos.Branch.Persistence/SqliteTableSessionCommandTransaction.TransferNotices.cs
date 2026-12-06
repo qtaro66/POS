@@ -14,7 +14,7 @@ internal sealed partial class SqliteTableSessionCommandTransaction
         var session = request.Metadata.TableSessionId.Value;
         var selections = request.NotificationSelections?.ToDictionary(item => item.OrderLineId, item => item.Quantity, StringComparer.Ordinal);
         using var query = CreateCommand("""
-            SELECT order_line_id,display_name,active_quantity,comment,production_station_id,status
+            SELECT order_line_id,display_name,active_quantity,comment,production_station_id,status,transferred_quantity
             FROM order_lines WHERE branch_id=$branch AND table_session_id=$session
             ORDER BY order_batch_id,line_sequence;
             """);
@@ -26,6 +26,7 @@ internal sealed partial class SqliteTableSessionCommandTransaction
             {
                 var quantity = reader.GetInt32(2); var status = reader.GetString(5);
                 if (quantity == 0 && status == "Cancelled") continue;
+                if (quantity == 0 && status == "Active" && reader.GetInt32(6) > 0) continue;
                 if (quantity < 1 || status != "Active") throw new InvalidDataException("Inconsistent transfer source line.");
                 var id = reader.GetString(0); var station = reader.IsDBNull(4) ? null : reader.GetString(4);
                 int? notify = selections is null ? null : selections.TryGetValue(id, out var selected) ? selected : 0;

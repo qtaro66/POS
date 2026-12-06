@@ -14,5 +14,6 @@ public enum TableSessionAction
     CompletePayment,
     ReverseAllConfirmedPaymentLines,
     CancelBill,
-    CloseTable
+    CloseTable,
+    TransferItems
 }

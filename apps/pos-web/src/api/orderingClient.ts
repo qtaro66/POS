@@ -2,6 +2,7 @@ import { snapshotTransferSelections, parseTransferNoticeStatus, parseTransferNot
 import { parseTransferNoticeAttempts, validateTransferNoticeAttemptsQuery, type TransferNoticeAttemptsQuery } from './transferNoticeAttemptsContracts.ts'
 import { validateNoticeCopyIntent, validateNoticeCopyTarget, parseNoticeCopyReceipt, parseNoticeCopyStatus, isNoticeCopyCommandId, type NoticeCopyTarget, type NoticeCopyIntent } from './noticeReprintContracts.ts'
 import { validateNoticeCopiesQuery, parseNoticeCopies, type NoticeCopiesQuery } from './noticeCopiesContracts.ts'
+import { validateTransferItemsRequest, parseTransferItemsPreview, parseTransferItemsReceipt, TransferItemsRejected, type TransferItemsRequest } from './transferItemsContracts.ts'
 import { validateCashHistoryPrintQuery, parseCashHistoryPrintEvidence, parseCashHistoryPrintAttempts, type CashHistoryPrintQuery, type CashHistoryPrintEvidence, type CashHistoryPrintAttemptsPage } from './cashHistoryPrintContracts.ts'
 import { parseCashHistoryShiftContext, parseCashHistoryReceiptEvidence, type CashHistoryShiftContext, type CashHistoryReceiptEvidence } from './cashHistoryContextContracts.ts'
 import { validateCashHistoryProductionQuery, isProductionSnapshotId, parseCashHistoryProductionPage, parseCashHistoryProductionDetail, type CashHistoryProductionQuery, type CashHistoryProductionPage, type CashHistoryProductionDetail } from './cashHistoryProductionContracts.ts'
@@ -197,6 +198,7 @@ function detail(body: unknown, sessionId: string): SessionDetail {
       lines.add(line.orderLineId)
       requireValid(line.productionStationId === undefined || line.productionStationId === null || isTransferNoticeIdentifier(line.productionStationId, 1024))
       requireValid(integer(line.originalQuantity) && integer(line.activeQuantity, 0) && line.activeQuantity <= line.originalQuantity)
+      requireValid(line.transferredQuantity === undefined || integer(line.transferredQuantity, 0) && line.transferredQuantity + line.activeQuantity <= line.originalQuantity)
       requireValid(line.status === 'Active' || line.status === 'Cancelled')
       requireValid(line.status !== 'Cancelled' || line.activeQuantity === 0)
       hasActiveLines ||= line.status === 'Active' && line.activeQuantity > 0
@@ -341,6 +343,28 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
     },
     kitchenReprintScope: Object.freeze({ ...scope, employeeId: identity.employeeId }),
     noticeReprintScope: Object.freeze({ ...scope, employeeId: identity.employeeId }),
+    async previewTransferItems(value: TransferItemsRequest, signal?: AbortSignal) {
+      const body = validateTransferItemsRequest(value)
+      const result = await request('/tables/transfer-items/preview', 'POST', JSON.stringify(body), signal)
+      if (!('status' in result) || result.status !== 200) throw new Error('Transfer preview unavailable.')
+      return parseTransferItemsPreview(result.body, identity.branchId, body)
+    },
+    async commitTransferItems(value: TransferItemsRequest, signal?: AbortSignal) {
+      const body = validateTransferItemsRequest(value)
+      if (body.previewToken === null) throw new Error('Transfer preview required.')
+      const result = await request('/tables/transfer-items', 'POST', JSON.stringify(body), signal)
+      if ('status' in result && result.status === 409 && record(result.body) && result.body.schemaVersion === 1 &&
+        ['TableSessionNotFound', 'InvalidTableSessionState', 'TableVersionConflict', 'OpenCancellationRequest', 'InvalidTransferQuantity', 'InvalidTransferNotificationSelection', 'TransferPreviewChanged'].includes(String(result.body.errorCode))) throw new TransferItemsRejected(String(result.body.errorCode))
+      if (!('status' in result) || result.status !== 200) throw new Error('Transfer outcome unconfirmed.')
+      return parseTransferItemsReceipt(result.body, identity.branchId, body)
+    },
+    async readTransferItems(value: TransferItemsRequest, signal?: AbortSignal) {
+      const body = validateTransferItemsRequest(value)
+      const result = await request('/tables/transfer-items/' + body.commandRequestId, 'GET', undefined, signal)
+      if ('status' in result && result.status === 404 && record(result.body) && result.body.schemaVersion === 1 && result.body.errorCode === 'TransferItemsNotFound') return { kind: 'notFound' as const }
+      if (!('status' in result) || result.status !== 200) throw new Error('Transfer status unavailable.')
+      return { kind: 'ok' as const, value: parseTransferItemsReceipt(result.body, identity.branchId, body) }
+    },
     async noticeCopies(target: NoticeCopyTarget, query: NoticeCopiesQuery = {}, signal?: AbortSignal) {
       const selected = validateNoticeCopyTarget(target), validated = validateNoticeCopiesQuery(query)
       const parameters = new URLSearchParams({ limit: String(validated.limit) })

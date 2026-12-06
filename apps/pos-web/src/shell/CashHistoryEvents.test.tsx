@@ -11,6 +11,13 @@ const ok = <T,>(value: T): QueryResult<T> => ({ kind: 'ok', value })
 const reader = () => vi.fn(async (_request: string, query: CashHistoryEventQuery = {}, _signal?: AbortSignal): Promise<QueryResult<CashHistoryEventPage>> => ok(eventPage(query.source)))
 const props = { branchId: 'branch', requestId: 'CASH-1', tableSessionId: 'SESSION-1' }
 
+it('shows transferred item evidence using its recorded action instead of treating it as a table move', async () => {
+  const event = sessionEvidence('transfer-audit'); event.session = { ...event.session!, action: 'TransferItems', currentTableId: 'A01' }
+  render(<CashHistoryEvents {...props} read={reader().mockResolvedValue(ok(eventPage('Session', [event])))} />)
+  expect(await screen.findByRole('heading', { name: 'ย้ายรายการข้ามโต๊ะ' })).toBeDefined()
+  expect(screen.getByText(/รหัสโต๊ะเดิม A01 → A01/)).toBeDefined()
+})
+
 it('releases interrupted continuation state when its reader is replaced', async () => {
   let finish!: (value: QueryResult<CashHistoryEventPage>) => void
   let pendingSignal: AbortSignal | undefined

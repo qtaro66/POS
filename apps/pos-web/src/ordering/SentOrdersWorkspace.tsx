@@ -9,6 +9,7 @@ import { CashSaleForm } from './CashSaleForm.tsx'
 import { CancelPaymentActions } from './CancelPaymentActions.tsx'
 import { CloseEmptyTable } from './CloseEmptyTable.tsx'
 import { ChangeTable } from './ChangeTable.tsx'
+import { TransferItems } from './TransferItems.tsx'
 import type { AcceptedBatch, SessionDetail, SessionStatus } from '../api/orderingContracts.ts'
 import { createOrderingReadController } from './readController.ts'
 import type { OrderingReadClient } from './readController.ts'
@@ -44,6 +45,7 @@ function Batch({ batch, index }: { batch: AcceptedBatch; index: number }) {
           <div className="line-body"><div className="line-title"><strong>{line.displayName}</strong><span className={`badge ${type === 'Takeaway' ? 'takeaway' : ''}`}>{label}</span>
             {line.status === 'Cancelled' && <span className="badge cancelled">{s.cancelled}</span>}</div>
             <p>{s.quantity} {line.activeQuantity}{line.originalQuantity !== line.activeQuantity && ` (เดิม ${line.originalQuantity})`} · {s.unitPrice} {money.format(line.unitPrice)}</p>
+            {(line.transferredQuantity ?? 0) > 0 && <p>ย้ายออกแล้ว {line.transferredQuantity} รายการ</p>}
             {line.options.map((option, optionIndex) => <p className="line-option" key={optionIndex}>+ {option.displayName} ×{option.quantityPerItem} · {money.format(option.unitPrice)}</p>)}
             {line.comment && <p className="line-comment">หมายเหตุ: {line.comment}</p>}
           </div><strong className="line-amount">{money.format(line.activeNetAmount)}</strong>
@@ -141,6 +143,8 @@ export function SentOrdersWorkspace({ client, branchLabel, preview, onLock, reco
         {!preview && ordering && <ChangeTable key={'move:' + reportScope} port={ordering} detail={detail} refreshVersion={floorRefresh}
           refresh={() => { setFloorRefresh(version => version + 1); void controller.refresh(); void freshness.refresh() }} />}
         {!preview && ordering && <CloseEmptyTable key={reportScope} port={ordering} detail={detail}
+          refresh={() => { setFloorRefresh(version => version + 1); void controller.refresh(); void freshness.refresh() }} />}
+        {!preview && ordering && <TransferItems key={'transfer:' + reportScope} port={ordering} detail={detail}
           refresh={() => { setFloorRefresh(version => version + 1); void controller.refresh(); void freshness.refresh() }} />}
         {inSession && <button className="workspace-back" onClick={() => { moveFocus.current = true; setEntry(null) }}>{s.backToTables}</button>}
         {receipt?.owner === client && <div className="workspace-receipt" role="status"><strong>สาขารับออร์เดอร์แล้ว</strong> · Request ID: {receipt.outcome.requestId}
