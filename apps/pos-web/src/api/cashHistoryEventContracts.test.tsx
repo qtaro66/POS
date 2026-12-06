@@ -3,6 +3,12 @@ import { createOrderingClient } from './orderingClient.ts'
 import { parseCashHistoryEventPage, validateCashHistoryEventQuery } from './cashHistoryEventContracts.ts'
 import { cancellationEvidence, eventPage, sessionEvidence } from './cashHistoryEventTestFixtures.ts'
 
+it('accepts TransferItems session evidence while the session itself keeps its table', () => {
+  const event = sessionEvidence('transfer-audit'); event.session = { ...event.session!, action: 'TransferItems', currentTableId: 'A01' }
+  const parsed = parseCashHistoryEventPage(eventPage('Session', [event]), 'branch', 'CASH-1', {}, 'SESSION-1')
+  expect(parsed.events[0].session?.action).toBe('TransferItems'); expect(parsed.events[0].session?.currentTableId).toBe('A01')
+})
+
 it('authenticates encoded evidence GETs, binds cursor/source and never sends a body', async () => {
   const fetcher = vi.fn(async (url: string | URL | Request) => new Response(JSON.stringify(eventPage(new URL(String(url)).searchParams.get('source') === 'Cancellation' ? 'Cancellation' : 'Session')), { headers: { 'Content-Type': 'application/json' } }))
   const client = createOrderingClient({ serviceOrigin: 'https://branch.example', branchId: 'branch', deviceId: 'device', employeeId: 'employee', deviceCredential: 'credential', employeeSessionToken: 'token' }, { fetch: fetcher as typeof fetch })

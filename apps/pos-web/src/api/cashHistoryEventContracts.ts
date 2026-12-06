@@ -14,7 +14,7 @@ const cursor = (value: unknown): value is string => typeof value === 'string' &&
 const eventId = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 1024 && value === value.trim() && !Array.from(value).some(character => { const code = character.charCodeAt(0); return code < 32 || code >= 127 && code <= 159 })
 const count = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 2147483647
 const statuses = ['Ordering', 'PaymentPending', 'PaymentInProgress', 'PartiallyPaid', 'Completed', 'Cancelled', 'Closed']
-const actions = ['OpenTable', 'SubmitOrder', 'ChangeTable', 'RequestPayment', 'CancelPaymentRequest', 'StartPayment', 'PaymentFailed', 'CancelPayment', 'ConfirmPartialPayment', 'CompletePayment', 'ReverseAllConfirmedPaymentLines', 'CancelBill', 'CloseTable']
+const actions = ['OpenTable', 'SubmitOrder', 'ChangeTable', 'TransferItems', 'RequestPayment', 'CancelPaymentRequest', 'StartPayment', 'PaymentFailed', 'CancelPayment', 'ConfirmPartialPayment', 'CompletePayment', 'ReverseAllConfirmedPaymentLines', 'CancelBill', 'CloseTable']
 const keys = ['notStarted', 'inProgress', 'completed', 'notApplicable'] as const
 function invalid(): never { throw new Error('Invalid cash history evidence.') }
 export function validateCashHistoryEventQuery(query: CashHistoryEventQuery): void {

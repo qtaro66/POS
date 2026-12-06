@@ -56,6 +56,11 @@ its unused synthetic printer profile creates no transport and TransferItems does
 not invoke the ChangeTable-only Unknown simulation hook. No hardware acceptance,
 live dispatch, dependency or CI change. D21.3 approval is required before merge.
 
+Cash-history session evidence recognizes and labels TransferItems, including
+the normal unchanged table ID of each participating session. The settled
+destination's event API and client/parser/view regressions cover these records;
+the action must not make an otherwise valid bill history unavailable.
+
 Historical production jobs keep their source table/session and original payload.
 This slice does not rewrite historical kitchen documents or introduce an
 additional production-history navigation surface in the destination; immutable

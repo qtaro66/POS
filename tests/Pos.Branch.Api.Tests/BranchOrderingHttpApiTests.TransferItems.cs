@@ -132,6 +132,9 @@ public sealed partial class BranchOrderingHttpApiTests
         Assert.Equal("Closed", await fixture.Scalar("SELECT status FROM table_sessions WHERE table_session_id='SESSION-1';"));
         Assert.Equal("Completed", await fixture.Scalar("SELECT status FROM table_sessions WHERE table_session_id='SESSION-2';"));
         Assert.Equal("1", await fixture.Scalar("SELECT COUNT(*) FROM production_order_snapshots;"));
+        var history = await fixture.Call("GetCashHistoryEvents", routeValue: "TRANSFER-CASH", principal: LifecyclePrincipal());
+        Assert.Equal(200, history.Status);
+        Assert.Equal(3, history.Body.GetProperty("events").EnumerateArray().Count(item => item.GetProperty("session").GetProperty("action").GetString() == "TransferItems"));
     }
 
     [Fact]
