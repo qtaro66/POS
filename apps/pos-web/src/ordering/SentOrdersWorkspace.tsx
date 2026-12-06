@@ -1,3 +1,4 @@
+import { DiscountWorkspace } from './DiscountWorkspace.tsx'
 import { CashHistoryWorkspace } from '../shell/CashHistoryWorkspace.tsx'
 import { StoreShiftWorkspace } from '../shell/StoreShiftWorkspace.tsx'
 import { ClosingReportWorkspace } from '../shell/ClosingReportWorkspace.tsx'
@@ -144,6 +145,8 @@ export function SentOrdersWorkspace({ client, branchLabel, preview, onLock, reco
         {!preview && ordering && <ChangeTable key={'move:' + reportScope} port={ordering} detail={detail} refreshVersion={floorRefresh}
           refresh={() => { setFloorRefresh(version => version + 1); void controller.refresh(); void freshness.refresh() }} />}
         {!preview && ordering && <CloseEmptyTable key={reportScope} port={ordering} detail={detail}
+          refresh={() => { setFloorRefresh(version => version + 1); void controller.refresh(); void freshness.refresh() }} />}
+        {!preview && ordering && <DiscountWorkspace key={'discount:' + reportScope} port={ordering} detail={detail}
           refresh={() => { setFloorRefresh(version => version + 1); void controller.refresh(); void freshness.refresh() }} />}
         {!preview && ordering && <TransferItems key={'transfer:' + reportScope} port={ordering} detail={detail}
           refresh={() => { setFloorRefresh(version => version + 1); void controller.refresh(); void freshness.refresh() }} />}

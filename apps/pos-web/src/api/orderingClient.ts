@@ -1,3 +1,4 @@
+import { validateDiscountCommand, parseDiscountReceipt, DiscountRejected, type DiscountCommand } from './discountContracts.ts'
 import { snapshotTransferSelections, parseTransferNoticeStatus, parseTransferNoticeInspection, isTransferNoticeIdentifier, type TransferNotificationSelection } from './transferNoticeContracts.ts'
 import { parseTransferNoticeAttempts, validateTransferNoticeAttemptsQuery, type TransferNoticeAttemptsQuery } from './transferNoticeAttemptsContracts.ts'
 import { validateNoticeCopyIntent, validateNoticeCopyTarget, parseNoticeCopyReceipt, parseNoticeCopyStatus, isNoticeCopyCommandId, type NoticeCopyTarget, type NoticeCopyIntent } from './noticeReprintContracts.ts'
@@ -361,6 +362,21 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
       const result = await request('/tables/transfer-items/history?' + parameters, 'GET', undefined, signal)
       if (!('status' in result) || result.status !== 200) throw new Error('Transfer history unavailable.')
       return parseTransferHistory(result.body, { ...scope, employeeId: identity.employeeId }, selected)
+    },
+    async applyDiscount(value: DiscountCommand, pin: string, signal?: AbortSignal) {
+      const command = validateDiscountCommand(value)
+      requireValid(typeof pin === 'string' && pin.length > 0 && pin.length <= 128)
+      const result = await request('/tables/discounts', 'POST', JSON.stringify({ command, pin }), signal)
+      if ('status' in result && [401, 403].includes(result.status)) throw new DiscountRejected(result.status === 401 ? 'InvalidPin' : 'PermissionDenied')
+      if ('status' in result && result.status === 409 && record(result.body) && result.body.schemaVersion === 1 && ['TableSessionNotFound', 'InvalidTableSessionState', 'TableVersionConflict', 'InvalidDiscountTarget'].includes(String(result.body.errorCode))) throw new DiscountRejected(String(result.body.errorCode), true)
+      if (!('status' in result) || result.status !== 200) throw new Error('Discount outcome unconfirmed.')
+      return parseDiscountReceipt(result.body, { ...scope, employeeId: identity.employeeId }, command)
+    },
+    async readDiscount(value: DiscountCommand, signal?: AbortSignal) {
+      const command = validateDiscountCommand(value), result = await request('/tables/discounts/' + command.commandRequestId, 'GET', undefined, signal)
+      if ('status' in result && result.status === 404 && record(result.body) && result.body.schemaVersion === 1 && result.body.errorCode === 'DiscountNotFound') return { kind: 'notFound' as const }
+      if (!('status' in result) || result.status !== 200) throw new Error('Discount recovery unavailable.')
+      return { kind: 'ok' as const, value: parseDiscountReceipt(result.body, { ...scope, employeeId: identity.employeeId }, command) }
     },
     async previewTransferItems(value: TransferItemsRequest, signal?: AbortSignal) {
       const body = validateTransferItemsRequest(value)
