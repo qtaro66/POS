@@ -18,6 +18,8 @@ public sealed partial class SqliteTableSessionCommandStore
         BranchTransferItemsHistoryQuery query, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(query);
+        if (query.TableSessionId is not null && (string.IsNullOrWhiteSpace(query.TableSessionId) || query.TableSessionId.Length > 128 || query.TableSessionId != query.TableSessionId.Trim() || query.TableSessionId.Any(char.IsControl)) ||
+            query.CommandRequestId is not null && (!Guid.TryParseExact(query.CommandRequestId, "D", out var commandId) || commandId.ToString("D") != query.CommandRequestId)) throw new ArgumentException("Invalid transfer history criteria.");
         if (query.Limit is < 1 or > 20 || query.Cursor is not null && (query.Cursor.Length is < 1 or > 4096 ||
             query.Cursor.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not ('-' or '_')))) throw new ArgumentException("Invalid transfer history query.");
         await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
@@ -28,12 +30,16 @@ public sealed partial class SqliteTableSessionCommandStore
         {
             var command = connection.CreateCommand(); command.Transaction = transaction; command.CommandText = sql;
             command.Parameters.AddWithValue("$branch", branch); command.Parameters.AddWithValue("$device", device); command.Parameters.AddWithValue("$employee", employee);
+            command.Parameters.AddWithValue("$session", (object?)query.TableSessionId ?? DBNull.Value); command.Parameters.AddWithValue("$request", (object?)query.CommandRequestId ?? DBNull.Value);
             return command;
         }
         using var cookieCommand = connection.CreateCommand(); cookieCommand.Transaction = transaction; cookieCommand.CommandText = "PRAGMA schema_version;";
         var cookie = Convert.ToInt32(await cookieCommand.ExecuteScalarAsync(token), CultureInfo.InvariantCulture);
-        var scope = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new[] { "TransferItemsHistory", branch, device, employee }))));
-        const string predicate = "branch_id=$branch AND device_id=$device AND employee_id=$employee";
+        // Preserve the unfiltered cursor scope for existing clients; filtered cursors bind both criteria.
+        var scopeValues = query.TableSessionId is null && query.CommandRequestId is null ? new[] { "TransferItemsHistory", branch, device, employee }
+            : new[] { "TransferItemsHistoryFiltered", branch, device, employee, query.TableSessionId ?? "", query.CommandRequestId ?? "" };
+        var scope = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(scopeValues))));
+        const string predicate = "branch_id=$branch AND device_id=$device AND employee_id=$employee AND ($request IS NULL OR request_id=$request) AND ($session IS NULL OR json_extract(request_json,'$.SourceSessionId')=$session OR json_extract(request_json,'$.DestinationSessionId')=$session)";
         using var maximum = Command($"SELECT COALESCE(MAX(rowid),0) FROM transfer_items_commands WHERE {predicate};");
         var currentHigh = Convert.ToInt64(await maximum.ExecuteScalarAsync(token), CultureInfo.InvariantCulture);
         var cursor = query.Cursor is null ? null : DecodeTransferHistoryCursor(query.Cursor);
@@ -67,6 +73,8 @@ public sealed partial class SqliteTableSessionCommandStore
                 ?? throw new InvalidDataException("Missing transfer history record.");
             if (row.Sequence < 1 || record.Device != device || record.Employee != employee) throw new InvalidDataException("Invalid transfer history owner.");
             var request = JsonSerializer.Deserialize<BranchTransferItemsRequest>(record.RequestJson) ?? throw new InvalidDataException("Missing transfer history request.");
+            if (query.TableSessionId is not null && request.SourceSessionId != query.TableSessionId && request.DestinationSessionId != query.TableSessionId ||
+                query.CommandRequestId is not null && request.CommandRequestId != query.CommandRequestId) throw new InvalidDataException("Invalid transfer history criteria binding.");
             entries.Add(new(row.Sequence, request, record.Receipt));
         }
         await transaction.CommitAsync(token);

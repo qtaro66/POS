@@ -17,12 +17,14 @@ public static class TransferItemsEndpoints
         try
         {
             var values = context.Request.Query;
-            if (values.Keys.Any(key => key is not ("limit" or "cursor")) || values.Any(pair => pair.Value.Count != 1)) throw new ArgumentException();
+            if (values.Keys.Any(key => key is not ("limit" or "cursor" or "tableSessionId" or "commandRequestId")) || values.Any(pair => pair.Value.Count != 1)) throw new ArgumentException();
             var limit = 10;
             if (values.TryGetValue("limit", out var raw) && (!int.TryParse(raw.ToString(), System.Globalization.NumberStyles.None,
                 System.Globalization.CultureInfo.InvariantCulture, out limit) || limit is < 1 or > 20 || raw.ToString() != limit.ToString(System.Globalization.CultureInfo.InvariantCulture))) throw new ArgumentException();
             var cursor = values.TryGetValue("cursor", out var text) ? text.ToString() : null;
-            return TypedResults.Ok(await runtime.TableCommands.ReadTransferItemsHistoryAsync(identity.BranchId, identity.DeviceId, identity.EmployeeId, new(limit, cursor), token));
+            var session = values.TryGetValue("tableSessionId", out var rawSession) ? rawSession.ToString() : null;
+            var request = values.TryGetValue("commandRequestId", out var rawRequest) ? rawRequest.ToString() : null;
+            return TypedResults.Ok(await runtime.TableCommands.ReadTransferItemsHistoryAsync(identity.BranchId, identity.DeviceId, identity.EmployeeId, new(limit, cursor, session, request), token));
         }
         catch (ArgumentException) { return Error(400, "InvalidTransferHistoryRequest"); }
         catch (Exception error) when (error is SqliteException or InvalidDataException or JsonException or InvalidOperationException or FormatException or OverflowException or KeyNotFoundException)

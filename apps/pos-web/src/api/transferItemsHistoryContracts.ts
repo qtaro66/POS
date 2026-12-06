@@ -1,6 +1,8 @@
 import { parseTransferItemsReceipt, validateTransferItemsRequest, type TransferItemsReceipt, type TransferItemsRequest } from './transferItemsContracts.ts'
+import { isTransferNoticeIdentifier } from './transferNoticeContracts.ts'
+import { isNoticeCopyCommandId } from './noticeReprintContracts.ts'
 
-export type TransferHistoryQuery = Readonly<{ limit?: number; cursor?: string }>
+export type TransferHistoryQuery = Readonly<{ limit?: number; cursor?: string; tableSessionId?: string; commandRequestId?: string }>
 export type TransferHistoryScope = Readonly<{ branchId: string; deviceId: string; employeeId: string }>
 export type TransferHistoryEntry = Readonly<{ sequence: number; request: TransferItemsRequest; receipt: TransferItemsReceipt }>
 export type TransferHistoryPage = Readonly<{ schemaVersion: 1; branchId: string; deviceId: string; employeeId: string; highWatermark: number; totalCount: number; items: readonly TransferHistoryEntry[]; nextCursor: string | null }>
@@ -10,10 +12,11 @@ const integer = (value: unknown, minimum = 0): value is number => typeof value =
 const cursor = (value: unknown): value is string => typeof value === 'string' && value.length <= 4096 && /^[A-Za-z0-9_-]+$/.test(value)
 function requireValue(value: unknown): asserts value { if (!value) throw new Error('Invalid transfer history data.') }
 export function validateTransferHistoryQuery(value: TransferHistoryQuery = {}) {
-  requireValue(object(value) && Object.keys(value).every(key => key === 'limit' || key === 'cursor'))
+  requireValue(object(value) && Object.keys(value).every(key => ['limit', 'cursor', 'tableSessionId', 'commandRequestId'].includes(key)))
   const limit = value.limit === undefined ? 10 : value.limit
   requireValue(integer(limit, 1) && limit <= 20 && (value.cursor === undefined || cursor(value.cursor)))
-  return Object.freeze({ limit, ...(value.cursor === undefined ? {} : { cursor: value.cursor }) })
+  requireValue((value.tableSessionId === undefined || isTransferNoticeIdentifier(value.tableSessionId)) && (value.commandRequestId === undefined || isNoticeCopyCommandId(value.commandRequestId)))
+  return Object.freeze({ limit, ...(value.cursor === undefined ? {} : { cursor: value.cursor }), ...(value.tableSessionId === undefined ? {} : { tableSessionId: value.tableSessionId }), ...(value.commandRequestId === undefined ? {} : { commandRequestId: value.commandRequestId }) })
 }
 export function parseTransferHistory(value: unknown, scope: TransferHistoryScope, query: TransferHistoryQuery = {}): TransferHistoryPage {
   const selected = validateTransferHistoryQuery(query)
@@ -28,6 +31,8 @@ export function parseTransferHistory(value: unknown, scope: TransferHistoryScope
     requireValue(object(item) && fields(item, ['sequence', 'request', 'receipt']) && integer(item.sequence, 1) && item.sequence <= highWatermark && item.sequence < previous)
     const request = validateTransferItemsRequest(item.request)
     requireValue(request.previewToken !== null && !ids.has(request.commandRequestId))
+    requireValue((selected.tableSessionId === undefined || request.sourceSessionId === selected.tableSessionId || request.destinationSessionId === selected.tableSessionId) &&
+      (selected.commandRequestId === undefined || request.commandRequestId === selected.commandRequestId))
     const receipt = parseTransferItemsReceipt(item.receipt, scope.branchId, request)
     previous = item.sequence; ids.add(request.commandRequestId)
     return Object.freeze({ sequence: item.sequence, request, receipt })

@@ -19,7 +19,7 @@ Run the complete matrix from the repository root:
 pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeTransferItems.ps1 -ReportPath .handoff/<task-directory>/edge-final.json
 ```
 
-The default matrix contains all eight cases. Use `-ListCases` to inspect its
+The default matrix contains all nine cases. Use `-ListCases` to inspect its
 canonical names. In an existing PowerShell session, a focused iteration can use
 `& ./tests/Pos.PcPos.BrowserHost/Test-EdgeTransferItems.ps1 -Cases @('WholeMoveClose','RepeatedMoves')`.
 Focused or dirty runs are iteration evidence; a handoff requires the complete
@@ -35,6 +35,7 @@ matrix and full verification on the final clean commit.
 | RepeatedMoves | Three independent UI preview/confirm rounds conserve quantity, distinct lineage, both versions and per-command notice jobs; explicit source closure precedes destination settlement. |
 | StalePreview | Another authenticated request commits after the UI preview; stale confirmation receives TableVersionConflict without writes; definitive rejection clears intent and reload never reposts. |
 | DuplicateReplay | Exact-body replay returns the original receipt without writes; changed body under the same ID conflicts without writes; owner GET remains read-only before both bills settle. |
+| HistoryPaging | Twelve UI moves create a real multi-page ledger. A filtered11-entry snapshot excludes the twelfth append on continuation; refresh includes it. Explicit source closure, destination cash1200, reload and complete two-page history/filter reads preserve evidence and quantities. |
 
 Replay and conflict assertions compare a read-only fingerprint covering table,
 cash, audit, cloud, production, original print jobs, movement command/lineage,
@@ -52,7 +53,9 @@ physical hardware or a new tax/discount policy.
 
 The [history investigation extension](0266-pc-pos-transfer-items-history.md) adds
 reload/explicit owned-history reads, captured-total comparison and read-only
-notice observation to each of these eight cases, with no additional case names.
+notice observation. The [filter/paging extension](0267-pc-pos-transfer-history-filters.md)
+adds exact-filter/empty-intersection checks to every case and the ninth HistoryPaging
+case. Its cash fixture total is1200; the original eight cases retain300.
 
 Reports retain commit and clean-tree identity, selected/attempted/passed counts,
 case phase, assertion count, Edge version and hardware/transfer invariants. The

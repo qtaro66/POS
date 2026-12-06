@@ -347,6 +347,8 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
     async transferItemsHistory(query: TransferHistoryQuery = {}, signal?: AbortSignal) {
       const selected = validateTransferHistoryQuery(query), parameters = new URLSearchParams({ limit: String(selected.limit) })
       if (selected.cursor !== undefined) parameters.set('cursor', selected.cursor)
+      if (selected.tableSessionId !== undefined) parameters.set('tableSessionId', selected.tableSessionId)
+      if (selected.commandRequestId !== undefined) parameters.set('commandRequestId', selected.commandRequestId)
       const result = await request('/tables/transfer-items/history?' + parameters, 'GET', undefined, signal)
       if (!('status' in result) || result.status !== 200) throw new Error('Transfer history unavailable.')
       return parseTransferHistory(result.body, { ...scope, employeeId: identity.employeeId }, selected)
