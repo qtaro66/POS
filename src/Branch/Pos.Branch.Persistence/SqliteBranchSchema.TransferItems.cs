@@ -4,7 +4,11 @@ internal static partial class SqliteBranchSchema
 {
     private static async Task MigrateTransferItemsAsync(Microsoft.Data.Sqlite.SqliteConnection connection, Microsoft.Data.Sqlite.SqliteTransaction transaction, CancellationToken token)
     {
-        if (!await ColumnExistsAsync(connection, transaction, "order_lines", "transferred_quantity", token))
+        // Legacy print-only databases are supported by this shared initializer; ordering readiness remains separate.
+        using var table = connection.CreateCommand(); table.Transaction = transaction;
+        table.CommandText = "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='order_lines');";
+        if (Convert.ToInt64(await table.ExecuteScalarAsync(token), System.Globalization.CultureInfo.InvariantCulture) != 0 &&
+            !await ColumnExistsAsync(connection, transaction, "order_lines", "transferred_quantity", token))
             await ExecuteAsync(connection, transaction, "ALTER TABLE order_lines ADD COLUMN transferred_quantity INTEGER NOT NULL DEFAULT 0 CHECK(transferred_quantity>=0 AND transferred_quantity+active_quantity<=original_quantity);", token);
         await ExecuteAsync(connection, transaction, SchemaVersion46, token);
     }

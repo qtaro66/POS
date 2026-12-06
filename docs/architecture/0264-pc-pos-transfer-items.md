@@ -1,5 +1,11 @@
 # Atomic PC TransferItems with confirmed discount allocation
 
+The shared initializer also supports legacy print-only databases (including
+version8) without ordering tables. Migration46 adds transferred_quantity only
+when order_lines exists; it does not invent missing business data. Reinitializing
+the print-only database remains supported, while ordering readiness stays false
+until the complete ordering schema is available.
+
 D03/D05/D09 define cross-session item movement and frozen pricing. The user
 confirmed quantity-proportional fixed-discount allocation: moved amount rounded
 to2 places AwayFromZero, residual retained on the source and original instruction

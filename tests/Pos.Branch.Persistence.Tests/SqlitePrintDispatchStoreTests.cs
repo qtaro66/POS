@@ -29,6 +29,9 @@ public sealed class SqlitePrintDispatchStoreTests
             SELECT COUNT(*) FROM sqlite_master
             WHERE type = 'table' AND name = 'rendered_print_payloads';
             """));
+        await new SqliteTableSessionCommandStore(database.Path).InitializeAsync();
+        Assert.Equal(0L, await database.ScalarAsync<long>("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='order_lines';"));
+        Assert.False(SqliteBranchOrderingReadinessProbe.IsReady(database.Path));
     }
 
     [Fact]
