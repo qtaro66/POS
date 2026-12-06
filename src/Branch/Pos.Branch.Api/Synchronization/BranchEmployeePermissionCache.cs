@@ -13,6 +13,9 @@ public sealed class BranchEmployeePermissionCache(string branchId, string path)
     private BranchEmployeePermissionSnapshot? _current;
 
     public bool IsForBranch(string requestBranchId) => string.Equals(branchId, requestBranchId, StringComparison.Ordinal);
+    public bool CanOverrideItemPrice(string requestBranchId, string employeeId) => IsForBranch(requestBranchId) &&
+        Volatile.Read(ref _current)?.Employees.Any(entry => entry.Active && entry.OverrideItemPrice && string.Equals(entry.EmployeeId, employeeId, StringComparison.Ordinal)) == true;
+
     public bool CanApplyDiscount(string requestBranchId, string employeeId) => IsForBranch(requestBranchId) &&
         Volatile.Read(ref _current)?.Employees.Any(entry => entry.Active && entry.ApplyDiscount && string.Equals(entry.EmployeeId, employeeId, StringComparison.Ordinal)) == true;
 

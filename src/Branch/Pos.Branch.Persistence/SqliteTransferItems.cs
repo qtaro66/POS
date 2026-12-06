@@ -215,12 +215,13 @@ internal sealed partial class SqliteTableSessionCommandTransaction
         }
         for (var index = 0; index < plan.Preview.Lines.Count; index++)
         {
+            _ = await ReadCapturedMasterPriceAsync(branch, plan.Preview.Lines[index].SourceOrderLineId, token);
             var line = plan.Preview.Lines[index]; var original = plan.Originals[index]; var moved = plan.Moved[index];
             using var write = CreateCommand("""
                 INSERT INTO order_lines(branch_id,order_line_id,order_batch_id,table_session_id,line_sequence,sellable_item_id,display_name,original_quantity,active_quantity,unit_price,
-                    fulfillment_type,comment,discount_kind,discount_requested_value,status,created_at,production_station_id)
+                    fulfillment_type,comment,discount_kind,discount_requested_value,status,created_at,production_station_id,master_unit_price)
                 SELECT branch_id,$new,order_batch_id,$destination,(SELECT COALESCE(MAX(x.line_sequence),0)+1 FROM order_lines x WHERE x.branch_id=o.branch_id AND x.order_batch_id=o.order_batch_id),
-                    sellable_item_id,display_name,$quantity,$quantity,unit_price,fulfillment_type,comment,discount_kind,$movedDiscount,'Active',created_at,production_station_id
+                    sellable_item_id,display_name,$quantity,$quantity,unit_price,fulfillment_type,comment,discount_kind,$movedDiscount,'Active',created_at,production_station_id,master_unit_price
                 FROM order_lines o WHERE branch_id=$branch AND order_line_id=$old;
                 INSERT INTO order_line_options(branch_id,order_line_id,option_sequence,option_id,display_name,quantity_per_item,unit_price,option_group_id)
                 SELECT branch_id,$new,option_sequence,option_id,display_name,quantity_per_item,unit_price,option_group_id FROM order_line_options WHERE branch_id=$branch AND order_line_id=$old;
