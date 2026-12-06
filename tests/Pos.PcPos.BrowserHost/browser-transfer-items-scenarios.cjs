@@ -113,7 +113,8 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
       const committed = page.waitForResponse(response => response.url().endsWith(path) && response.request().method() === 'POST')
       await panel().getByRole('button', { name: 'ยืนยันย้ายรายการตามยอดนี้', exact: true }).click()
       check((await committed).status() === 200, 'repeated-transfer-accepted')
-      await panel().getByRole('button', { name: 'ยืนยันย้ายรายการตามยอดนี้', exact: true }).waitFor({ state: 'detached' })
+      // Pending intent hides confirmation before the accepted detail refresh completes.
+      await page.getByText('ย้ายออกแล้ว ' + count + ' รายการ', { exact: true }).waitFor()
       check(rows('order_lines').filter(line => line.table_session_id === source)[0].active_quantity === 3 - count, 'source-progressively-decreases')
       check(rows('order_lines').filter(line => line.table_session_id === destination).reduce((sum, line) => sum + line.active_quantity, 0) === count, 'destination-progressively-increases')
     }
@@ -124,9 +125,11 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     result.Phase = 'close-empty-source'
     check(rows('table_sessions').find(session => session.table_session_id === source).status === 'Ordering', 'empty-source-stays-open')
     check(rows('order_lines').find(line => line.table_session_id === source).transferred_quantity === 3, 'all-source-quantity-accounted')
+    result.Phase = 'close-source-reason'
     await page.getByLabel('เหตุผลปิดโต๊ะ', { exact: true }).fill('All items transferred to A02')
-    await button('ปิดโต๊ะว่าง').click(); await button('ยืนยันปิดโต๊ะว่าง').click()
-    await page.getByText('ปิดโต๊ะว่างแล้ว', { exact: true }).waitFor()
+    result.Phase = 'close-source-preview'; await button('ปิดโต๊ะว่าง').click()
+    result.Phase = 'close-source-confirm'; await button('ยืนยันปิดโต๊ะว่าง').click()
+    result.Phase = 'close-source-result'; await page.getByText('ปิดโต๊ะว่างแล้ว', { exact: true }).waitFor()
     check(rows('table_sessions').find(session => session.table_session_id === source).status === 'Closed', 'source-explicitly-closed')
     check(rows('table_sessions').find(session => session.table_session_id === destination).status === 'Ordering', 'destination-remains-open')
   }
