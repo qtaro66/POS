@@ -186,7 +186,7 @@ public sealed partial class SqliteTableSessionCommandStoreTests
         await Service(store).OpenTableAsync(OpenCommand("OPEN-1", "TS-1", "A04"));
         await db.ExecuteAsync("DROP TABLE change_table_requests; PRAGMA user_version=40;");
         await store.InitializeAsync(); await store.InitializeAsync();
-        Assert.Equal(45L, await db.ScalarAsync<long>("PRAGMA user_version;")); Assert.Equal(1L, await db.CountAsync("table_sessions"));
+        Assert.Equal(46L, await db.ScalarAsync<long>("PRAGMA user_version;")); Assert.Equal(1L, await db.CountAsync("table_sessions"));
         Assert.True(SqliteBranchOrderingReadinessProbe.IsReady(db.Path));
         await db.ExecuteAsync("DROP TABLE change_table_requests;");
         Assert.False(SqliteBranchOrderingReadinessProbe.IsReady(db.Path));

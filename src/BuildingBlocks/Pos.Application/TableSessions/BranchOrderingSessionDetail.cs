@@ -17,5 +17,5 @@ public sealed record BranchOrderingLine(
     string OrderLineId, int LineSequence, string SellableItemId, string DisplayName,
     int OriginalQuantity, int ActiveQuantity, string Status, decimal UnitPrice, string FulfillmentType, string? Comment,
     IReadOnlyList<BranchOrderingOption> Options, decimal ActiveGrossAmount, decimal ActiveDiscountAmount, decimal ActiveNetAmount,
-    string? ProductionStationId = null);
+    string? ProductionStationId = null, int TransferredQuantity = 0);
 public sealed record BranchOrderingOption(string SellableItemId, string? OptionGroupId, string DisplayName, int QuantityPerItem, decimal UnitPrice);

@@ -129,7 +129,7 @@ public sealed partial class BranchOrderingHttpApiTests
         await fixture.Execute("DROP TABLE transfer_notice_reprint_audit; DROP TABLE transfer_notice_reprints; PRAGMA user_version=44;");
         Assert.False(SqliteBranchOrderingReadinessProbe.IsReady(fixture.Path));
         await new SqliteTableSessionCommandStore(fixture.Path).InitializeAsync(); await new SqliteTableSessionCommandStore(fixture.Path).InitializeAsync();
-        Assert.Equal("45", await fixture.Scalar("PRAGMA user_version;")); Assert.True(SqliteBranchOrderingReadinessProbe.IsReady(fixture.Path));
+        Assert.Equal("46", await fixture.Scalar("PRAGMA user_version;")); Assert.True(SqliteBranchOrderingReadinessProbe.IsReady(fixture.Path));
         Assert.Equal("Unknown", await fixture.Scalar($"SELECT status FROM transfer_notice_outbox WHERE print_job_id='{original}';"));
     }
 

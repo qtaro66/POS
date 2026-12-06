@@ -82,7 +82,7 @@ public sealed class SqliteBillPreviewContentSource : ISqliteBillPreviewContentSo
         return BillPreviewContent.FromJson(1, JsonSerializer.Serialize(payload, SerializerOptions));
     }
 
-    private static async Task<BillPolicySnapshot> ReadPolicyAsync(
+    internal static async Task<BillPolicySnapshot> ReadPolicyAsync(
         SqliteConnection connection,
         SqliteTransaction transaction,
         BillPreviewCaptureRequest request,
@@ -120,7 +120,7 @@ public sealed class SqliteBillPreviewContentSource : ISqliteBillPreviewContentSo
         return policy;
     }
 
-    private static async Task<IReadOnlyList<StoredLine>> ReadLinesAsync(
+    internal static async Task<IReadOnlyList<StoredLine>> ReadLinesAsync(
         SqliteConnection connection,
         SqliteTransaction transaction,
         BillPreviewCaptureRequest request,
@@ -283,7 +283,7 @@ public sealed class SqliteBillPreviewContentSource : ISqliteBillPreviewContentSo
                 discount));
     }
 
-    private sealed record StoredLine(string OrderBatchId, OrderLineSnapshot Snapshot);
+    internal sealed record StoredLine(string OrderBatchId, OrderLineSnapshot Snapshot);
 
     private sealed record BillPreviewPayload(
         string BranchId,

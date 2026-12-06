@@ -106,7 +106,7 @@ public sealed partial class SqliteBranchOrderingQuery
             SELECT b.order_batch_id, b.request_id, b.branch_sequence, r.server_received_at, r.outcome,
                    l.order_line_id, l.line_sequence, l.sellable_item_id, l.display_name,
                    l.original_quantity, l.active_quantity, l.status, l.unit_price, l.fulfillment_type, l.comment,
-                   o.option_id, o.option_group_id, o.display_name, o.quantity_per_item, o.unit_price,l.production_station_id
+                   o.option_id, o.option_group_id, o.display_name, o.quantity_per_item, o.unit_price,l.production_station_id,l.transferred_quantity
             FROM order_lines l JOIN order_batches b
               ON b.branch_id = l.branch_id AND b.order_batch_id = l.order_batch_id
             LEFT JOIN command_receipts r ON r.branch_id = b.branch_id AND r.request_id = b.request_id
@@ -146,7 +146,7 @@ public sealed partial class SqliteBranchOrderingQuery
                 }
                 line = new(new BranchOrderingLine(lineId, reader.GetInt32(6), reader.GetString(7), reader.GetString(8),
                     reader.GetInt32(9), reader.GetInt32(10), reader.GetString(11), Price(reader.GetString(12)), reader.GetString(13),
-                    reader.IsDBNull(14) ? null : reader.GetString(14), [], gross, gross - net, net, reader.IsDBNull(20) ? null : reader.GetString(20)));
+                    reader.IsDBNull(14) ? null : reader.GetString(14), [], gross, gross - net, net, reader.IsDBNull(20) ? null : reader.GetString(20), reader.GetInt32(21)));
                 lineMap.Add(lineId, line); batch.Lines.Add(line);
             }
             if (!reader.IsDBNull(15))

@@ -35,9 +35,10 @@ public sealed class SqliteTransferNoticeContentSource(string databasePath)
         query.CommandText = """
             SELECT o.document_key,o.target_station_id,o.content_schema_version,o.content_json,o.content_sha256,
                    o.transfer_event_id,o.created_at,e.table_session_id,e.source_table_id,e.destination_table_id,
-                   e.event_schema_version,e.event_json,e.created_at
+                   e.event_schema_version,e.event_json,e.created_at,t.request_json
             FROM transfer_notice_outbox o
             LEFT JOIN transfer_notice_events e USING(branch_id,transfer_event_id)
+            LEFT JOIN transfer_items_commands t ON t.branch_id=e.branch_id AND t.request_id=e.request_id
             WHERE o.branch_id=$branch AND o.print_job_id=$job;
             """;
         query.Parameters.AddWithValue("$branch", branchId); query.Parameters.AddWithValue("$job", printJobId);
@@ -53,8 +54,26 @@ public sealed class SqliteTransferNoticeContentSource(string databasePath)
         if (captured.Context is null || captured.Lines is null || captured.Lines.Any(line => line is null))
             throw new InvalidDataException("Incomplete transfer event.");
         var context = captured.Context;
-        if (context.BranchId != branchId || context.TransferEventId != reader.GetString(5) || context.MovementKind != "ChangeTable" ||
-            context.SourceSessionId != reader.GetString(7) || context.DestinationSessionId != reader.GetString(7) ||
+        var destination = reader.GetString(7);
+        if (context.MovementKind == "TransferItems")
+        {
+            if (reader.IsDBNull(13)) throw new InvalidDataException("Missing transfer command source.");
+            var request = System.Text.Json.JsonSerializer.Deserialize<Pos.Contracts.Ordering.BranchTransferItemsRequest>(reader.GetString(13))
+                ?? throw new InvalidDataException("Missing transfer source.");
+            if (request.SourceSessionId != context.SourceSessionId) throw new InvalidDataException("Invalid transfer source session.");
+            Pos.Contracts.Ordering.BranchTransferItemsReceipt? receipt;
+            try { receipt = await new SqliteTableSessionCommandStore(databasePath).ReadTransferItemsAsync(branchId, context.DeviceId, context.EmployeeId, request.CommandRequestId, token); }
+            catch (Exception error) when (error is ArgumentException or InvalidOperationException or KeyNotFoundException or JsonException or FormatException)
+            { throw new InvalidDataException("Invalid transfer source evidence.", error); }
+            if (receipt is null || receipt.Preview.SourceTableId != context.SourceTableId || receipt.Preview.DestinationTableId != context.DestinationTableId ||
+                request.Reason != context.Reason || receipt.CommittedAt != context.OccurredAt || captured.Lines.Count != request.Items.Count ||
+                captured.Lines.Any(line => !request.Items.Any(item => item.OrderLineId == line.OrderLineId && item.Quantity == line.MovedQuantity && item.NotifyQuantity == line.NotifyQuantity)))
+                throw new InvalidDataException("Transfer notice command mismatch.");
+            destination = request.DestinationSessionId;
+        }
+        else if (context.MovementKind != "ChangeTable") throw new InvalidDataException("Unsupported transfer movement.");
+        if (context.BranchId != branchId || context.TransferEventId != reader.GetString(5) ||
+            context.SourceSessionId != reader.GetString(7) || context.DestinationSessionId != destination ||
             context.SourceTableId != reader.GetString(8) || context.DestinationTableId != reader.GetString(9) ||
             !MatchesTime(reader.GetString(6), context.OccurredAt) || !MatchesTime(reader.GetString(12), context.OccurredAt))
             throw new InvalidDataException("Transfer source context mismatch.");

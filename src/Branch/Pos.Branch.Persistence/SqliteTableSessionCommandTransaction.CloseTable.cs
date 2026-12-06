@@ -25,8 +25,14 @@ internal sealed partial class SqliteTableSessionCommandTransaction : ICloseTable
 
     public async Task<bool> HasCloseTableItemsAsync(string branchId, TableSessionId sessionId, CancellationToken token)
     {
-        // Only canonical cancelled/zero rows count as historical. Inconsistent rows must not free the table.
-        using var command = CreateCommand("SELECT EXISTS(SELECT 1 FROM order_lines WHERE branch_id=$branch AND table_session_id=$session AND (active_quantity <> 0 OR status <> 'Cancelled'));");
+        // Zero rows are historical only after cancellation or a fully accounted immutable transfer lineage.
+        using var command = CreateCommand("""
+            SELECT EXISTS(SELECT 1 FROM order_lines o WHERE branch_id=$branch AND table_session_id=$session AND
+              (active_quantity<>0 OR (status<>'Cancelled' AND NOT(status='Active' AND transferred_quantity>0 AND
+                transferred_quantity=(SELECT COALESCE(SUM(json_extract(t.allocation_json,'$.MovedQuantity')),0) FROM transfer_items_lines t WHERE t.branch_id=o.branch_id AND t.source_line_id=o.order_line_id)
+                AND NOT EXISTS(SELECT 1 FROM transfer_items_lines t WHERE t.branch_id=o.branch_id AND t.source_line_id=o.order_line_id
+                  AND (json_type(t.allocation_json,'$.MovedQuantity') IS NOT 'integer' OR json_extract(t.allocation_json,'$.MovedQuantity')<=0))))));
+            """);
         command.Parameters.AddWithValue("$branch", branchId);
         command.Parameters.AddWithValue("$session", sessionId.Value);
         return Convert.ToInt64(await command.ExecuteScalarAsync(token)) != 0;

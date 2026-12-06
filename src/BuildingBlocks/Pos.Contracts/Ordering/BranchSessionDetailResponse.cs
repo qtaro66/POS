@@ -17,5 +17,6 @@ public sealed record BranchAcceptedLineView(
     string OrderLineId, int LineSequence, string SellableItemId, string DisplayName,
     int OriginalQuantity, int ActiveQuantity, string Status, decimal UnitPrice, string FulfillmentType, string? Comment,
     IReadOnlyList<BranchAcceptedOptionView> Options, decimal ActiveGrossAmount, decimal ActiveDiscountAmount, decimal ActiveNetAmount,
-    string? ProductionStationId = null);
+    string? ProductionStationId = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] int TransferredQuantity = 0);
 public sealed record BranchAcceptedOptionView(string SellableItemId, string? OptionGroupId, string DisplayName, int QuantityPerItem, decimal UnitPrice);
