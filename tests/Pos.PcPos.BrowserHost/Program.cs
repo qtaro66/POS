@@ -23,6 +23,8 @@ if (args.Length is < 1 or > 2 || !File.Exists(Path.Combine(args[0], "index.html"
 var alternate = Environment.GetEnvironmentVariable("POS_BROWSER_ALTERNATE_BRANCH") == "1";
 var historyFixture = Environment.GetEnvironmentVariable("POS_BROWSER_HISTORY_FIXTURE") == "1";
 var noticeCopyFixture = Environment.GetEnvironmentVariable("POS_BROWSER_NOTICE_COPY_FIXTURE") == "1";
+var transferChainFixture = Environment.GetEnvironmentVariable("POS_BROWSER_TRANSFER_CHAIN_FIXTURE") == "1";
+if (transferChainFixture && !noticeCopyFixture) { throw new ArgumentException("Transfer-chain fixture requires isolated notice-copy mode."); }
 if (noticeCopyFixture && (historyFixture || alternate)) { throw new ArgumentException("Notice-copy fixture requires its isolated default Branch."); }
 var reprintFixture = historyFixture && Environment.GetEnvironmentVariable("POS_BROWSER_REPRINT_FIXTURE") == "1";
 var drawerQueueFixture = historyFixture && Environment.GetEnvironmentVariable("POS_BROWSER_DRAWER_QUEUE_FIXTURE") == "1";
@@ -68,9 +70,10 @@ try
             await command.ExecuteNonQueryAsync();
         }
 
+        List<RegistryTable> fixtureTables = [new("A01", "Browser table A01", "Test zone", 1), new("A02", "Browser table A02", "Test zone", 2)];
+        if (transferChainFixture) fixtureTables.Add(new("A03", "Browser table A03", "Test zone", 3));
         await new SqliteTableRegistryStore(database).ApplyAsync(
-            new TableRegistry(1, branch, "TEST",
-                [new("A01", "Browser table A01", "Test zone", 1), new("A02", "Browser table A02", "Test zone", 2)]),
+            new TableRegistry(1, branch, "TEST", fixtureTables.ToArray()),
             CancellationToken.None);
         if (historyFixture)
         {

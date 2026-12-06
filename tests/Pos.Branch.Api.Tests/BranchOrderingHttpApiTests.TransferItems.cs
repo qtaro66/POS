@@ -7,9 +7,11 @@ namespace Pos.Branch.Api.Tests;
 
 public sealed partial class BranchOrderingHttpApiTests
 {
-    private static async Task<BranchTransferItemsRequest> TransferSetup(Fixture fixture, int quantity = 3)
+    private static async Task<BranchTransferItemsRequest> TransferSetup(Fixture fixture, int quantity = 3, bool includeThirdTable = false)
     {
-        await ChangeRegistry(fixture);
+        if (includeThirdTable) await new SqliteTableRegistryStore(fixture.Path).ApplyAsync(new(1, "BRANCH-01", "OLD",
+            [new("A01", "Source", null, 0), new("A02", "Middle", null, 1), new("A03", "Final", null, 2)]), default);
+        else await ChangeRegistry(fixture);
         Assert.Equal(200, (await fixture.Call("OpenBranchTable", Open("OPEN-1", "SESSION-1", "A01"))).Status);
         Assert.Equal(200, (await fixture.Call("OpenBranchTable", Open("OPEN-2", "SESSION-2", "A02"))).Status);
         var submit = JsonSerializer.SerializeToNode(Submit("ORDER-1"))!; submit["lines"] = new JsonArray(submit["lines"]![0]!.DeepClone()); submit["lines"]![0]!["quantity"] = quantity;
