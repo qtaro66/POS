@@ -9,13 +9,14 @@ export function DiscountWorkspace({ port, detail, refresh }: { port: OrderingEnt
   return <DiscountOwner key={JSON.stringify(port.client.noticeReprintScope)} port={port} detail={detail} refresh={refresh} />
 }
 function DiscountOwner({ port, detail, refresh }: { port: OrderingEntryPort; detail: SessionDetail | null; refresh: () => void }) {
-  const [receipt, setReceipt] = useState<DiscountReceipt | null>(null)
+  const [receipt, setReceipt] = useState<DiscountReceipt | null>(null), [notice, setNotice] = useState('')
   return <section aria-label="ส่วนลดรายการและท้ายบิล"><h3>ส่วนลดรายการและท้ายบิล</h3>
-    <DiscountScope key={JSON.stringify([detail?.session.tableSessionId, detail?.session.tableVersion, detail?.session.status])} port={port} detail={detail} refresh={refresh} accepted={setReceipt} />
+    <DiscountScope key={JSON.stringify([detail?.session.tableSessionId, detail?.session.tableVersion, detail?.session.status])} port={port} detail={detail} refresh={refresh} accepted={value => { setReceipt(value); setNotice('') }} rejected={setNotice} />
+    {notice && <p role="alert">{notice}</p>}
     {receipt && <section aria-label="ผลส่วนลดที่ยืนยันแล้ว"><h4>บันทึกส่วนลดแล้ว</h4><p>โต๊ะ {receipt.command.tableSessionId} · {receipt.command.orderLineId === null ? 'ท้ายบิล' : 'รายการ ' + receipt.command.orderLineId}</p><p>ผู้อนุมัติ {receipt.approverEmployeeId} · ผู้ทำรายการ {receipt.requesterEmployeeId}</p><p>ฐานที่ลดได้ {money(receipt.after.eligibleBase)} · จำนวนที่ขอ {money(receipt.after.requestedAmount)} · ใช้จริง {money(receipt.after.appliedAmount)} บาท</p><p>ยอดสุทธิก่อน {money(receipt.beforeTotals.amountDue)} → หลัง {money(receipt.afterTotals.amountDue)} บาท</p></section>}
   </section>
 }
-function DiscountScope({ port, detail, refresh, accepted }: { port: OrderingEntryPort; detail: SessionDetail | null; refresh: () => void; accepted: (value: DiscountReceipt) => void }) {
+function DiscountScope({ port, detail, refresh, accepted, rejected }: { port: OrderingEntryPort; detail: SessionDetail | null; refresh: () => void; accepted: (value: DiscountReceipt) => void; rejected: (message: string) => void }) {
   const { client } = port, journal = useMemo(() => createDiscountJournal(client.noticeReprintScope, port.factory), [client, port.factory])
   const [pending, setPending] = useState<DiscountCommand | null>(null), [loaded, setLoaded] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const [target, setTarget] = useState(''), [kind, setKind] = useState('FixedAmount'), [value, setValue] = useState(''), [pin, setPin] = useState(''), [prompt, setPrompt] = useState(false)
@@ -40,7 +41,7 @@ function DiscountScope({ port, detail, refresh, accepted }: { port: OrderingEntr
   }
   async function submit() {
     if (lock.current || !prompt || !pin || pin.length > 128 || !(pending ? notFound : canStart)) return
-    lock.current = true; setBusy(true); setError(''); const freshPin = pin; setPin(''); setPrompt(false)
+    lock.current = true; setBusy(true); setError(''); rejected(''); const freshPin = pin; setPin(''); setPrompt(false)
     const controller = new AbortController(); abort.current = controller
     let intent: DiscountCommand | null = pending
     try {
@@ -58,10 +59,11 @@ function DiscountScope({ port, detail, refresh, accepted }: { port: OrderingEntr
       if (!alive.current) return
       await accept(result)
     } catch (cause) {
+      let reported = false
       if (cause instanceof DiscountRejected && cause.definitive && intent) {
-        try { await journal.clear(intent.commandRequestId); if (alive.current) { setPending(null); setSettled(detail?.asOf ?? ''); refresh() } } catch { /* Keep the saved intent for explicit recovery. */ }
+        try { await journal.clear(intent.commandRequestId); if (alive.current) { setPending(null); setSettled(detail?.asOf ?? ''); rejected('โต๊ะหรือรายการเปลี่ยนแล้ว โหลดข้อมูลล่าสุดก่อนเริ่มคำสั่งใหม่'); reported = true; refresh() } } catch { /* Keep the saved intent for explicit recovery. */ }
       }
-      if (alive.current) setError(cause instanceof DiscountRejected ? cause.code === 'InvalidPin' ? 'PIN ไม่ถูกต้อง ตรวจผลเดิมก่อนยืนยัน PIN ใหม่' : cause.code === 'PermissionDenied' ? 'ผู้ยืนยันไม่มีสิทธิ์ส่วนลดล่าสุด ตรวจผลเดิมก่อนลองใหม่' : 'โต๊ะหรือรายการเปลี่ยนแล้ว โหลดข้อมูลล่าสุดก่อนเริ่มคำสั่งใหม่' : 'ยังยืนยันผลส่วนลดไม่ได้ ตรวจผลคำสั่งเดิมก่อน ห้ามสร้างคำสั่งทดแทน')
+      if (alive.current && !reported) setError(cause instanceof DiscountRejected ? cause.code === 'InvalidPin' ? 'PIN ไม่ถูกต้อง ตรวจผลเดิมก่อนยืนยัน PIN ใหม่' : cause.code === 'PermissionDenied' ? 'ผู้ยืนยันไม่มีสิทธิ์ส่วนลดล่าสุด ตรวจผลเดิมก่อนลองใหม่' : 'โต๊ะหรือรายการเปลี่ยนแล้ว โหลดข้อมูลล่าสุดก่อนเริ่มคำสั่งใหม่' : 'ยังยืนยันผลส่วนลดไม่ได้ ตรวจผลคำสั่งเดิมก่อน ห้ามสร้างคำสั่งทดแทน')
     } finally { lock.current = false; if (alive.current) { setBusy(false); setPin('') } }
   }
   async function recover() {

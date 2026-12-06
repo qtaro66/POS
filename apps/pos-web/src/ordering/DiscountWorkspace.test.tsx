@@ -89,3 +89,11 @@ it('unlocks a fresh current view after resolving an older table without requirin
   const view = render(<DiscountWorkspace port={{ client, factory }} detail={selected} refresh={refresh} />); fireEvent.click(await screen.findByRole('button', { name: 'ตรวจผลส่วนลดที่ค้าง' })); await screen.findByRole('heading', { name: 'บันทึกส่วนลดแล้ว' }); await userEvent.type(screen.getByLabelText('ค่าส่วนลด'), '20'); expect((screen.getByRole('button', { name: '🔑 ยืนยันส่วนลด' }) as HTMLButtonElement).disabled).toBe(true)
   view.rerender(<DiscountWorkspace port={{ client, factory }} detail={{ ...selected, asOf: '2026-12-07T00:00:01Z' }} refresh={refresh} />); expect((screen.getByRole('button', { name: '🔑 ยืนยันส่วนลด' }) as HTMLButtonElement).disabled).toBe(false); expect(refresh).toHaveBeenCalledOnce()
 })
+it('keeps an authoritative rejection visible when the parent refresh replaces the detail view', async () => {
+  const factory = new IDBFactory(), client = createOrderingClient(identity, { fetch: async () => json({ schemaVersion: 1, errorCode: 'TableVersionConflict' }, 409) })
+  let view: ReturnType<typeof render>
+  const refresh = () => view.rerender(<DiscountWorkspace port={{ client, factory }} detail={null} refresh={refresh} />)
+  view = render(<DiscountWorkspace port={{ client, factory }} detail={detail()} refresh={refresh} />)
+  await waitFor(() => expect((screen.getByLabelText('ค่าส่วนลด').closest('fieldset') as HTMLFieldSetElement).disabled).toBe(false)); await userEvent.type(screen.getByLabelText('ค่าส่วนลด'), '20'); await approve()
+  await screen.findByText('โต๊ะหรือรายการเปลี่ยนแล้ว โหลดข้อมูลล่าสุดก่อนเริ่มคำสั่งใหม่', { exact: true }); expect(await createDiscountJournal(scope, factory).load()).toBeNull(); expect(screen.queryByLabelText('PIN ผู้อนุมัติส่วนลด')).toBeNull()
+})

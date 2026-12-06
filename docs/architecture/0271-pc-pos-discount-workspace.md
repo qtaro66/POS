@@ -63,3 +63,8 @@ permission denial retention, storage failures and late owner changes, plus exist
 POS regressions and the final clean-commit full verification gate. These are automated
 transport/component tests, not certification of a physical terminal or real printer.
 D21.3 monetary/security approval is required before Antigravity merges.
+
+Real Edge/Branch/SQLite acceptance, isolated fixture permissions, the persistent
+owner-level rejection notice and the complete recovery/cash matrix are documented
+in 0272-pc-pos-discount-browser-acceptance.md. The rejection notice survives parent
+detail refresh and clears on a new explicit attempt/acceptance or owner replacement.
