@@ -46,8 +46,9 @@ describe('close empty table and global recovery', () => {
     const h = harness(), batch = previewDetail().batches[0]!, original = batch.lines[0]!
     const zero = { ...original, activeQuantity: 0, activeGrossAmount: 0, activeDiscountAmount: 0, activeNetAmount: 0 }
     const detail = { ...empty, batches: [{ ...batch, lines: [zero] }] }
-    const view = render(<CloseEmptyTable port={h.port} detail={detail} refresh={vi.fn()} />)
-    await waitFor(() => expect(screen.getByRole('region', { name: 'ปิดโต๊ะว่าง' })).toBeDefined())
+    const view = render(<CloseEmptyTable port={h.port} detail={empty} refresh={vi.fn()} />)
+    await screen.findByLabelText('เหตุผลปิดโต๊ะ')
+    view.rerender(<CloseEmptyTable port={h.port} detail={detail} refresh={vi.fn()} />)
     expect(screen.queryByLabelText('เหตุผลปิดโต๊ะ')).toBeNull()
     view.rerender(<CloseEmptyTable port={h.port} detail={{ ...detail, batches: [{ ...batch, lines: [{ ...zero, activeQuantity: 1, transferredQuantity: 1 }] }] }} refresh={vi.fn()} />)
     expect(screen.queryByLabelText('เหตุผลปิดโต๊ะ')).toBeNull(); expect(h.calls).toHaveLength(0)
