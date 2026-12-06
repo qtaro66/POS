@@ -72,6 +72,19 @@ snapshot schema 1; increase revision for grants/revocations. Deploy shared enum 
 (Central and POS cash history) before emitting new ApplyDiscount cloud/audit actions.
 
 This handoff delivers backend commands and compatible read-only cash history labels.
-The POS discount editor, PIN entry/recovery UX, physical acceptance and hardware are
-separate follow-up work. D21.3 explicit approval is required before merge for API/security,
+The POS discount editor and PIN-entry/recovery UX are implemented in the subsequent
+workspace slice documented below; physical acceptance and hardware remain follow-up. D21.3 explicit approval is required before merge for API/security,
 contracts, monetary behavior and schema migration.
+
+## PC POS editor and recovery
+
+The live sent-orders PC workspace includes a key-marked line/bill discount editor.
+It uses these existing endpoints without changing schema47 or the command contract.
+Each action opens a fresh PIN form. The PIN-free original command is saved to a scoped
+IndexedDB journal before POST; an unresolved intent blocks replacement commands.
+Reload never POSTs. Explicit owner GET resolves a receipt; an explicit404 permits a
+fresh-PIN retry of the exact original intent, even if current table state changed.
+Branch replays an accepted result or authoritatively rejects stale/locked targets.
+Only recognized business409 may retire that rejected intent. PIN/permission denial
+and uncertain/foreign/corrupt responses preserve it for another owner GET. See
+architecture/0271-pc-pos-discount-workspace.md for lifecycle and validation details.
