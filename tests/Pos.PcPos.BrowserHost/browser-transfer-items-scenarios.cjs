@@ -3,6 +3,8 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
   const posts = [], historyReads = [], path = '/api/v1/ordering/tables/transfer-items'
   const deferred = ['LostResponse', 'UnsentReplay', 'BranchRestart'].includes(result.Case)
   const whole = result.Case === 'WholeMoveClose'
+  const paging = result.Case === 'HistoryPaging', repeated = paging || result.Case === 'RepeatedMoves', sourceQuantity = paging ? 12 : 3
+  let frozenHistory
   result.Phase = 'login'; await login(setup, true)
   page.on('request', request => {
     const pathname = new URL(request.url()).pathname
@@ -19,19 +21,44 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     const before = fingerprint()
     await history.getByRole('button', { name: 'ตรวจประวัติย้ายรายการ', exact: true }).click()
     await history.getByText('จำนวนคำสั่งในชุดประวัตินี้: ' + saved.length, { exact: true }).waitFor()
-    check(await history.getByRole('article').count() === saved.length, 'history-complete-after-reload')
-    for (const record of saved) {
-      const article = history.getByRole('article', { name: 'การย้าย ' + record.request_id, exact: true }), receipt = JSON.parse(record.receipt_json)
-      await article.getByRole('heading', { name: 'A01 → A02', exact: true }).waitFor()
-      const amounts = ['SourceBefore', 'SourceAfter', 'DestinationBefore', 'DestinationAfter'].map(key => receipt.Preview[key].AmountDue.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
-      await article.getByRole('row', { name: 'ยอดชำระ ' + amounts.join(' '), exact: true }).waitFor()
-      check(true, 'history-displayed-frozen-totals')
+    const ordered = [...saved].reverse(), seen = new Set()
+    let expectedReads = readCount + 1
+    for (let offset = 0; offset < ordered.length; offset += 10) {
+      const members = ordered.slice(offset, offset + 10)
+      await history.getByRole('article', { name: 'การย้าย ' + members[0].request_id, exact: true }).waitFor()
+      check(await history.getByRole('article').count() === members.length, 'history-page-size')
+      for (const record of members) {
+        const article = history.getByRole('article', { name: 'การย้าย ' + record.request_id, exact: true }), receipt = JSON.parse(record.receipt_json)
+        await article.getByRole('heading', { name: 'A01 → A02', exact: true }).waitFor()
+        const amounts = ['SourceBefore', 'SourceAfter', 'DestinationBefore', 'DestinationAfter'].map(key => receipt.Preview[key].AmountDue.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
+        await article.getByRole('row', { name: 'ยอดชำระ ' + amounts.join(' '), exact: true }).waitFor()
+        check(!seen.has(record.request_id), 'history-displayed-frozen-totals-once'); seen.add(record.request_id)
+      }
+      if (offset + 10 < ordered.length) { expectedReads++; await history.getByRole('button', { name: 'ดูการย้ายก่อนหน้า', exact: true }).click() }
     }
+    check(seen.size === saved.length && await history.getByRole('button', { name: 'ดูการย้ายก่อนหน้า', exact: true }).count() === 0, 'history-complete-after-reload')
     const first = history.getByRole('article').first()
     await first.getByRole('button', { name: 'ตรวจใบแจ้งของประวัตินี้', exact: true }).click()
     await first.getByText('แคชเชียร์: รอส่งพิมพ์', { exact: true }).waitFor()
-    check(posts.length === postCount && historyReads.length === readCount + 1 && fingerprint() === before, 'history-and-notice-observation-read-only')
+    check(posts.length === postCount && historyReads.length === expectedReads && fingerprint() === before, 'history-and-notice-observation-read-only')
     check(await history.getByRole('button', { name: /ยืนยัน|ส่งซ้ำ|พิมพ์/ }).count() === 0, 'history-no-command-or-print-controls')
+    await history.getByLabel('กรองตาม Session', { exact: true }).fill(source)
+    check(await history.getByRole('article').count() === 0 && historyReads.length === expectedReads, 'changed-filter-hides-old-result-without-read')
+    await history.getByRole('button', { name: 'ตรวจประวัติย้ายรายการ', exact: true }).click()
+    await history.getByText('จำนวนคำสั่งในชุดประวัตินี้: ' + saved.length, { exact: true }).waitFor()
+    check(new URL(historyReads.at(-1).url()).searchParams.get('tableSessionId') === source, 'history-session-filter-transport')
+    await history.getByLabel('กรองตามเลขคำสั่งย้าย', { exact: true }).fill(ordered[0].request_id)
+    await history.getByRole('button', { name: 'ตรวจประวัติย้ายรายการ', exact: true }).click()
+    await history.getByText('จำนวนคำสั่งในชุดประวัตินี้: 1', { exact: true }).waitFor()
+    await history.getByRole('article', { name: 'การย้าย ' + ordered[0].request_id, exact: true }).waitFor()
+    check(await history.getByRole('article').count() === 1 && new URL(historyReads.at(-1).url()).searchParams.get('commandRequestId') === ordered[0].request_id, 'history-command-filter-exact')
+    await history.getByLabel('กรองตาม Session', { exact: true }).fill('OTHER-HISTORY-SESSION')
+    await history.getByRole('button', { name: 'ตรวจประวัติย้ายรายการ', exact: true }).click()
+    await history.getByText('จำนวนคำสั่งในชุดประวัตินี้: 0', { exact: true }).waitFor()
+    await history.getByText('ไม่พบประวัติตรงกับตัวกรองนี้', { exact: true }).waitFor()
+    check(await history.getByRole('article').count() === 0, 'history-filter-intersection-empty')
+    await history.getByRole('button', { name: 'ล้างตัวกรองประวัติ', exact: true }).click()
+    check(posts.length === postCount && historyReads.length === expectedReads + 3 && fingerprint() === before, 'filtered-history-read-only-and-clear-never-reads')
   }
   if (!deferred) {
     await page.locator('select[name=operation]').selectOption('open'); await page.getByLabel('เงินตั้งต้นหรือยอดนับจริง').fill('100')
@@ -39,7 +66,7 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
   }
   result.Phase = 'order-source'; await button('เปิดโต๊ะ Browser table A01').click(); await button('เปิดหน้ารายการ').click()
   await page.getByRole('button', { name: /Browser test item/ }).first().click(); await button('ลงตะกร้า').click()
-  for (let quantity = 2; quantity <= 3; quantity++) await page.getByRole('button', { name: /^เพิ่มจำนวน Browser test item/ }).click()
+  for (let quantity = 2; quantity <= sourceQuantity; quantity++) await page.getByRole('button', { name: /^เพิ่มจำนวน Browser test item/ }).click()
   const submitted = page.waitForResponse(response => response.url().endsWith('/api/v1/ordering/orders'))
   await button('ส่งออเดอร์ 1 รายการ').click(); check((await submitted).status() === 200, 'source-order-accepted')
   await page.getByRole('status').filter({ hasText: 'สาขารับออร์เดอร์แล้ว · Request ID:' }).waitFor(); await button('กลับผังโต๊ะ').click()
@@ -109,7 +136,7 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
   const body = posts[0].postDataJSON(); check(body.sourceSessionId === source && body.destinationSessionId === destination && /^[0-9A-F]{64}$/.test(body.previewToken), 'bound-confirmed-preview')
   check(rows('transfer_items_commands').length === 1 && rows('transfer_items_lines').length === 1, 'one-immutable-transfer')
   const from = rows('order_lines').filter(line => line.table_session_id === source), to = rows('order_lines').filter(line => line.table_session_id === destination)
-  check(from.length === 1 && from[0].active_quantity === (whole ? 0 : 2) && from[0].transferred_quantity === (whole ? 3 : 1) && to.length === 1 && to[0].active_quantity === (whole ? 3 : 1), 'quantity-conserved')
+  check(from.length === 1 && from[0].active_quantity === (whole ? 0 : sourceQuantity - 1) && from[0].transferred_quantity === (whole ? sourceQuantity : 1) && to.length === 1 && to[0].active_quantity === (whole ? sourceQuantity : 1), 'quantity-conserved')
   check(rows('table_sessions').every(session => session.version === 2 && session.status === 'Ordering'), 'both-versions-advanced-and-open')
   check(rows('transfer_notice_events').length === 1 && rows('transfer_notice_outbox').length === 2, 'atomic-cashier-and-station-notices')
   check(JSON.stringify(rows('production_order_snapshots')) === production, 'original-production-immutable')
@@ -128,9 +155,9 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     check(recovered?.status === 200 && JSON.stringify(recovered.body) === JSON.stringify(original), 'owner-get-original-receipt')
     check(fingerprint() === before, 'receipt-read-is-read-only')
   }
-  if (result.Case === 'RepeatedMoves') {
+  if (repeated) {
     result.Phase = 'repeat-until-empty'
-    for (let count = 2; count <= 3; count++) {
+    for (let count = 2; count <= sourceQuantity; count++) {
       await panel().getByRole('option', { name: 'A02', exact: true }).waitFor({ state: 'attached' })
       await panel().getByLabel('โต๊ะรับรายการ').selectOption(destination)
       await panel().getByLabel('เหตุผลย้ายรายการ').fill('Browser repeated transfer ' + count)
@@ -144,16 +171,37 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
       check((await committed).status() === 200, 'repeated-transfer-accepted')
       // Pending intent hides confirmation before the accepted detail refresh completes.
       await page.getByText('ย้ายออกแล้ว ' + count + ' รายการ', { exact: true }).waitFor()
-      check(rows('order_lines').filter(line => line.table_session_id === source)[0].active_quantity === 3 - count, 'source-progressively-decreases')
+      check(rows('order_lines').filter(line => line.table_session_id === source)[0].active_quantity === sourceQuantity - count, 'source-progressively-decreases')
       check(rows('order_lines').filter(line => line.table_session_id === destination).reduce((sum, line) => sum + line.active_quantity, 0) === count, 'destination-progressively-increases')
+      if (paging && count === 11) {
+        result.Phase = 'history-freeze-before-append'
+        const history = page.getByRole('region', { name: 'ประวัติย้ายรายการของฉันบนเครื่องนี้', exact: true }), beforeHistory = fingerprint()
+        await history.getByLabel('กรองตาม Session', { exact: true }).fill(source)
+        const response = page.waitForResponse(value => new URL(value.url()).pathname === path + '/history')
+        await history.getByRole('button', { name: 'ตรวจประวัติย้ายรายการ', exact: true }).click(); frozenHistory = await (await response).json()
+        await history.getByText('จำนวนคำสั่งในชุดประวัตินี้: 11', { exact: true }).waitFor()
+        check(frozenHistory.totalCount === 11 && frozenHistory.items.length === 10 && frozenHistory.nextCursor !== null && await history.getByRole('article').count() === 10 && new URL(historyReads.at(-1).url()).searchParams.get('tableSessionId') === source && fingerprint() === beforeHistory, 'history-first-page-frozen-read-only')
+      }
+      if (paging && count === 12) {
+        result.Phase = 'history-page-after-append'
+        const history = page.getByRole('region', { name: 'ประวัติย้ายรายการของฉันบนเครื่องนี้', exact: true }), beforeHistory = fingerprint()
+        const response = page.waitForResponse(value => new URL(value.url()).pathname === path + '/history')
+        await history.getByRole('button', { name: 'ดูการย้ายก่อนหน้า', exact: true }).click(); const tail = await (await response).json()
+        await history.getByRole('article', { name: 'การย้าย ' + tail.items[0].request.commandRequestId, exact: true }).waitFor()
+        check(tail.totalCount === 11 && tail.highWatermark === frozenHistory.highWatermark && tail.items.length === 1 && tail.nextCursor === null && !frozenHistory.items.some(item => item.request.commandRequestId === tail.items[0].request.commandRequestId), 'history-next-page-excludes-appended-command')
+        const refreshed = page.waitForResponse(value => new URL(value.url()).pathname === path + '/history')
+        await history.getByRole('button', { name: 'ตรวจประวัติย้ายรายการ', exact: true }).click(); const latest = await (await refreshed).json()
+        await history.getByText('จำนวนคำสั่งในชุดประวัตินี้: 12', { exact: true }).waitFor()
+        check(latest.totalCount === 12 && latest.highWatermark > frozenHistory.highWatermark && fingerprint() === beforeHistory, 'history-refresh-includes-append-without-writes')
+      }
     }
-    check(new Set(posts.map(post => post.postDataJSON().commandRequestId)).size === 3 && rows('transfer_items_commands').length === 3 && rows('transfer_items_lines').length === 3, 'distinct-immutable-transfer-lineage')
-    check(rows('transfer_notice_events').length === 3 && rows('transfer_notice_outbox').length === 6 && rows('table_sessions').every(session => session.version === 4 && session.status === 'Ordering'), 'repeated-atomic-notices-and-versions')
+    check(new Set(posts.map(post => post.postDataJSON().commandRequestId)).size === sourceQuantity && rows('transfer_items_commands').length === sourceQuantity && rows('transfer_items_lines').length === sourceQuantity, 'distinct-immutable-transfer-lineage')
+    check(rows('transfer_notice_events').length === sourceQuantity && rows('transfer_notice_outbox').length === sourceQuantity * 2 && rows('table_sessions').every(session => session.version === sourceQuantity + 1 && session.status === 'Ordering'), 'repeated-atomic-notices-and-versions')
   }
-  if (whole || result.Case === 'RepeatedMoves') {
+  if (whole || repeated) {
     result.Phase = 'close-empty-source'
     check(rows('table_sessions').find(session => session.table_session_id === source).status === 'Ordering', 'empty-source-stays-open')
-    check(rows('order_lines').find(line => line.table_session_id === source).transferred_quantity === 3, 'all-source-quantity-accounted')
+    check(rows('order_lines').find(line => line.table_session_id === source).transferred_quantity === sourceQuantity, 'all-source-quantity-accounted')
     result.Phase = 'close-source-reason'
     await page.getByLabel('เหตุผลปิดโต๊ะ', { exact: true }).fill('All items transferred to A02')
     result.Phase = 'close-source-preview'; await button('ปิดโต๊ะว่าง').click()
@@ -164,7 +212,7 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
   }
   if (!deferred) {
     result.Phase = 'cash-cycle'
-    const bills = whole || result.Case === 'RepeatedMoves' ? [['A02', 300]] : [['A01', 200], ['A02', 100]]
+    const bills = whole || repeated ? [['A02', sourceQuantity * 100]] : [['A01', 200], ['A02', 100]]
     for (const [table, due] of bills) {
       await page.getByRole('button', { name: new RegExp('^' + table + ' ') }).click(); await page.getByRole('heading', { name: 'โต๊ะ: ' + table, exact: true }).waitFor()
       if (table === 'A01') await page.getByText('ย้ายออกแล้ว 1 รายการ', { exact: true }).waitFor()
@@ -172,7 +220,7 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
       const cash = page.waitForResponse(response => response.url().endsWith('/tables/complete-cash-sale')); await button('ปิดบิลเงินสด (ทดสอบ)').click()
       const response = await cash; check(response.status() === 200, 'cash-accepted'); check((await response.json()).appliedAmount === due, 'cash-total-matches-transfer')
     }
-    check(rows('cash_sales').length === bills.length && rows('cash_sales').reduce((sum, sale) => sum + JSON.parse(sale.result_json).AppliedAmount, 0) === 300, 'cash-total-conserved')
+    check(rows('cash_sales').length === bills.length && rows('cash_sales').reduce((sum, sale) => sum + JSON.parse(sale.result_json).AppliedAmount, 0) === sourceQuantity * 100, 'cash-total-conserved')
     check(rows('table_sessions').filter(session => session.status === 'Completed').length === bills.length, 'resulting-cash-bills-completed')
   }
   await observeHistory()

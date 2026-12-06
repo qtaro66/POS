@@ -147,7 +147,7 @@ export function SentOrdersWorkspace({ client, branchLabel, preview, onLock, reco
           refresh={() => { setFloorRefresh(version => version + 1); void controller.refresh(); void freshness.refresh() }} />}
         {!preview && ordering && <TransferItems key={'transfer:' + reportScope} port={ordering} detail={detail}
           refresh={() => { setFloorRefresh(version => version + 1); void controller.refresh(); void freshness.refresh() }} />}
-        {!preview && ordering && <TransferItemsHistory key={'transfer-history:' + reportScope} client={ordering.client} />}
+        {!preview && ordering && <TransferItemsHistory key={'transfer-history:' + reportScope} client={ordering.client} selectedSessionId={detail?.session.tableSessionId} />}
         {inSession && <button className="workspace-back" onClick={() => { moveFocus.current = true; setEntry(null) }}>{s.backToTables}</button>}
         {receipt?.owner === client && <div className="workspace-receipt" role="status"><strong>สาขารับออร์เดอร์แล้ว</strong> · Request ID: {receipt.outcome.requestId}
           {!receipt.outcome.localApplied && <p>ข้อมูลในเครื่องยังปรับปรุงไม่ครบ กรุณาตรวจผลคำขอเดิม ห้ามสร้างออร์เดอร์ใหม่แทน</p>}

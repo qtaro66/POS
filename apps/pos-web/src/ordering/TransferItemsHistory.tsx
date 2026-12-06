@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { createOrderingClient } from '../api/orderingClient.ts'
-import type { TransferHistoryPage } from '../api/transferItemsHistoryContracts.ts'
+import { validateTransferHistoryQuery, type TransferHistoryPage, type TransferHistoryQuery } from '../api/transferItemsHistoryContracts.ts'
 
 type Client = Pick<ReturnType<typeof createOrderingClient>, 'transferItemsHistory' | 'transferNoticeStatus' | 'noticeReprintScope'>
 const money = (value: number) => value.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -31,11 +31,26 @@ function NoticeObservation({ client, requestId, sessionId }: { client: Client; r
       <p>ข้อมูลสถานะขณะอ่าน ไม่ยืนยันว่ากระดาษออกแล้ว</p></>}
   </section>
 }
-export function TransferItemsHistory({ client }: { client: Client }) {
+export function TransferItemsHistory({ client, selectedSessionId }: { client: Client; selectedSessionId?: string }) {
   const scope = JSON.stringify(client.noticeReprintScope)
-  return <HistoryScope key={scope} client={client} />
+  return <HistoryFilters key={scope} client={client} selectedSessionId={selectedSessionId} />
 }
-function HistoryScope({ client }: { client: Client }) {
+function HistoryFilters({ client, selectedSessionId }: { client: Client; selectedSessionId?: string }) {
+  const [session, setSession] = useState(''), [command, setCommand] = useState('')
+  let criteria: TransferHistoryQuery | undefined
+  try { criteria = validateTransferHistoryQuery({ ...(session === '' ? {} : { tableSessionId: session }), ...(command === '' ? {} : { commandRequestId: command }) }) } catch { /* Invalid criteria never reach transport. */ }
+  return <section aria-label="ประวัติย้ายรายการของฉันบนเครื่องนี้">
+    <h3>ประวัติย้ายรายการของฉันบนเครื่องนี้</h3>
+    <p>เฉพาะรายการที่พนักงานนี้ยืนยันจากเครื่องนี้ รวมโต๊ะที่ปิดแล้ว ประวัตินี้ไม่ส่งคำสั่งซ้ำและไม่สั่งพิมพ์</p>
+    <label>กรองตาม Session<input maxLength={128} value={session} onChange={event => setSession(event.target.value)} /></label>
+    <label>กรองตามเลขคำสั่งย้าย<input maxLength={36} value={command} onChange={event => setCommand(event.target.value)} /></label>
+    {selectedSessionId && <button onClick={() => setSession(selectedSessionId)}>ใช้ Session โต๊ะที่เลือก</button>}
+    <button disabled={!session && !command} onClick={() => { setSession(''); setCommand('') }}>ล้างตัวกรองประวัติ</button>
+    <p>Session ตรงกับต้นทางหรือปลายทาง เลขคำสั่งต้องตรงทั้งหมด ใช้ทั้งสองตัวกรองพร้อมกันได้</p>
+    {criteria ? <HistoryScope key={JSON.stringify(criteria)} client={client} criteria={criteria} /> : <><p role="alert">ตัวกรองประวัติไม่ถูกต้อง กรุณาตรวจ Session หรือ UUID เลขคำสั่ง</p><button disabled>ตรวจประวัติย้ายรายการ</button></>}
+  </section>
+}
+function HistoryScope({ client, criteria }: { client: Client; criteria: TransferHistoryQuery }) {
   type Anchor = { high: number; total: number; before: number }
   const [view, setView] = useState<{ owner: Client; loading: boolean; cursor?: string; anchor?: Anchor; page?: TransferHistoryPage; failed?: boolean }>()
   const generation = useRef(0), pending = useRef<AbortController | null>(null)
@@ -47,21 +62,19 @@ function HistoryScope({ client }: { client: Client }) {
     pending.current?.abort(); const controller = new AbortController(), epoch = ++generation.current; pending.current = controller
     setView({ owner: client, loading: true, cursor, anchor })
     try {
-      const page = await client.transferItemsHistory({ limit: 10, ...(cursor === undefined ? {} : { cursor }) }, controller.signal)
+      const page = await client.transferItemsHistory({ ...criteria, limit: 10, ...(cursor === undefined ? {} : { cursor }) }, controller.signal)
       if (anchor && (page.highWatermark !== anchor.high || page.totalCount !== anchor.total || page.items.some(item => item.sequence >= anchor.before))) throw new Error('History snapshot changed.')
       if (!controller.signal.aborted && epoch === generation.current) setView({ owner: client, loading: false, cursor, anchor, page })
     } catch { if (!controller.signal.aborted && epoch === generation.current) setView({ owner: client, loading: false, cursor, anchor, failed: true }) }
   }
-  return <section aria-label="ประวัติย้ายรายการของฉันบนเครื่องนี้">
-    <h3>ประวัติย้ายรายการของฉันบนเครื่องนี้</h3>
-    <p>เฉพาะรายการที่พนักงานนี้ยืนยันจากเครื่องนี้ รวมโต๊ะที่ปิดแล้ว ประวัตินี้ไม่ส่งคำสั่งซ้ำและไม่สั่งพิมพ์</p>
+  return <>
     <button disabled={current?.loading} onClick={() => { void read() }}>ตรวจประวัติย้ายรายการ</button>
     {current?.loading && <p role="status">กำลังอ่านประวัติย้ายรายการ…</p>}
     {current?.failed && <><p role="alert">อ่านประวัติย้ายรายการไม่ได้ กรุณาตรวจใหม่</p><button onClick={() => { void read(current.cursor) }}>ลองอ่านหน้าประวัติเดิมอีกครั้ง</button></>}
     {current?.page && <>
       <p>จำนวนคำสั่งในชุดประวัตินี้: {current.page.totalCount}</p>
       <p>เรียงตามการบันทึกล่าสุด ตรวจใหม่เพื่อรวมคำสั่งที่เพิ่มภายหลัง</p>
-      {current.page.items.length === 0 && <p>ยังไม่มีประวัติย้ายรายการของฉันบนเครื่องนี้</p>}
+      {current.page.items.length === 0 && <p>{criteria.tableSessionId !== undefined || criteria.commandRequestId !== undefined ? 'ไม่พบประวัติตรงกับตัวกรองนี้' : 'ยังไม่มีประวัติย้ายรายการของฉันบนเครื่องนี้'}</p>}
       <ol>{current.page.items.map(({ sequence, request, receipt }) => <li key={request.commandRequestId}>
         <article aria-label={'การย้าย ' + request.commandRequestId}>
           <h4>{receipt.preview.sourceTableId} → {receipt.preview.destinationTableId}</h4>
@@ -79,5 +92,5 @@ function HistoryScope({ client }: { client: Client }) {
       </li>)}</ol>
       {current.page.nextCursor !== null && <button onClick={() => { void read(current.page!.nextCursor!) }}>ดูการย้ายก่อนหน้า</button>}
     </>}
-  </section>
+  </>
 }

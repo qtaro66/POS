@@ -7,8 +7,13 @@ boundaries as [receipt recovery](branch-transfer-items-v1.md). The scope comes
 only from server identity; callers cannot choose another employee/device/Branch.
 There is no new PIN, permission grant, mutation or Mobile capability.
 
-Query parameters are optional `limit` (default10, canonical decimal integer1..20)
-and `cursor` (opaque canonical base64url, at most4096 characters). Unknown keys,
+Query parameters are optional `limit` (default10, canonical decimal integer1..20),
+`cursor` (opaque canonical base64url, at most4096 characters), `tableSessionId`
+and `commandRequestId`. Session IDs are exact nonblank normalized identifiers
+up to128 characters without controls; command IDs are canonical lowercase UUID-D.
+A session matches either captured source or destination, independent of current
+table/session status. A command ID matches exactly. Both criteria intersect;
+they never widen the authenticated owner/device scope. Unknown keys,
 duplicate values, empty/invalid cursors and noncanonical limits return400
 `InvalidTransferHistoryRequest`. Scope/cookie/limit/anchor-mismatched cursors also
 return400. An empty owner's ledger returns200 with zero counts, empty items and
@@ -36,6 +41,9 @@ Entries sort by immutable recording position descending, rather than client time
 or current table ID. A continuation freezes membership at its original upper
 bound; later accepted movements appear only on a new first-page read. The cursor
 binds owner scope, page limit, schema cookie, high watermark and preceding anchor.
+Filtered cursors additionally bind both exact criteria, including the difference
+between no filter and a session filter with identical membership. Unfiltered
+cursor scope and response fields remain compatible with existing v1 clients.
 It is an observation cursor, not an authentication token. Scope predicates apply
 before any foreign-owner data is parsed or counted. The sequence/cursor should
 not be persisted as a cross-migration identifier; commandRequestId is the durable
@@ -55,6 +63,11 @@ within the tables workspace, including when no active table is selected. It can
 therefore be opened after reload or settlement without a saved local receipt
 reference. It shows source/destination, original reason/time, moved/remaining/
 notify quantities, both historical financial summaries and session identities.
+Filter edits immediately hide the previous page and abort its pending read;
+there is no automatic request. The selected-table shortcut fills its durable
+session ID, while clearing criteria resets to an unfiltered first-page read.
+The command filter and session filter can be combined. Invalid criteria disable
+reading until corrected, and replacing the actor clears draft criteria.
 Pagination replaces the current page; refresh starts a new observation. Failed
 continuations retain their original cursor and expected snapshot for retry.
 
