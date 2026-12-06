@@ -173,6 +173,8 @@ public static class BranchOrderingEndpoints
             .Produces<BranchTransferItemsReceipt>().WithName("GetTransferItems");
         group.MapGet("/tables/transfer-items/history", TransferItemsEndpoints.History)
             .Produces<BranchTransferItemsHistoryPage>().WithName("GetTransferItemsHistory");
+        group.MapGet("/tables/transfer-items/{commandRequestId}/details", TransferItemsEndpoints.Details)
+            .Produces<BranchTransferItemDetails>().WithName("GetTransferItemDetails");
         group.MapPost("/orders", BranchOrderingHttpHandlers.SubmitAsync)
             .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBodySize))
             .Produces<BranchOrderingCommandResponse>().Produces<BranchOrderingCommandResponse>(409)

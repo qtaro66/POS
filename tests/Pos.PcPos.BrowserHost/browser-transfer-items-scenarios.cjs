@@ -1,6 +1,6 @@
 const { randomUUID } = require('node:crypto')
 async function execute({ page, setup, login, api, button, check, rows, fingerprint, result, startHost, stopHost }) {
-  const posts = [], historyReads = [], path = '/api/v1/ordering/tables/transfer-items'
+  const posts = [], historyReads = [], detailReads = [], path = '/api/v1/ordering/tables/transfer-items'
   const deferred = ['LostResponse', 'UnsentReplay', 'BranchRestart'].includes(result.Case)
   const whole = result.Case === 'WholeMoveClose'
   const paging = result.Case === 'HistoryPaging', repeated = paging || result.Case === 'RepeatedMoves', sourceQuantity = paging ? 12 : 3
@@ -10,14 +10,15 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     const pathname = new URL(request.url()).pathname
     if (request.method() === 'POST' && pathname === path) posts.push(request)
     if (request.method() === 'GET' && pathname === path + '/history') historyReads.push(request)
+    if (request.method() === 'GET' && pathname.startsWith(path + '/') && pathname.endsWith('/details')) detailReads.push(request)
   })
   async function observeHistory() {
     result.Phase = 'history-after-reload'
-    const postCount = posts.length, readCount = historyReads.length, saved = rows('transfer_items_commands')
+    const postCount = posts.length, readCount = historyReads.length, detailCount = detailReads.length, saved = rows('transfer_items_commands')
     await page.reload(); await login(setup, false)
     const history = page.getByRole('region', { name: 'ประวัติย้ายรายการของฉันบนเครื่องนี้', exact: true })
     await history.getByRole('button', { name: 'ตรวจประวัติย้ายรายการ', exact: true }).waitFor()
-    check(posts.length === postCount && historyReads.length === readCount, 'history-reload-never-posts-or-auto-reads')
+    check(posts.length === postCount && historyReads.length === readCount && detailReads.length === detailCount, 'history-reload-never-posts-or-auto-reads')
     const before = fingerprint()
     await history.getByRole('button', { name: 'ตรวจประวัติย้ายรายการ', exact: true }).click()
     await history.getByText('จำนวนคำสั่งในชุดประวัตินี้: ' + saved.length, { exact: true }).waitFor()
@@ -33,6 +34,20 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
         const amounts = ['SourceBefore', 'SourceAfter', 'DestinationBefore', 'DestinationAfter'].map(key => receipt.Preview[key].AmountDue.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
         await article.getByRole('row', { name: 'ยอดชำระ ' + amounts.join(' '), exact: true }).waitFor()
         check(!seen.has(record.request_id), 'history-displayed-frozen-totals-once'); seen.add(record.request_id)
+        const response = page.waitForResponse(value => new URL(value.url()).pathname === path + '/' + record.request_id + '/details')
+        await article.getByRole('button', { name: 'ตรวจรายละเอียดรายการที่ย้าย', exact: true }).click()
+        const received = await response; check(received.status() === 200, 'captured-item-details-accepted')
+        const body = await received.json(), snapshots = rows('transfer_items_lines').filter(line => line.request_id === record.request_id)
+        check(body.lines.length === snapshots.length, 'captured-item-details-complete')
+        const region = article.getByRole('region', { name: 'รายละเอียดรายการที่ย้าย', exact: true })
+        for (const line of body.lines) {
+          const snapshot = JSON.parse(snapshots.find(value => value.source_line_id === line.allocation.sourceOrderLineId).original_snapshot_json)
+          check(line.unitPrice === snapshot.UnitPrice && line.sellableItemId === snapshot.SellableItemId && line.fulfillmentType === snapshot.FulfillmentType && line.comment === snapshot.Comment &&
+            line.options.length === snapshot.Options.length && line.options.every((option, index) => option.optionId === snapshot.Options[index].OptionId && option.unitPrice === snapshot.Options[index].UnitPrice && option.quantityPerItem === snapshot.Options[index].QuantityPerItem && option.displayName === snapshot.Options[index].DisplayName), 'captured-item-metadata-matches-immutable-snapshot')
+          await region.getByText('ราคาสินค้าต่อหน่วยก่อนรวมตัวเลือก: ' + snapshot.UnitPrice.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' บาท', { exact: true }).waitFor()
+          await region.getByText('หมายเหตุที่บันทึก: ' + (snapshot.Comment ?? 'ไม่มี'), { exact: true }).waitFor()
+          await region.getByText((snapshot.FulfillmentType === 'DineIn' ? 'ทานที่ร้าน' : 'กลับบ้าน') + ' · ย้าย ' + line.allocation.movedQuantity + ' · เหลือ ' + line.allocation.remainingQuantity, { exact: true }).waitFor()
+        }
       }
       if (offset + 10 < ordered.length) { expectedReads++; await history.getByRole('button', { name: 'ดูการย้ายก่อนหน้า', exact: true }).click() }
     }
@@ -58,7 +73,7 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     await history.getByText('ไม่พบประวัติตรงกับตัวกรองนี้', { exact: true }).waitFor()
     check(await history.getByRole('article').count() === 0, 'history-filter-intersection-empty')
     await history.getByRole('button', { name: 'ล้างตัวกรองประวัติ', exact: true }).click()
-    check(posts.length === postCount && historyReads.length === expectedReads + 3 && fingerprint() === before, 'filtered-history-read-only-and-clear-never-reads')
+    check(posts.length === postCount && historyReads.length === expectedReads + 3 && detailReads.length === detailCount + saved.length && fingerprint() === before, 'filtered-history-and-item-details-read-only')
   }
   if (!deferred) {
     await page.locator('select[name=operation]').selectOption('open'); await page.getByLabel('เงินตั้งต้นหรือยอดนับจริง').fill('100')

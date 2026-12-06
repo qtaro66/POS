@@ -4,6 +4,8 @@ import { validateNoticeCopyIntent, validateNoticeCopyTarget, parseNoticeCopyRece
 import { validateNoticeCopiesQuery, parseNoticeCopies, type NoticeCopiesQuery } from './noticeCopiesContracts.ts'
 import { validateTransferItemsRequest, parseTransferItemsPreview, parseTransferItemsReceipt, TransferItemsRejected, type TransferItemsRequest } from './transferItemsContracts.ts'
 import { parseTransferHistory, validateTransferHistoryQuery, type TransferHistoryQuery } from './transferItemsHistoryContracts.ts'
+import { parseTransferItemDetails, validateTransferDetailsEntry } from './transferItemDetailsContracts.ts'
+import type { TransferHistoryEntry } from './transferItemsHistoryContracts.ts'
 import { validateCashHistoryPrintQuery, parseCashHistoryPrintEvidence, parseCashHistoryPrintAttempts, type CashHistoryPrintQuery, type CashHistoryPrintEvidence, type CashHistoryPrintAttemptsPage } from './cashHistoryPrintContracts.ts'
 import { parseCashHistoryShiftContext, parseCashHistoryReceiptEvidence, type CashHistoryShiftContext, type CashHistoryReceiptEvidence } from './cashHistoryContextContracts.ts'
 import { validateCashHistoryProductionQuery, isProductionSnapshotId, parseCashHistoryProductionPage, parseCashHistoryProductionDetail, type CashHistoryProductionQuery, type CashHistoryProductionPage, type CashHistoryProductionDetail } from './cashHistoryProductionContracts.ts'
@@ -344,6 +346,13 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
     },
     kitchenReprintScope: Object.freeze({ ...scope, employeeId: identity.employeeId }),
     noticeReprintScope: Object.freeze({ ...scope, employeeId: identity.employeeId }),
+    async transferItemDetails(entry: TransferHistoryEntry, signal?: AbortSignal) {
+      const owner = { ...scope, employeeId: identity.employeeId }, parent = validateTransferDetailsEntry(entry, owner)
+      const result = await request('/tables/transfer-items/' + parent.request.commandRequestId + '/details', 'GET', undefined, signal)
+      if ('status' in result && result.status === 404 && record(result.body) && result.body.schemaVersion === 1 && result.body.errorCode === 'TransferDetailsNotFound') return { kind: 'notFound' as const }
+      if (!('status' in result) || result.status !== 200) throw new Error('Transfer item evidence unavailable.')
+      return { kind: 'ok' as const, value: parseTransferItemDetails(result.body, owner, parent) }
+    },
     async transferItemsHistory(query: TransferHistoryQuery = {}, signal?: AbortSignal) {
       const selected = validateTransferHistoryQuery(query), parameters = new URLSearchParams({ limit: String(selected.limit) })
       if (selected.cursor !== undefined) parameters.set('cursor', selected.cursor)
