@@ -9,11 +9,11 @@ endpoint or Back Office UI.
 Snapshot fields remain schemaVersion=1, branchId, positive revision and employees.
 Each entry contains employeeId, active, setSoldOut, optional openStore=false,
 optional reprintKitchenOrder=false, optional manualDrawerOpen=false and optional
-applyDiscount=false. Optional
+applyDiscount=false and overrideItemPrice=false. Optional
 flags remain backward compatible with older snapshots and deny when omitted.
 
 Central configuration lives under CentralEmployeePermissions:Branches. An
-employee's optional ReprintKitchenOrder, ManualDrawerOpen and ApplyDiscount must parse as booleans when supplied;
+employee's optional ReprintKitchenOrder, ManualDrawerOpen, ApplyDiscount and OverrideItemPrice must parse as booleans when supplied;
 malformed configuration returns 503. Central suppresses all permission flags for
 inactive employees. Branch refresh uses the existing authenticated transport and
 monotonically increasing revision. New permission or revocation values require
@@ -40,3 +40,6 @@ D21.3 explicit approval is required before merge.
 
 ApplyDiscount is independent of all other capabilities and gates every line/bill
 discount set/replace/remove POST, including replay. See branch-discounts-v1.md.
+
+OverrideItemPrice is an independent default-deny capability for every accepted-line
+price replacement POST, including replay. See branch-price-overrides-v1.md.

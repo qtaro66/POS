@@ -59,7 +59,12 @@ public static class CentralBranchEmployeePermissions
             {
                 return TypedResults.StatusCode(503);
             }
-            employees.Add(new(id, active, active && setSoldOut, active && openStore, active && reprintKitchenOrder, active && manualDrawerOpen, active && applyDiscount));
+            var overrideItemPrice = false;
+            if (employee["OverrideItemPrice"] is string pricePermission && !bool.TryParse(pricePermission, out overrideItemPrice))
+            {
+                return TypedResults.StatusCode(503);
+            }
+            employees.Add(new(id, active, active && setSoldOut, active && openStore, active && reprintKitchenOrder, active && manualDrawerOpen, active && applyDiscount, active && overrideItemPrice));
         }
 
         return TypedResults.Ok(new BranchEmployeePermissionSnapshot(1, identity.BranchId, revision, employees));

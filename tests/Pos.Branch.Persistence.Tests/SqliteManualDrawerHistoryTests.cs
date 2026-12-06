@@ -69,7 +69,7 @@ public sealed partial class SqliteManualDrawerHistoryTests : IDisposable
         var second = await History(restarted, 2, first.NextCursor);
         Assert.Equal(new[] { Request(2), Request(1) }, second.Items.Select(item => item.Receipt.RequestId));
         Assert.Null(second.NextCursor); Assert.Equal(before, await Business());
-        Assert.Equal("47", await Scalar("PRAGMA user_version;"));
+        Assert.Equal("48", await Scalar("PRAGMA user_version;"));
     }
 
     [Fact]

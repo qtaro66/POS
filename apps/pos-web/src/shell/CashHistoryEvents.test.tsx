@@ -23,6 +23,12 @@ it('shows discount change evidence', async () => {
   expect(await screen.findByRole('heading', { name: 'ปรับส่วนลด' })).toBeDefined()
   expect(screen.getByText(/รหัสโต๊ะเดิม A01 → A01/)).toBeDefined()
 })
+it('shows price override evidence', async () => {
+  const event = sessionEvidence('price-audit'); event.session = { ...event.session!, action: 'OverrideItemPrice', currentTableId: 'A01' }
+  render(<CashHistoryEvents {...props} read={reader().mockResolvedValue(ok(eventPage('Session', [event])))} />)
+  expect(await screen.findByRole('heading', { name: 'เปลี่ยนราคาสินค้า' })).toBeDefined()
+  expect(screen.getByText(/รหัสโต๊ะเดิม A01 → A01/)).toBeDefined()
+})
 
 it('releases interrupted continuation state when its reader is replaced', async () => {
   let finish!: (value: QueryResult<CashHistoryEventPage>) => void

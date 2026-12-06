@@ -16,5 +16,6 @@ public enum TableSessionAction
     CancelBill,
     CloseTable,
     TransferItems,
-    ApplyDiscount
+    ApplyDiscount,
+    OverrideItemPrice
 }

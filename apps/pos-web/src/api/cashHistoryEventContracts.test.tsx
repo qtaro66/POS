@@ -13,6 +13,11 @@ it('accepts ApplyDiscount session evidence', () => {
   const parsed = parseCashHistoryEventPage(eventPage('Session', [event]), 'branch', 'CASH-1', {}, 'SESSION-1')
   expect(parsed.events[0].session?.action).toBe('ApplyDiscount'); expect(parsed.events[0].session?.currentTableId).toBe('A01')
 })
+it('accepts OverrideItemPrice session evidence', () => {
+  const event = sessionEvidence('price-audit'); event.session = { ...event.session!, action: 'OverrideItemPrice', currentTableId: 'A01' }
+  const parsed = parseCashHistoryEventPage(eventPage('Session', [event]), 'branch', 'CASH-1', {}, 'SESSION-1')
+  expect(parsed.events[0].session?.action).toBe('OverrideItemPrice'); expect(parsed.events[0].session?.currentTableId).toBe('A01')
+})
 
 it('authenticates encoded evidence GETs, binds cursor/source and never sends a body', async () => {
   const fetcher = vi.fn(async (url: string | URL | Request) => new Response(JSON.stringify(eventPage(new URL(String(url)).searchParams.get('source') === 'Cancellation' ? 'Cancellation' : 'Session')), { headers: { 'Content-Type': 'application/json' } }))
