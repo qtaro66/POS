@@ -1,3 +1,4 @@
+import { validatePriceOverrideCommand, parsePriceOverrideReceipt, PriceOverrideRejected, type PriceOverrideCommand } from './priceOverrideContracts.ts'
 import { validateDiscountCommand, parseDiscountReceipt, DiscountRejected, type DiscountCommand } from './discountContracts.ts'
 import { snapshotTransferSelections, parseTransferNoticeStatus, parseTransferNoticeInspection, isTransferNoticeIdentifier, type TransferNotificationSelection } from './transferNoticeContracts.ts'
 import { parseTransferNoticeAttempts, validateTransferNoticeAttemptsQuery, type TransferNoticeAttemptsQuery } from './transferNoticeAttemptsContracts.ts'
@@ -362,6 +363,21 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
       const result = await request('/tables/transfer-items/history?' + parameters, 'GET', undefined, signal)
       if (!('status' in result) || result.status !== 200) throw new Error('Transfer history unavailable.')
       return parseTransferHistory(result.body, { ...scope, employeeId: identity.employeeId }, selected)
+    },
+    async overrideItemPrice(value: PriceOverrideCommand, pin: string, signal?: AbortSignal) {
+      const command = validatePriceOverrideCommand(value)
+      requireValid(typeof pin === 'string' && pin.length > 0 && pin.length <= 128)
+      const result = await request('/tables/price-overrides', 'POST', JSON.stringify({ command, pin }), signal)
+      if ('status' in result && [401, 403].includes(result.status)) throw new PriceOverrideRejected(result.status === 401 ? 'InvalidPin' : 'PermissionDenied')
+      if ('status' in result && result.status === 409 && record(result.body) && result.body.schemaVersion === 1 && ['TableSessionNotFound', 'InvalidTableSessionState', 'TableVersionConflict', 'InvalidPriceOverrideTarget'].includes(String(result.body.errorCode))) throw new PriceOverrideRejected(String(result.body.errorCode), true)
+      if (!('status' in result) || result.status !== 200) throw new Error('Price outcome unconfirmed.')
+      return parsePriceOverrideReceipt(result.body, { ...scope, employeeId: identity.employeeId }, command)
+    },
+    async readPriceOverride(value: PriceOverrideCommand, signal?: AbortSignal) {
+      const command = validatePriceOverrideCommand(value), result = await request('/tables/price-overrides/' + command.commandRequestId, 'GET', undefined, signal)
+      if ('status' in result && result.status === 404 && record(result.body) && result.body.schemaVersion === 1 && result.body.errorCode === 'PriceOverrideNotFound') return { kind: 'notFound' as const }
+      if (!('status' in result) || result.status !== 200) throw new Error('Price recovery unavailable.')
+      return { kind: 'ok' as const, value: parsePriceOverrideReceipt(result.body, { ...scope, employeeId: identity.employeeId }, command) }
     },
     async applyDiscount(value: DiscountCommand, pin: string, signal?: AbortSignal) {
       const command = validateDiscountCommand(value)
