@@ -7,7 +7,8 @@ const { tmpdir } = require('node:os')
 const { existsSync } = require('node:fs')
 const { realpath, lstat, rm } = require('node:fs/promises')
 const { once } = require('node:events')
-const cases = ['Flow', 'LostResponse', 'UnsentReplay', 'BranchRestart', 'WholeMoveClose', 'RepeatedMoves', 'StalePreview', 'DuplicateReplay', 'HistoryPaging']
+const chainCases = ['OnwardTransfer', 'ReturnTransfer', 'OnwardLostResponse', 'OnwardBranchRestart']
+const cases = ['Flow', 'LostResponse', 'UnsentReplay', 'BranchRestart', 'WholeMoveClose', 'RepeatedMoves', 'StalePreview', 'DuplicateReplay', 'HistoryPaging', ...chainCases]
 const origin = 'https://127.0.0.1:17443'
 async function bounded(promise) {
   let timer
@@ -35,7 +36,7 @@ async function run(dist, caseName) {
   function rows(name) { return read(db => db.prepare('SELECT * FROM "' + name + '" ORDER BY rowid').all()) }
   async function startHost() {
     const child = spawn('dotnet', [resolve(__dirname, 'bin/Debug/net10.0/Pos.PcPos.BrowserHost.dll'), resolve(dist), fixtureId],
-      { windowsHide: true, env: { ...process.env, POS_BROWSER_HISTORY_FIXTURE: '0', POS_BROWSER_NOTICE_COPY_FIXTURE: '1', POS_BROWSER_REPRINT_FIXTURE: '0', POS_BROWSER_REPRINT_HISTORY_FIXTURE: '0', POS_BROWSER_ALTERNATE_BRANCH: '0', POS_BROWSER_DRAWER_READINESS_FIXTURE: '0', POS_BROWSER_DRAWER_QUEUE_FIXTURE: '0' }, stdio: ['ignore', 'pipe', 'pipe'] })
+      { windowsHide: true, env: { ...process.env, POS_BROWSER_HISTORY_FIXTURE: '0', POS_BROWSER_NOTICE_COPY_FIXTURE: '1', POS_BROWSER_TRANSFER_CHAIN_FIXTURE: chainCases.includes(caseName) ? '1' : '0', POS_BROWSER_REPRINT_FIXTURE: '0', POS_BROWSER_REPRINT_HISTORY_FIXTURE: '0', POS_BROWSER_ALTERNATE_BRANCH: '0', POS_BROWSER_DRAWER_READINESS_FIXTURE: '0', POS_BROWSER_DRAWER_QUEUE_FIXTURE: '0' }, stdio: ['ignore', 'pipe', 'pipe'] })
     host = { child, closed: once(child, 'close').catch(() => []) }
     return bounded(new Promise(done => {
       let pin, pairing, secondPairing
@@ -69,7 +70,7 @@ async function run(dist, caseName) {
     page = await context.newPage(); page.setDefaultTimeout(20000); page.on('pageerror', () => errors.push(1))
     page.on('request', request => { if (new URL(request.url()).pathname.startsWith('/api/v1/ordering/')) headersPromise = request.allHeaders().then(all => ({ authorization: all.authorization, 'x-pos-employee-session': all['x-pos-employee-session'] })) })
     const execute = async () => {
-      await require('./browser-transfer-items-scenarios.cjs').execute({ page, browser, setup, login, api, button, check, rows, fingerprint, result, origin, startHost, stopHost })
+      await require(chainCases.includes(caseName) ? './browser-transfer-chain-scenarios.cjs' : './browser-transfer-items-scenarios.cjs').execute({ page, browser, setup, login, api, button, check, rows, fingerprint, result, origin, startHost, stopHost })
       check(!errors.length && !external.length, 'isolated-browser')
     }
     await Promise.race([execute(), new Promise((_, reject) => { watchdog = setTimeout(() => reject(new Error()), 180000) })])
