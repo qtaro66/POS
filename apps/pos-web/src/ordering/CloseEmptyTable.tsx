@@ -25,7 +25,8 @@ export function CloseEmptyTable({ port, detail, refresh }: { port: OrderingEntry
     return () => { active = false; owner.current = null }
   }, [recovery])
   const eligible = detail?.session.status === 'Ordering' && !detail.hasOpenCancellationRequest && (detail.billPreviewTotals === null || detail.billPreviewTotals.netTotal === 0)
-    && detail.batches.every(batch => batch.lines.every(line => line.activeQuantity === 0 && line.status === 'Cancelled'))
+    && detail.batches.every(batch => batch.lines.every(line => line.activeQuantity === 0 &&
+      (line.status === 'Cancelled' || line.status === 'Active' && (line.transferredQuantity ?? 0) > 0)))
   const confirmationKey = JSON.stringify([detail?.session.tableSessionId, detail?.session.tableVersion, reason.trim()])
   const confirmed = confirm === confirmationKey
   async function run(mode: 'send' | 'check' | 'retry', row?: JournalEntry) {

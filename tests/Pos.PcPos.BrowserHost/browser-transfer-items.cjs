@@ -7,7 +7,7 @@ const { tmpdir } = require('node:os')
 const { existsSync } = require('node:fs')
 const { realpath, lstat, rm } = require('node:fs/promises')
 const { once } = require('node:events')
-const cases = ['Flow', 'LostResponse', 'UnsentReplay', 'BranchRestart']
+const cases = ['Flow', 'LostResponse', 'UnsentReplay', 'BranchRestart', 'WholeMoveClose', 'RepeatedMoves', 'StalePreview', 'DuplicateReplay']
 const origin = 'https://127.0.0.1:17443'
 async function bounded(promise) {
   let timer
@@ -28,7 +28,9 @@ async function run(dist, caseName) {
     return read(db => createHash('sha256').update(JSON.stringify(['cash_sales', 'table_sessions', 'table_session_audit', 'command_receipts',
       'order_batches', 'order_lines', 'production_order_snapshots', 'print_jobs', 'print_attempts', 'rendered_print_payloads',
       'store_lifecycle_commands', 'store_lifecycle_sessions', 'store_lifecycle_cash_snapshots', 'cloud_sync_outbox', 'printer_profiles',
-      'kitchen_reprint_snapshots', 'kitchen_reprint_requests', 'kitchen_reprint_audit'].map(name => [name, db.prepare('SELECT * FROM "' + name + '" ORDER BY rowid').all()]))).digest('hex'))
+      'kitchen_reprint_snapshots', 'kitchen_reprint_requests', 'kitchen_reprint_audit',
+      'transfer_items_commands', 'transfer_items_lines', 'transfer_notice_events', 'transfer_notice_outbox',
+      'transfer_notice_attempts', 'change_table_requests'].map(name => [name, db.prepare('SELECT * FROM "' + name + '" ORDER BY rowid').all()]))).digest('hex'))
   }
   function rows(name) { return read(db => db.prepare('SELECT * FROM "' + name + '" ORDER BY rowid').all()) }
   async function startHost() {
