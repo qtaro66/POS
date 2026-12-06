@@ -9,6 +9,8 @@ come from the server. No fresh PIN or Mobile route is introduced.
 - `POST /tables/transfer-items`: commit the exact acknowledged preview.
 - `GET /tables/transfer-items/{commandRequestId}`: recover a committed receipt
   for the exact Branch/requester/device; foreign or absent receipts return404.
+- `GET /tables/transfer-items/history`: [paged personal device history](branch-transfer-items-history-v1.md)
+  over accepted immutable requests/receipts, including closed sessions.
 
 Both POSTs accept schemaVersion1, canonical lowercase UUID-D commandRequestId,
 sourceSessionId/sourceVersion, destinationSessionId/destinationVersion, a

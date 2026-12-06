@@ -1,10 +1,38 @@
 const { randomUUID } = require('node:crypto')
 async function execute({ page, setup, login, api, button, check, rows, fingerprint, result, startHost, stopHost }) {
-  const posts = [], path = '/api/v1/ordering/tables/transfer-items'
+  const posts = [], historyReads = [], path = '/api/v1/ordering/tables/transfer-items'
   const deferred = ['LostResponse', 'UnsentReplay', 'BranchRestart'].includes(result.Case)
   const whole = result.Case === 'WholeMoveClose'
   result.Phase = 'login'; await login(setup, true)
-  page.on('request', request => { if (request.method() === 'POST' && new URL(request.url()).pathname === path) posts.push(request) })
+  page.on('request', request => {
+    const pathname = new URL(request.url()).pathname
+    if (request.method() === 'POST' && pathname === path) posts.push(request)
+    if (request.method() === 'GET' && pathname === path + '/history') historyReads.push(request)
+  })
+  async function observeHistory() {
+    result.Phase = 'history-after-reload'
+    const postCount = posts.length, readCount = historyReads.length, saved = rows('transfer_items_commands')
+    await page.reload(); await login(setup, false)
+    const history = page.getByRole('region', { name: 'ประวัติย้ายรายการของฉันบนเครื่องนี้', exact: true })
+    await history.getByRole('button', { name: 'ตรวจประวัติย้ายรายการ', exact: true }).waitFor()
+    check(posts.length === postCount && historyReads.length === readCount, 'history-reload-never-posts-or-auto-reads')
+    const before = fingerprint()
+    await history.getByRole('button', { name: 'ตรวจประวัติย้ายรายการ', exact: true }).click()
+    await history.getByText('จำนวนคำสั่งในชุดประวัตินี้: ' + saved.length, { exact: true }).waitFor()
+    check(await history.getByRole('article').count() === saved.length, 'history-complete-after-reload')
+    for (const record of saved) {
+      const article = history.getByRole('article', { name: 'การย้าย ' + record.request_id, exact: true }), receipt = JSON.parse(record.receipt_json)
+      await article.getByRole('heading', { name: 'A01 → A02', exact: true }).waitFor()
+      const amounts = ['SourceBefore', 'SourceAfter', 'DestinationBefore', 'DestinationAfter'].map(key => receipt.Preview[key].AmountDue.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
+      await article.getByRole('row', { name: 'ยอดชำระ ' + amounts.join(' '), exact: true }).waitFor()
+      check(true, 'history-displayed-frozen-totals')
+    }
+    const first = history.getByRole('article').first()
+    await first.getByRole('button', { name: 'ตรวจใบแจ้งของประวัตินี้', exact: true }).click()
+    await first.getByText('แคชเชียร์: รอส่งพิมพ์', { exact: true }).waitFor()
+    check(posts.length === postCount && historyReads.length === readCount + 1 && fingerprint() === before, 'history-and-notice-observation-read-only')
+    check(await history.getByRole('button', { name: /ยืนยัน|ส่งซ้ำ|พิมพ์/ }).count() === 0, 'history-no-command-or-print-controls')
+  }
   if (!deferred) {
     await page.locator('select[name=operation]').selectOption('open'); await page.getByLabel('เงินตั้งต้นหรือยอดนับจริง').fill('100')
     await page.getByLabel('ยืนยัน PIN').fill(setup.pin); await button('บันทึกกะทดสอบ').click(); await page.getByText('เปิดกะทดสอบแล้ว', { exact: true }).waitFor()
@@ -53,6 +81,7 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     check(rows('transfer_items_commands').length === 1 && rows('transfer_items_lines').length === 1, 'only-competing-command-committed')
     check(rows('order_lines').find(line => line.table_session_id === source).active_quantity === 2 && rows('order_lines').find(line => line.table_session_id === destination).active_quantity === 1, 'stale-preserves-competing-quantities')
     check(rows('table_sessions').every(session => session.version === 2 && session.status === 'Ordering') && rows('transfer_notice_events').length === 1 && rows('transfer_notice_outbox').length === 2, 'stale-preserves-versions-and-notices')
+    await observeHistory()
     check(JSON.stringify(rows('production_order_snapshots')) === production && rows('transfer_notice_attempts').length === 0 && rows('print_attempts').length === 0 && rows('manual_drawer_events').length === 0, 'stale-no-production-or-hardware')
     result.State = 'Passed'; result.Phase = 'completed'; result.TransferInvariantsPreserved = true; result.HardwareFree = true
     return
@@ -146,6 +175,7 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     check(rows('cash_sales').length === bills.length && rows('cash_sales').reduce((sum, sale) => sum + JSON.parse(sale.result_json).AppliedAmount, 0) === 300, 'cash-total-conserved')
     check(rows('table_sessions').filter(session => session.status === 'Completed').length === bills.length, 'resulting-cash-bills-completed')
   }
+  await observeHistory()
   check(JSON.stringify(rows('production_order_snapshots')) === production && rows('transfer_notice_attempts').length === 0 && rows('print_attempts').length === 0 && rows('manual_drawer_events').length === 0, 'no-production-replacement-or-hardware')
   result.State = 'Passed'; result.Phase = 'completed'; result.TransferInvariantsPreserved = true; result.HardwareFree = true
 }

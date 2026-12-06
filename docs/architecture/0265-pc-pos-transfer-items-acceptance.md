@@ -50,6 +50,10 @@ frozen billing policies remain covered by the domain/API tests from the feature;
 the browser fixture uses its unchanged undiscounted menu and is not evidence of
 physical hardware or a new tax/discount policy.
 
+The [history investigation extension](0266-pc-pos-transfer-items-history.md) adds
+reload/explicit owned-history reads, captured-total comparison and read-only
+notice observation to each of these eight cases, with no additional case names.
+
 Reports retain commit and clean-tree identity, selected/attempted/passed counts,
 case phase, assertion count, Edge version and hardware/transfer invariants. The
 wrapper rejects unknown or duplicate case names, stops on failure, validates

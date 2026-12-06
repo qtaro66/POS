@@ -3,6 +3,7 @@ import { parseTransferNoticeAttempts, validateTransferNoticeAttemptsQuery, type 
 import { validateNoticeCopyIntent, validateNoticeCopyTarget, parseNoticeCopyReceipt, parseNoticeCopyStatus, isNoticeCopyCommandId, type NoticeCopyTarget, type NoticeCopyIntent } from './noticeReprintContracts.ts'
 import { validateNoticeCopiesQuery, parseNoticeCopies, type NoticeCopiesQuery } from './noticeCopiesContracts.ts'
 import { validateTransferItemsRequest, parseTransferItemsPreview, parseTransferItemsReceipt, TransferItemsRejected, type TransferItemsRequest } from './transferItemsContracts.ts'
+import { parseTransferHistory, validateTransferHistoryQuery, type TransferHistoryQuery } from './transferItemsHistoryContracts.ts'
 import { validateCashHistoryPrintQuery, parseCashHistoryPrintEvidence, parseCashHistoryPrintAttempts, type CashHistoryPrintQuery, type CashHistoryPrintEvidence, type CashHistoryPrintAttemptsPage } from './cashHistoryPrintContracts.ts'
 import { parseCashHistoryShiftContext, parseCashHistoryReceiptEvidence, type CashHistoryShiftContext, type CashHistoryReceiptEvidence } from './cashHistoryContextContracts.ts'
 import { validateCashHistoryProductionQuery, isProductionSnapshotId, parseCashHistoryProductionPage, parseCashHistoryProductionDetail, type CashHistoryProductionQuery, type CashHistoryProductionPage, type CashHistoryProductionDetail } from './cashHistoryProductionContracts.ts'
@@ -343,6 +344,13 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
     },
     kitchenReprintScope: Object.freeze({ ...scope, employeeId: identity.employeeId }),
     noticeReprintScope: Object.freeze({ ...scope, employeeId: identity.employeeId }),
+    async transferItemsHistory(query: TransferHistoryQuery = {}, signal?: AbortSignal) {
+      const selected = validateTransferHistoryQuery(query), parameters = new URLSearchParams({ limit: String(selected.limit) })
+      if (selected.cursor !== undefined) parameters.set('cursor', selected.cursor)
+      const result = await request('/tables/transfer-items/history?' + parameters, 'GET', undefined, signal)
+      if (!('status' in result) || result.status !== 200) throw new Error('Transfer history unavailable.')
+      return parseTransferHistory(result.body, { ...scope, employeeId: identity.employeeId }, selected)
+    },
     async previewTransferItems(value: TransferItemsRequest, signal?: AbortSignal) {
       const body = validateTransferItemsRequest(value)
       const result = await request('/tables/transfer-items/preview', 'POST', JSON.stringify(body), signal)
