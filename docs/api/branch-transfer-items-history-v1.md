@@ -78,6 +78,10 @@ control, never writes the recovery journal and never automatically reads/posts
 on reload. Unknown remains uncertain; status is not proof of paper output.
 Changing actor/client scope aborts in-flight reads and hides prior evidence.
 
+Each article also offers [captured item details](branch-transfer-item-details-v1.md)
+for immutable prices/options, note, fulfillment and parent-fragment discount
+allocations. These are explicit owner-scoped reads with no replay or print action.
+
 This is personal device-scoped investigation, not Branch-wide audit search or
 cross-terminal history. Payment, printing, stock, policy and recovery behavior
 remain unchanged. D21.3 approval is required before merge for the new contract

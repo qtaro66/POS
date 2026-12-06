@@ -57,6 +57,10 @@ notice observation. The [filter/paging extension](0267-pc-pos-transfer-history-f
 adds exact-filter/empty-intersection checks to every case and the ninth HistoryPaging
 case. Its cash fixture total is1200; the original eight cases retain300.
 
+The [item-evidence extension](0268-pc-pos-transfer-item-evidence.md) reads every
+displayed history entry's captured item details and verifies metadata/rendered
+price/note/fulfillment against immutable snapshots without side effects.
+
 Reports retain commit and clean-tree identity, selected/attempted/passed counts,
 case phase, assertion count, Edge version and hardware/transfer invariants. The
 wrapper rejects unknown or duplicate case names, stops on failure, validates

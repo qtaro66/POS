@@ -10,6 +10,19 @@ namespace Pos.Branch.Api.Ordering;
 
 public static class TransferItemsEndpoints
 {
+    public static async Task<IResult> Details(ClaimsPrincipal principal, string commandRequestId, HttpContext context, BranchOrderingRuntime runtime, CancellationToken token)
+    {
+        if (!AuthenticatedBranchRequestIdentityResolver.TryResolve(principal, out var identity)) return TypedResults.Unauthorized();
+        if (!AuthenticatedBranchRequestIdentityResolver.TryGetProvisionedDeviceRole(principal, out var role) || role != "PcPos") return TypedResults.StatusCode(403);
+        if (context.Request.Query.Count != 0 || !Guid.TryParseExact(commandRequestId, "D", out var id) || id.ToString("D") != commandRequestId) return Error(400, "InvalidTransferDetailsRequest");
+        try
+        {
+            var details = await runtime.TableCommands.ReadTransferItemDetailsAsync(identity.BranchId, identity.DeviceId, identity.EmployeeId, commandRequestId, token);
+            return details is null ? Error(404, "TransferDetailsNotFound") : TypedResults.Ok(details);
+        }
+        catch (Exception error) when (error is SqliteException or InvalidDataException or JsonException or InvalidOperationException or ArgumentException or FormatException or OverflowException or KeyNotFoundException)
+        { return Error(503, "TransferDetailsUnavailable"); }
+    }
     public static async Task<IResult> History(ClaimsPrincipal principal, HttpContext context, BranchOrderingRuntime runtime, CancellationToken token)
     {
         if (!AuthenticatedBranchRequestIdentityResolver.TryResolve(principal, out var identity)) return TypedResults.Unauthorized();

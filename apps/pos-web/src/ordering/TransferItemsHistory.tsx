@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { createOrderingClient } from '../api/orderingClient.ts'
 import { validateTransferHistoryQuery, type TransferHistoryPage, type TransferHistoryQuery } from '../api/transferItemsHistoryContracts.ts'
+import { TransferItemDetails } from './TransferItemDetails.tsx'
 
-type Client = Pick<ReturnType<typeof createOrderingClient>, 'transferItemsHistory' | 'transferNoticeStatus' | 'noticeReprintScope'>
+type Client = Pick<ReturnType<typeof createOrderingClient>, 'transferItemsHistory' | 'transferNoticeStatus' | 'noticeReprintScope' | 'transferItemDetails'>
 const money = (value: number) => value.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const statusLabels = { PrintQueued: 'รอส่งพิมพ์', Dispatching: 'กำลังส่งงาน', PrintDispatched: 'ส่งงานแล้ว ยังไม่ยืนยันใบพิมพ์', Failed: 'ส่งไม่สำเร็จ', Unknown: 'ไม่ทราบผล ห้ามส่งซ้ำเอง', Completed: 'งานเสร็จตามสถานะที่บันทึก' }
 function NoticeObservation({ client, requestId, sessionId }: { client: Client; requestId: string; sessionId: string }) {
@@ -75,7 +76,7 @@ function HistoryScope({ client, criteria }: { client: Client; criteria: Transfer
       <p>จำนวนคำสั่งในชุดประวัตินี้: {current.page.totalCount}</p>
       <p>เรียงตามการบันทึกล่าสุด ตรวจใหม่เพื่อรวมคำสั่งที่เพิ่มภายหลัง</p>
       {current.page.items.length === 0 && <p>{criteria.tableSessionId !== undefined || criteria.commandRequestId !== undefined ? 'ไม่พบประวัติตรงกับตัวกรองนี้' : 'ยังไม่มีประวัติย้ายรายการของฉันบนเครื่องนี้'}</p>}
-      <ol>{current.page.items.map(({ sequence, request, receipt }) => <li key={request.commandRequestId}>
+      <ol>{current.page.items.map(entry => { const { sequence, request, receipt } = entry; return <li key={request.commandRequestId}>
         <article aria-label={'การย้าย ' + request.commandRequestId}>
           <h4>{receipt.preview.sourceTableId} → {receipt.preview.destinationTableId}</h4>
           <p>คำสั่ง: {request.commandRequestId} · ลำดับบันทึก {sequence}</p><p>เหตุผล: {request.reason}</p>
@@ -87,9 +88,10 @@ function HistoryScope({ client, criteria }: { client: Client; criteria: Transfer
             {([['itemGrossAmount', 'ยอดสินค้า'], ['lineDiscountAmount', 'ส่วนลดรายการ'], ['billDiscountAmount', 'ส่วนลดท้ายบิล'], ['serviceChargeAmount', 'Service Charge'], ['vatInclusiveAmount', 'VAT รวมในยอด'], ['roundingAdjustment', 'เศษปัดลง'], ['amountDue', 'ยอดชำระ']] as const).map(([key, label]) => <tr key={key}><th scope="row">{label}</th>{[receipt.preview.sourceBefore, receipt.preview.sourceAfter, receipt.preview.destinationBefore, receipt.preview.destinationAfter].map((totals, index) => <td key={index}>{money(totals[key])}</td>)}</tr>)}
           </tbody></table>
           <p>ยอด ณ เวลาย้าย ไม่ใช่ยอดปัจจุบันของโต๊ะ</p>
+          <TransferItemDetails client={client} entry={entry} />
           <NoticeObservation key={request.commandRequestId} client={client} requestId={request.commandRequestId} sessionId={request.sourceSessionId} />
         </article>
-      </li>)}</ol>
+      </li> })}</ol>
       {current.page.nextCursor !== null && <button onClick={() => { void read(current.page!.nextCursor!) }}>ดูการย้ายก่อนหน้า</button>}
     </>}
   </>
