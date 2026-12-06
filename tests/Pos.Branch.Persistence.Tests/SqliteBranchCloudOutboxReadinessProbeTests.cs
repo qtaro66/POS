@@ -15,13 +15,13 @@ public sealed class SqliteBranchCloudOutboxReadinessProbeTests
         var result = probe.Check(database.Path);
 
         Assert.True(result.IsReady);
-        Assert.Equal(46, result.ActualSchemaVersion);
+        Assert.Equal(47, result.ActualSchemaVersion);
         Assert.True(result.CloudSyncOutboxPresent);
         Assert.True(result.DeliveryFailuresPresent);
         Assert.Empty(result.MissingOutboxColumns);
         Assert.Empty(result.MissingDeliveryFailureColumns);
         Assert.Null(result.ErrorCode);
-        Assert.Equal(46, probe.ExpectedSchemaVersion);
+        Assert.Equal(47, probe.ExpectedSchemaVersion);
     }
 
     [Fact]
@@ -149,7 +149,7 @@ public sealed class SqliteBranchCloudOutboxReadinessProbeTests
             new SqliteTableSessionCommandStore(Path).InitializeAsync();
 
         public Task CreateEmptyCurrentVersionAsync() =>
-            ExecuteAsync("PRAGMA user_version = 46;", create: true);
+            ExecuteAsync("PRAGMA user_version = 47;", create: true);
 
         public Task CreatePartialSchemaAsync(
             bool includeOutboxLeaseExpiry,
@@ -182,7 +182,7 @@ public sealed class SqliteBranchCloudOutboxReadinessProbeTests
 
             return ExecuteAsync(
                 $$"""
-                PRAGMA user_version = 46;
+                PRAGMA user_version = 47;
                 CREATE TABLE cloud_sync_outbox (
                     outbox_id TEXT PRIMARY KEY,
                     branch_id TEXT NOT NULL,

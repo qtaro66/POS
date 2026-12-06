@@ -7,4 +7,4 @@ public sealed record BranchEmployeePermissionSnapshot(
     IReadOnlyList<BranchEmployeePermissionEntry> Employees);
 
 public sealed record BranchEmployeePermissionEntry(string EmployeeId, bool Active, bool SetSoldOut,
-    bool OpenStore = false, bool ReprintKitchenOrder = false, bool ManualDrawerOpen = false);
+    bool OpenStore = false, bool ReprintKitchenOrder = false, bool ManualDrawerOpen = false, bool ApplyDiscount = false);

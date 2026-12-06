@@ -132,7 +132,7 @@ public sealed partial class SqliteTableSessionCommandStoreTests
         var first = await Service(store).ChangeTableAsync(Move());
         await db.ExecuteAsync("DROP TABLE transfer_notice_outbox; DROP TABLE transfer_notice_events; DROP TABLE transfer_notice_sequences; PRAGMA user_version=41;");
         await store.InitializeAsync(); await store.InitializeAsync();
-        Assert.Equal(46L, await db.ScalarAsync<long>("PRAGMA user_version;"));
+        Assert.Equal(47L, await db.ScalarAsync<long>("PRAGMA user_version;"));
         Assert.Equal(first, await Service(store).ChangeTableAsync(Move()));
         Assert.Equal(0L, await db.ScalarAsync<long>("SELECT COUNT(*) FROM transfer_notice_events;"));
         Assert.True(SqliteBranchOrderingReadinessProbe.IsReady(db.Path));
