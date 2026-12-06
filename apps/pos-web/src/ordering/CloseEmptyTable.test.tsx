@@ -31,6 +31,28 @@ async function confirm(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: 'ยืนยันปิดโต๊ะว่าง' }))
 }
 describe('close empty table and global recovery', () => {
+  it('allows explicit closure of transferred-out rows while preserving their Active history', async () => {
+    const h = harness([json(receipt())]), refresh = vi.fn(), user = userEvent.setup()
+    const batch = previewDetail().batches[0]!, original = batch.lines[0]!
+    const line = { ...original, activeQuantity: 0, transferredQuantity: original.originalQuantity, activeGrossAmount: 0, activeDiscountAmount: 0, activeNetAmount: 0 }
+    const detail = { ...empty, batches: [{ ...batch, activeGrossAmount: 0, activeLineDiscountAmount: 0, activeItemNetAmount: 0, lines: [line] }] }
+    render(<CloseEmptyTable port={h.port} detail={detail} refresh={refresh} />)
+    await confirm(user)
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce())
+    expect(h.calls).toHaveLength(1); expect(line.status).toBe('Active')
+    expect(JSON.parse(h.calls[0].init.body as string).expectedVersion).toBe(1)
+  })
+  it('keeps active zero rows without transfer evidence and partially moved rows ineligible', async () => {
+    const h = harness(), batch = previewDetail().batches[0]!, original = batch.lines[0]!
+    const zero = { ...original, activeQuantity: 0, activeGrossAmount: 0, activeDiscountAmount: 0, activeNetAmount: 0 }
+    const detail = { ...empty, batches: [{ ...batch, lines: [zero] }] }
+    const view = render(<CloseEmptyTable port={h.port} detail={empty} refresh={vi.fn()} />)
+    await screen.findByLabelText('เหตุผลปิดโต๊ะ')
+    view.rerender(<CloseEmptyTable port={h.port} detail={detail} refresh={vi.fn()} />)
+    expect(screen.queryByLabelText('เหตุผลปิดโต๊ะ')).toBeNull()
+    view.rerender(<CloseEmptyTable port={h.port} detail={{ ...detail, batches: [{ ...batch, lines: [{ ...zero, activeQuantity: 1, transferredQuantity: 1 }] }] }} refresh={vi.fn()} />)
+    expect(screen.queryByLabelText('เหตุผลปิดโต๊ะ')).toBeNull(); expect(h.calls).toHaveLength(0)
+  })
   it('preserves an unsent local basket and blocks close before allocating a request', async () => {
     const h = harness(), user = userEvent.setup(), baskets = createBasketStore(h.port.factory)
     const scope = { ...h.port.client.scope, employeeId: h.port.client.employeeId, tableSessionId: 'SESSION' }

@@ -1,13 +1,13 @@
 [CmdletBinding()]
 param(
-    [ValidateNotNullOrEmpty()][string[]]$Cases = @('Flow', 'LostResponse', 'UnsentReplay', 'BranchRestart'),
+    [ValidateNotNullOrEmpty()][string[]]$Cases = @('Flow', 'LostResponse', 'UnsentReplay', 'BranchRestart', 'WholeMoveClose', 'RepeatedMoves', 'StalePreview', 'DuplicateReplay'),
     [switch]$ListCases,
     [ValidateNotNullOrEmpty()][string]$ReportPath
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$allowed = @('Flow', 'LostResponse', 'UnsentReplay', 'BranchRestart')
+$allowed = @('Flow', 'LostResponse', 'UnsentReplay', 'BranchRestart', 'WholeMoveClose', 'RepeatedMoves', 'StalePreview', 'DuplicateReplay')
 if (-not $Cases.Count -or @($Cases | Where-Object { $_ -cnotin $allowed }).Count -or
     @($Cases | Select-Object -Unique).Count -ne $Cases.Count) { throw 'Select unique canonical transfer items cases.' }
 if ($ListCases) { $Cases; return }

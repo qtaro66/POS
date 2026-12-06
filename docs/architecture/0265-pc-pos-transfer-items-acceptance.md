@@ -1,0 +1,59 @@
+# TransferItems browser acceptance matrix
+
+This extends [the TransferItems implementation](0264-pc-pos-transfer-items.md)
+without changing its contracts, schema or confirmed business rules. Whole-move
+acceptance exposed a missing UI eligibility path: zero-quantity Active rows with
+transferred quantity must allow explicit source closure. The close UI now admits
+those rows, retaining existing balance, cancellation, basket and confirmation
+guards; Branch remains authoritative for immutable lineage validation. Active
+zero rows without transfer evidence and partially moved rows remain ineligible.
+The real
+Edge runner exercises authenticated HTTP, the POS UI, IndexedDB recovery and an
+isolated SQLite Branch host. Only the Branch host writes the database; test
+inspection opens read-only connections. Fixtures are synthetic and never enable
+printer transport, drawer actions or Central delivery.
+
+Run the complete matrix from the repository root:
+
+```powershell
+pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeTransferItems.ps1 -ReportPath .handoff/<task-directory>/edge-final.json
+```
+
+The default matrix contains all eight cases. Use `-ListCases` to inspect its
+canonical names. In an existing PowerShell session, a focused iteration can use
+`& ./tests/Pos.PcPos.BrowserHost/Test-EdgeTransferItems.ps1 -Cases @('WholeMoveClose','RepeatedMoves')`.
+Focused or dirty runs are iteration evidence; a handoff requires the complete
+matrix and full verification on the final clean commit.
+
+| Case | Acceptance evidence |
+| --- | --- |
+| Flow | Preview is read-only; a partial move preserves production and quantities; both resulting bills settle for a conserved total. |
+| LostResponse | Branch accepts once; reload never posts; explicit owner GET resolves the saved intent. |
+| UnsentReplay | Unsent command survives reload and 404; only explicit replay sends the exact saved body. |
+| BranchRestart | An accepted command with lost response survives a real Branch process restart and owner GET recovery. |
+| WholeMoveClose | Moving all three units keeps the empty source Ordering; explicit UI CloseTable closes only the source, and the destination settles all three units. |
+| RepeatedMoves | Three independent UI preview/confirm rounds conserve quantity, distinct lineage, both versions and per-command notice jobs; explicit source closure precedes destination settlement. |
+| StalePreview | Another authenticated request commits after the UI preview; stale confirmation receives TableVersionConflict without writes; definitive rejection clears intent and reload never reposts. |
+| DuplicateReplay | Exact-body replay returns the original receipt without writes; changed body under the same ID conflicts without writes; owner GET remains read-only before both bills settle. |
+
+Replay and conflict assertions compare a read-only fingerprint covering table,
+cash, audit, cloud, production, original print jobs, movement command/lineage,
+notice event/outbox/attempt and shared request records. This detects duplicate
+side effects beyond a receipt-count check. Each fixture is isolated, so no
+background hardware or delivery worker can legitimately alter these records.
+
+Every successful case asserts the original production snapshots are unchanged,
+with zero original print attempts, transfer notice attempts and manual drawer
+events. Notice jobs remain queued; that does not prove physical paper output.
+Cash acceptance uses the existing simulation. Discount allocation and differing
+frozen billing policies remain covered by the domain/API tests from the feature;
+the browser fixture uses its unchanged undiscounted menu and is not evidence of
+physical hardware or a new tax/discount policy.
+
+Reports retain commit and clean-tree identity, selected/attempted/passed counts,
+case phase, assertion count, Edge version and hardware/transfer invariants. The
+wrapper rejects unknown or duplicate case names, stops on failure, validates
+runner evidence and publishes a sanitized report atomically without overwrite
+under ignored `.handoff/`. Do not count a subset as complete acceptance or reuse
+a report from a different commit. Antigravity still owns GitHub checks and merge;
+any governance approval follows the repository's D21.3 policy.
