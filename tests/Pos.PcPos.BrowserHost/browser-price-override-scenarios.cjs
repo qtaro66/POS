@@ -67,8 +67,11 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
   for (let count = 1; count < 3; count++) await page.getByRole('button', { name: /^เพิ่มจำนวน Browser test item/ }).click()
   const order = page.waitForResponse(r => r.url().endsWith('/api/v1/ordering/orders'))
   await button('ส่งออเดอร์ 1 รายการ').click(); check((await order).status() === 200, 'order-accepted')
-  await page.getByRole('status').filter({ hasText: 'สาขารับออร์เดอร์แล้ว · Request ID:' }).waitFor(); await button('กลับผังโต๊ะ').click()
+  result.Phase = 'accepted-order-status'
+  await page.getByRole('status').filter({ hasText: 'สาขารับออร์เดอร์แล้ว · Request ID:' }).waitFor()
+  result.Phase = 'return-to-floor'; await button('กลับผังโต๊ะ').click()
   if (result.Case === 'TransferredLine') { await button('เปิดโต๊ะ Browser table A02').click(); await page.getByRole('heading', { name: 'โต๊ะ: A02', exact: true }).waitFor(); await page.getByRole('button', { name: /^A01 / }).click(); await page.getByRole('heading', { name: 'โต๊ะ: A01', exact: true }).waitFor() }
+  result.Phase = 'capture-order-baseline'
   const session = rows('table_sessions')[0].table_session_id, line = rows('order_lines')[0].order_line_id, production = JSON.stringify(rows('production_order_snapshots'))
   const frozenLines = rows('order_lines').map(line => [line.order_line_id, line.original_quantity, line.fulfillment_type, line.comment]), options = JSON.stringify(rows('order_line_options'))
   const policy = rows('table_session_billing_policy').map(({ bill_discount_kind, bill_discount_requested_value, ...frozen }) => frozen)
