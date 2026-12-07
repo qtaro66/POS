@@ -5,7 +5,7 @@ namespace Pos.Branch.Infrastructure.Sqlite;
 
 internal static partial class SqliteBranchSchema
 {
-    public const int CurrentVersion = 49;
+    public const int CurrentVersion = 50;
 
     private const string SchemaVersion1 = """
         CREATE TABLE IF NOT EXISTS table_sessions (
@@ -1677,6 +1677,7 @@ internal static partial class SqliteBranchSchema
 
         if (storedVersion < 48) await MigratePriceOverridesAsync(connection, transaction, cancellationToken);
         if (storedVersion < 49) await ExecuteAsync(connection, transaction, SchemaVersion49, cancellationToken);
+        if (storedVersion < 50) await ExecuteAsync(connection, transaction, SchemaVersion50, cancellationToken);
 
         if (storedVersion != CurrentVersion)
         {

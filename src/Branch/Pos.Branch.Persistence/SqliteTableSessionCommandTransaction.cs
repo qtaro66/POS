@@ -33,7 +33,7 @@ internal sealed partial class SqliteTableSessionCommandTransaction : ITableSessi
         string requestId,
         CancellationToken cancellationToken)
     {
-        if (await DraftPriceExistsAsync(branchId, requestId, cancellationToken)) throw new BranchCommandRequestIdConflictException();
+        if (await DraftPriceExistsAsync(branchId, requestId, cancellationToken) || await CancelBillExistsAsync(branchId, requestId, cancellationToken)) throw new BranchCommandRequestIdConflictException();
         using var command = CreateCommand("""
             SELECT request_id, branch_id, device_id, employee_id, client_created_at,
                    outcome, table_session_id, session_status, table_version,

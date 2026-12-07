@@ -1,5 +1,6 @@
 import { validatePriceOverrideCommand, parsePriceOverrideReceipt, PriceOverrideRejected, type PriceOverrideCommand } from './priceOverrideContracts.ts'
 import { parseDraftPriceHead } from './draftPriceHeadContracts.ts'
+import { validateCancelBillCommand, parseCancelBillReceipt, CancelBillRejected, type CancelBillCommand } from './cancelBillContracts.ts'
 import type { DraftPriceReceipt } from './draftPriceContracts.ts'
 import { validateDraftPriceCommand, parseDraftPriceReceipt, DraftPriceRejected, type DraftPriceCommand } from './draftPriceContracts.ts'
 import { validateDiscountCommand, parseDiscountReceipt, DiscountRejected, type DiscountCommand } from './discountContracts.ts'
@@ -375,6 +376,21 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
       if ('status' in result && result.status === 404 && record(result.body) && Object.keys(result.body).length === 2 && result.body.schemaVersion === 1 && result.body.errorCode === 'DraftPriceHeadNotFound') return { kind: 'notFound' as const }
       if (!('status' in result) || result.status !== 200) throw new Error('Draft price observation unavailable.')
       return { kind: 'ok' as const, value: parseDraftPriceHead(result.body, owner, previous) }
+    },
+    async cancelBill(value: CancelBillCommand, pin: string, signal?: AbortSignal) {
+      const command = validateCancelBillCommand(value)
+      requireValid(typeof pin === 'string' && pin.length > 0 && pin.length <= 128)
+      const result = await request('/tables/cancel-bill', 'POST', JSON.stringify({ command, pin }), signal)
+      if ('status' in result && [401, 403].includes(result.status)) throw new CancelBillRejected(result.status === 401 ? 'InvalidPin' : 'PermissionDenied')
+      if ('status' in result && result.status === 409 && record(result.body) && Object.keys(result.body).length === 2 && result.body.schemaVersion === 1 && ['TableSessionNotFound', 'TableVersionConflict', 'InvalidTableSessionState', 'BillRequiresItemCancellation', 'OpenCancellationRequest', 'BillHasEffectivePayment'].includes(String(result.body.errorCode))) throw new CancelBillRejected(String(result.body.errorCode), true)
+      if (!('status' in result) || result.status !== 200) throw new Error('Bill cancellation unavailable.')
+      return parseCancelBillReceipt(result.body, { ...scope, employeeId: identity.employeeId }, command)
+    },
+    async readCancelBill(value: CancelBillCommand, signal?: AbortSignal) {
+      const command = validateCancelBillCommand(value), result = await request('/tables/cancel-bill/' + command.commandRequestId, 'GET', undefined, signal)
+      if ('status' in result && result.status === 404 && record(result.body) && Object.keys(result.body).length === 2 && result.body.schemaVersion === 1 && result.body.errorCode === 'CancelBillNotFound') return { kind: 'notFound' as const }
+      if (!('status' in result) || result.status !== 200) throw new Error('Bill cancellation recovery unavailable.')
+      return { kind: 'ok' as const, value: parseCancelBillReceipt(result.body, { ...scope, employeeId: identity.employeeId }, command) }
     },
     async authorizeDraftPrice(value: DraftPriceCommand, pin: string, signal?: AbortSignal) {
       const command = validateDraftPriceCommand(value)

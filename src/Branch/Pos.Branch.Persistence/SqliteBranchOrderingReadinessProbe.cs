@@ -22,6 +22,7 @@ public static class SqliteBranchOrderingReadinessProbe
                 SELECT branch_id,request_id,device_id,requester_employee_id,table_session_id,draft_line_id,previous_authorization_id,receipt_json,receipt_sha256 FROM draft_price_authorizations LIMIT 0;
                 SELECT branch_id,authorization_id,draft_line_id,device_id,requester_employee_id,table_session_id,order_line_id,order_request_id FROM draft_price_consumptions LIMIT 0;
                 SELECT branch_id,request_id,table_session_id,device_id,requester_employee_id,approver_employee_id,request_json,receipt_json,evidence_json,evidence_sha256,created_at FROM price_override_commands LIMIT 0;
+                SELECT branch_id,request_id,table_session_id,device_id,requester_employee_id,approver_employee_id,request_json,receipt_json,evidence_json,evidence_sha256,created_at FROM cancel_bill_commands LIMIT 0;
                 SELECT master_unit_price FROM order_lines LIMIT 0;
                 SELECT branch_id,request_id,table_session_id,device_id,requester_employee_id,approver_employee_id,request_json,receipt_json,evidence_json,evidence_sha256,created_at FROM discount_commands LIMIT 0;
                 SELECT request_json,receipt_json,evidence_json,device_id,employee_id,created_at FROM transfer_items_commands LIMIT 0;
