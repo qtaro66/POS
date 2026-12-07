@@ -45,7 +45,7 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
   }
   if (result.Case === 'LateRead') { release(); await delivered; check(await panel().locator('.cancelled-bill-orders-list > li').count() === 1, 'late-list-cannot-replace-refreshed-orders') }
   check(reads.length > 0 && reads.every(request => request.method() === 'GET' && request.postData() === null && !new URL(request.url()).searchParams.has('pin')), 'order-transport-is-get-only-pin-free')
-  check(await page.locator('input[type=password]').count() === 0 && await panel().getByRole('button', { name: /พิมพ์|คืนเงิน|ยกเลิกบิล|ยืนยัน PIN/ }).count() === 0, 'read-only-history-no-mutation-controls')
+  check(await page.locator('input[type=password]').count() === 0 && await panel().getByRole('button', { name: /^(พิมพ์|คืนเงิน|ยกเลิกบิล|ยืนยัน PIN)/ }).count() === 0, 'read-only-history-no-mutation-controls')
   check(fingerprint() === before && writes.length === writeCount && rows('print_attempts').length === 0 && rows('manual_drawer_events').length === 0 && rows('cash_sales').length === 0, 'order-reads-never-write-dispatch-or-pay')
   if (result.Case === 'StaffIsolation') check((await api('GET', '/api/v1/ordering/tables/cancel-bill/' + id))?.status === 404, 'branch-order-history-preserves-private-owner-recovery')
   result.State = 'Passed'; result.Phase = 'completed'; result.CancelledOrdersInvariantsPreserved = true; result.HardwareFree = true

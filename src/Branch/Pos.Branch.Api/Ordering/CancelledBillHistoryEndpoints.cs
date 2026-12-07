@@ -11,6 +11,32 @@ namespace Pos.Branch.Api.Ordering;
 
 public static class CancelledBillHistoryEndpoints
 {
+    public static async Task<IResult> PrintEvidence(ClaimsPrincipal principal, string commandRequestId, string snapshotId, BranchOrderingRuntime runtime, HttpContext context, CancellationToken token) =>
+        await ReadPrint(principal, commandRequestId, snapshotId, null, runtime, context, token);
+    public static async Task<IResult> PrintAttempts(ClaimsPrincipal principal, string commandRequestId, string snapshotId, string printJobId, BranchOrderingRuntime runtime, HttpContext context, CancellationToken token) =>
+        await ReadPrint(principal, commandRequestId, snapshotId, printJobId, runtime, context, token);
+    private static async Task<IResult> ReadPrint(ClaimsPrincipal principal, string commandRequestId, string snapshotId, string? printJobId, BranchOrderingRuntime runtime, HttpContext context, CancellationToken token)
+    {
+        if (!AuthenticatedBranchRequestIdentityResolver.TryResolve(principal, out var identity)) return TypedResults.Unauthorized();
+        if (!AuthenticatedBranchRequestIdentityResolver.TryGetProvisionedDeviceRole(principal, out var role) || role != "PcPos") return TypedResults.StatusCode(403);
+        try
+        {
+            var values = context.Request.Query;
+            if (values.Any(pair => printJobId is null || pair.Key is not ("limit" or "cursor") || pair.Value.Count != 1 || string.IsNullOrEmpty(pair.Value[0]))) throw new ArgumentException();
+            string? Read(string key) => values.TryGetValue(key, out var value) ? value[0] : null;
+            if (printJobId is null)
+            {
+                var evidence = await runtime.TableCommands.ReadCancelledBillPrintAsync(identity.BranchId, commandRequestId, snapshotId, runtime.Time.GetUtcNow(), token);
+                return evidence is null ? Error(404, "CancelledBillHistoryNotFound") : TypedResults.Ok(evidence);
+            }
+            var limit = 20; if (Read("limit") is string text && !int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out limit)) throw new ArgumentException();
+            var page = await runtime.TableCommands.ReadCancelledBillPrintAttemptsAsync(identity.BranchId, commandRequestId, snapshotId, printJobId, runtime.Time.GetUtcNow(), limit, Read("cursor"), token);
+            return page is null ? Error(404, "CancelledBillHistoryNotFound") : TypedResults.Ok(page);
+        }
+        catch (CashHistoryPrintJobNotFoundException) { return Error(404, "CancelledBillHistoryNotFound"); }
+        catch (ArgumentException) { return Error(400, "InvalidCancelledBillHistoryQuery"); }
+        catch (Exception error) when (Unavailable(error)) { return Error(503, "CancelledBillHistoryUnavailable"); }
+    }
     public static async Task<IResult> Orders(ClaimsPrincipal principal, string commandRequestId, BranchOrderingRuntime runtime, HttpContext context, CancellationToken token) =>
         await ReadOrders(principal, commandRequestId, null, runtime, context, token);
     public static async Task<IResult> OrderDetail(ClaimsPrincipal principal, string commandRequestId, string snapshotId, BranchOrderingRuntime runtime, HttpContext context, CancellationToken token) =>
