@@ -94,7 +94,7 @@ internal sealed partial class SqliteTableSessionCommandTransaction
         return new(1, branchId, now, requestId, session, captured.Item, captured.Lines);
     }
 
-    private static (CashHistoryProductionItem Item, IReadOnlyList<CashHistoryProductionLine> Lines) ReadProductionSnapshot(SqliteDataReader reader)
+    internal static (CashHistoryProductionItem Item, IReadOnlyList<CashHistoryProductionLine> Lines) ReadProductionSnapshot(SqliteDataReader reader)
     {
         try
         {

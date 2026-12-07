@@ -4,6 +4,8 @@ D01.4 includes related session and Cancellation history. Architecture0279 expose
 unpaid finalizations and captured lines; this slice adds their recorded Session audit
 and D06 confirmation sources to the same read-only detail workspace.
 
+Architecture0281 adds the original production-order snapshots as a separate read-only source.
+
 ## Validated subject and bounded reads
 
 The authenticated PC-only GET derives Branch from claims. Each request first resolves
