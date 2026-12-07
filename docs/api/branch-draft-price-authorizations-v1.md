@@ -75,6 +75,26 @@ InvalidDraftPriceAuthorization; unreadable evidence/storage/overflow returns503
 DraftPriceUnavailable. Preserve original IDs after uncertainty; explicit owner GET
 must resolve approval outcome before a client invents any replacement command.
 
+## Latest head observation
+
+GET `/api/v1/ordering/draft-price-authorizations/heads/{tableSessionId}/{draftLineId}`
+returns exactly `schemaVersion` (1), `receipt` (the existing immutable approval),
+`sessionStatus`, `tableVersion` (current session version), `consumption` (null or exactly
+`orderRequestId` and `orderLineId`), and `observedAt` (UTC). This owner-scoped PC-only
+read requires no PIN and grants no new permission. It rejects query parameters;
+the draft UUID must be canonical and the session identifier is bounded to128 characters.
+Missing/foreign slots return404 DraftPriceHeadNotFound; malformed requests400
+InvalidDraftPriceRequest; corrupt/unavailable evidence503 DraftPriceUnavailable.
+Existing authenticated HTTPS/no-store rules apply.
+
+The read-only snapshot validates the complete chain and correlated provenance,
+session/version and original master price, with a technical10,000-row bound. A consumed
+head additionally proves its accepted order owner/session/item/master reference.
+Current accepted prices may legitimately differ from the historical approval.
+No record is repaired or consumed by this GET. Explicit local adoption requires a
+second unchanged, unconsumed Ordering observation and a basket revision CAS; it does
+not submit an order. See architecture0277 for recovery and race behavior.
+
 Schema49 adds immutable draft_price_authorizations and draft_price_consumptions with
 root/head/consumption uniqueness. Upgrade from48 is additive/idempotent and preserves
 existing accepted/master prices and historical production. Ordering readiness requires

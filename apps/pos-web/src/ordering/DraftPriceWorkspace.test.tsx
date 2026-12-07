@@ -12,6 +12,7 @@ import { basketWireLines } from './draftPriceBasket.ts'
 import { BasketPanel } from './BasketPanel.tsx'
 import { previewDetail } from './preview.ts'
 import { orderingDatabaseName } from './orderingDatabase.ts'
+import { parseDraftPriceHead } from '../api/draftPriceHeadContracts.ts'
 
 const identity = { serviceOrigin: 'https://branch.test', branchId: 'BRANCH', deviceId: 'DEVICE', employeeId: 'EMPLOYEE', deviceCredential: 'v1.device', employeeSessionToken: 'v1.session' }
 const scope = { serviceOrigin: identity.serviceOrigin, branchId: identity.branchId, deviceId: identity.deviceId, employeeId: identity.employeeId, tableSessionId: 'S-A04' }
@@ -26,7 +27,7 @@ function harness(factory = new IDBFactory()) {
     { sellableItemId: 'F002', kind: 'Item', displayName: 'อาหารอื่น', unitPrice: 50, availability, optionGroups: [] },
   ] }
   const grants = new Map<string, DraftPriceReceipt>(), calls: { url: string; init: RequestInit }[] = []
-  const state = { detail: previewDetail(), mode: 'ok', readMode: 'ok', submitMode: 'ok', acceptedOrder: false, hold: undefined as Promise<void> | undefined, beforePost: undefined as (() => Promise<void>) | undefined }
+  const state = { detail: previewDetail(), mode: 'ok', readMode: 'ok', submitMode: 'ok', acceptedOrder: false, hold: undefined as Promise<void> | undefined, beforePost: undefined as (() => Promise<void>) | undefined, headMode: 'ok', headHold: undefined as Promise<void> | undefined, onHeadRead: undefined as (() => void) | undefined }
   let ids = 0
   function order(id: string, accepted: boolean) { return { result: { schemaVersion: 1, requestId: id, status: accepted ? 'BranchAccepted' : 'NoDurableResult', tableSessionId: accepted ? scope.tableSessionId : null, tableSessionStatus: accepted ? 'Ordering' : null, tableVersion: accepted ? state.detail.session.tableVersion : null, serverReceivedAt: accepted ? '2026-12-07T00:00:00Z' : null, errorCode: null, branchSequence: accepted ? 4 : null }, validationDetails: null } }
   const fetch = async (url: string, init: RequestInit) => {
@@ -41,6 +42,15 @@ function harness(factory = new IDBFactory()) {
       const saved = grants.get(value.commandRequestId) ?? receipt(value, grants.get(value.previousAuthorizationId ?? '')); grants.set(value.commandRequestId, saved); state.detail = { ...state.detail, session: { ...state.detail.session, tableVersion: saved.tableVersion } }
       if (state.mode === 'lost') throw new Error('Lost acknowledgement')
       return json(saved)
+    }
+    if (url.includes('/draft-price-authorizations/heads/')) {
+      state.onHeadRead?.(); await state.headHold
+      if (state.headMode === '503') return json({}, 503)
+      if (state.headMode === 'missing') return json({ schemaVersion: 1, errorCode: 'DraftPriceHeadNotFound' }, 404)
+      const draft = url.split('/').at(-1), latest = [...grants.values()].filter(value => value.command.draftLineId === draft).sort((a, b) => b.tableVersion - a.tableVersion)[0]
+      if (!latest) return json({ schemaVersion: 1, errorCode: 'DraftPriceHeadNotFound' }, 404)
+      const value = { schemaVersion: 1, receipt: state.headMode === 'foreign' ? { ...latest, requesterEmployeeId: 'OTHER' } : latest, sessionStatus: state.detail.session.status, tableVersion: state.detail.session.tableVersion, consumption: state.headMode === 'consumed' ? { orderRequestId: 'KNOWN-ORDER', orderLineId: 'KNOWN-LINE' } : null, observedAt: '2026-12-07T00:01:00Z' }
+      return json(state.headMode === 'corrupt' ? { ...value, tableVersion: 0 } : value)
     }
     if (url.includes('/draft-price-authorizations/')) {
       if (state.readMode === 'bad404') return json({ schemaVersion: 2, errorCode: 'DraftPriceNotFound' }, 404)
@@ -63,6 +73,11 @@ function harness(factory = new IDBFactory()) {
 }
 async function start(h: ReturnType<typeof harness>) { await h.editor.refresh(); await h.editor.addLine(selection) }
 async function approve(h: ReturnType<typeof harness>, value = 20, reason: string | null = null) { await h.editor.approvePrice(0, value, reason, '654321', h.editor.getSnapshot().basket!) }
+async function invalidHead(h: ReturnType<typeof harness>) { await start(h); await approve(h); h.state.submitMode = 'invalid'; await h.editor.submit(); await h.editor.refresh(); h.state.submitMode = 'ok' }
+function newerHead(h: ReturnType<typeof harness>, value = 25) {
+  const previous = [...h.grants.values()].sort((a, b) => b.tableVersion - a.tableVersion)[0], command = { ...previous.command, commandRequestId: crypto.randomUUID(), previousAuthorizationId: previous.command.commandRequestId, expectedVersion: previous.tableVersion, newUnitPrice: value }, latest = receipt(command, previous)
+  h.grants.set(command.commandRequestId, latest); h.state.detail = { ...h.state.detail, session: { ...h.state.detail.session, tableVersion: latest.tableVersion } }; return latest
+}
 
 it('validates and freezes exact owner/command/chain prices and rejects private or contradictory fields', () => {
   const raw = receipt(), parsed = parseDraftPriceReceipt(raw, scope, command()); expect(Object.isFrozen(parsed.command)).toBe(true); expect(Object.isFrozen(parsed)).toBe(true)
@@ -168,4 +183,36 @@ it('shows the PIN-free recovery panel, blocks new sends, then uses an empty fres
 })
 it('clears cancelled PIN, trims optional reason, displays unit precision and resets PIN on basket revision', async () => {
   const h = harness(); await start(h); const view = render(<BasketPanel controller={h.editor} />); await waitFor(() => expect((screen.getByLabelText('ราคาใหม่รายการ 1') as HTMLInputElement).disabled).toBe(false)); await userEvent.type(screen.getByLabelText('ราคาใหม่รายการ 1'), '150.125'); await userEvent.type(screen.getByLabelText('เหตุผลราคาตะกร้ารายการ 1 (ไม่บังคับ)'), '  Approved  '); fireEvent.click(screen.getByRole('button', { name: '🔑 ยืนยันราคาตะกร้ารายการ 1' })); await userEvent.type(screen.getByLabelText('PIN ผู้อนุมัติราคาตะกร้า'), '654321'); fireEvent.click(screen.getByRole('button', { name: 'ยกเลิก PIN ราคาตะกร้า' })); expect(h.calls.filter(call => call.init.method === 'POST')).toHaveLength(0); fireEvent.click(screen.getByRole('button', { name: '🔑 ยืนยันราคาตะกร้ารายการ 1' })); expect((screen.getByLabelText('PIN ผู้อนุมัติราคาตะกร้า') as HTMLInputElement).value).toBe(''); await userEvent.type(screen.getByLabelText('PIN ผู้อนุมัติราคาตะกร้า'), '654321'); fireEvent.submit(screen.getByRole('form', { name: 'อนุมัติราคาตะกร้ารายการ 1' })); await screen.findByText('ราคาอนุมัติ 150.125 บาทต่อหน่วย · ผู้อนุมัติ APPROVER'); expect([...h.grants.values()][0].command.reason).toBe('Approved'); view.unmount()
+})
+it('strictly binds a detached latest observation to owner, slot, master, version and consumption fields', () => {
+  const old = receipt(), value = { schemaVersion: 1, receipt: old, sessionStatus: 'Ordering', tableVersion: old.tableVersion, consumption: { orderRequestId: 'ORDER', orderLineId: 'LINE' }, observedAt: '2026-12-07T00:01:00Z' }, parsed = parseDraftPriceHead(value, scope, old)
+  expect(Object.isFrozen(parsed.consumption)).toBe(true); expect(Object.isFrozen(parsed)).toBe(true)
+  for (const changed of [{ ...value, pin: 'PRIVATE' }, { ...value, schemaVersion: 2 }, { ...value, sessionStatus: 'Available' }, { ...value, tableVersion: 1 }, { ...value, observedAt: 'bad' }, { ...value, consumption: { orderRequestId: 'ORDER', orderLineId: 'LINE', pin: 'PRIVATE' } }, { ...value, receipt: { ...old, masterUnitPrice: 99, previousUnitPrice: 99 } }]) expect(() => parseDraftPriceHead(changed, scope, old)).toThrow()
+})
+it('requires explicit inspection and confirmation, rechecks the server and preserves mutable line data without POST', async () => {
+  const h = harness(); await invalidHead(h); const original = h.editor.getSnapshot().basket!, latest = newerHead(h)
+  await h.editor.replaceLine(0, { ...original.lines[0], quantity: 3, fulfillmentType: 'Takeaway', comment: 'Keep this', options: [{ optionGroupId: 'TOP', sellableItemId: 'OPT', quantity: 2 }] }); const before = (await h.store.load(scope))!, posts = h.calls.filter(call => call.init.method === 'POST').length
+  await h.editor.refresh(); expect(h.calls.filter(call => call.url.includes('/heads/'))).toHaveLength(0); await h.editor.inspectPriceHead(0, h.editor.getSnapshot().basket!); expect((await h.store.load(scope))!.draftPrices![0]!.invalid).toBe(true); expect(h.editor.getSnapshot().priceHead?.value.receipt).toEqual(latest); expect(await h.editor.submit()).toBeNull(); expect(await h.editor.replaceLine(0, { ...before.lines[0], quantity: 4 })).toBe(false)
+  await h.editor.acceptPriceHead(); const saved = (await h.store.load(scope))!; expect(saved.lines).toEqual(before.lines); expect(saved.draftPrices![0]!.receipt).toEqual(latest); expect(saved.draftPrices![0]!.invalid).toBeUndefined(); expect(h.calls.filter(call => call.init.method === 'POST')).toHaveLength(posts); expect(h.calls.filter(call => call.url.includes('/heads/'))).toHaveLength(2)
+  for (const call of h.calls.filter(call => call.url.includes('/heads/'))) { expect(call.init.method).toBe('GET'); expect(call.init.body).toBeUndefined(); expect(call.url).not.toContain('654321') }
+  expect((await h.editor.submit())?.kind).toBe('durable'); expect(JSON.parse(String(h.calls.filter(call => call.url.endsWith('/orders')).at(-1)!.init.body)).lines[0].priceAuthorizationId).toBe(latest.command.commandRequestId)
+})
+it.each(['503', 'foreign', 'corrupt', 'missing'])('preserves the original invalid association on %s latest-head reads', async mode => {
+  const h = harness(); await invalidHead(h); newerHead(h); const before = (await h.store.load(scope))!; h.state.headMode = mode; await h.editor.inspectPriceHead(0, before); expect(h.editor.getSnapshot().priceHead).toBeNull(); expect(await h.store.load(scope)).toEqual(before); expect(h.calls.filter(call => call.url.includes('/heads/'))).toHaveLength(1)
+})
+it('never reuses consumed or locked approvals and closing an observation changes no stored data', async () => {
+  const h = harness(); await invalidHead(h); newerHead(h); const before = (await h.store.load(scope))!; h.state.headMode = 'consumed'; await h.editor.inspectPriceHead(0, before); expect(h.editor.getSnapshot().priceHead?.value.consumption?.orderRequestId).toBe('KNOWN-ORDER'); await h.editor.acceptPriceHead(); expect(await h.store.load(scope)).toEqual(before); h.editor.closePriceHead()
+  h.state.headMode = 'ok'; h.state.detail = { ...h.state.detail, session: { ...h.state.detail.session, status: 'PaymentPending' } }; await h.editor.inspectPriceHead(0, before); expect(h.editor.getSnapshot().priceHead?.value.sessionStatus).toBe('PaymentPending'); await h.editor.acceptPriceHead(); expect(await h.store.load(scope)).toEqual(before); h.editor.closePriceHead(); expect(h.editor.getSnapshot().priceHead).toBeNull()
+})
+it('refuses an observation that changes between inspection and explicit acceptance', async () => {
+  const h = harness(); await invalidHead(h); newerHead(h); const before = (await h.store.load(scope))!; await h.editor.inspectPriceHead(0, before); newerHead(h, 30); await h.editor.acceptPriceHead(); expect(await h.store.load(scope)).toEqual(before); expect(h.editor.getSnapshot().priceHead).toBeNull(); expect(h.editor.getSnapshot().priceMessage).toContain('เปลี่ยนอีกครั้ง')
+})
+it('rejects stale-tab reconciliation without overwriting new quantity and keeps invalid grants blocked', async () => {
+  const h = harness(); await invalidHead(h); newerHead(h); const before = (await h.store.load(scope))!; await h.editor.inspectPriceHead(0, before); const other = await h.store.save({ ...before, lines: [{ ...before.lines[0], quantity: 7 }] }, before); await h.editor.acceptPriceHead(); expect(await h.store.load(scope)).toEqual(other); expect(h.editor.getSnapshot().issue).toBe('localWriteFailed'); expect(other.draftPrices![0]!.invalid).toBe(true)
+})
+it('ignores late latest-head reads after owner/controller replacement and does not persist a review', async () => {
+  const h = harness(); await invalidHead(h); newerHead(h); let release!: () => void; h.state.headHold = new Promise(resolve => { release = resolve }); const before = (await h.store.load(scope))!, pending = h.editor.inspectPriceHead(0, before); await waitFor(() => expect(h.calls.some(call => call.url.includes('/heads/'))).toBe(true)); h.editor.cancel(); release(); await pending; expect(h.editor.getSnapshot().priceHead).toBeNull(); expect(await h.store.load(scope)).toEqual(before); await h.editor.refresh(); expect(h.editor.getSnapshot().priceHead).toBeNull()
+})
+it('shows an explicit price comparison with no PIN and clears the invalid marker only after confirmation', async () => {
+  const h = harness(); await invalidHead(h); newerHead(h); render(<BasketPanel controller={h.editor} />); await screen.findByRole('button', { name: 'ตรวจราคาล่าสุดจากสาขารายการ 1' }); await waitFor(() => expect((screen.getByRole('button', { name: 'ตรวจราคาล่าสุดจากสาขารายการ 1' }) as HTMLButtonElement).disabled).toBe(false)); fireEvent.click(screen.getByRole('button', { name: 'ตรวจราคาล่าสุดจากสาขารายการ 1' })); const review = await screen.findByRole('region', { name: 'ราคาอนุมัติล่าสุดจากสาขา' }); expect(within(review).getByText(/ราคาในเครื่อง 20.00 → สาขาล่าสุด 25.00/)).toBeDefined(); expect(screen.queryByLabelText('PIN ผู้อนุมัติราคาตะกร้า')).toBeNull(); expect((await h.store.load(scope))!.draftPrices![0]!.invalid).toBe(true); fireEvent.click(within(review).getByRole('button', { name: 'ยืนยันรับราคาล่าสุดกับรายการเดิม' })); await screen.findByText('ราคาอนุมัติ 25.00 บาทต่อหน่วย · ผู้อนุมัติ APPROVER'); expect((await h.store.load(scope))!.draftPrices![0]!.invalid).toBeUndefined()
 })

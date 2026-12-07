@@ -103,6 +103,18 @@ public static class DraftPriceEndpoints
         }
         catch (Exception error) when (Unavailable(error) || error is ArgumentException) { return Error(503, "DraftPriceUnavailable"); }
     }
+    public static async Task<IResult> Head(ClaimsPrincipal principal, string tableSessionId, string draftLineId, HttpContext context, BranchOrderingRuntime runtime, CancellationToken token)
+    {
+        if (!AuthenticatedBranchRequestIdentityResolver.TryResolve(principal, out var identity)) return TypedResults.Unauthorized();
+        if (!AuthenticatedBranchRequestIdentityResolver.TryGetProvisionedDeviceRole(principal, out var role) || role != "PcPos") return TypedResults.StatusCode(403);
+        if (context.Request.Query.Count != 0 || !DraftPriceRules.CommandId(draftLineId) || string.IsNullOrWhiteSpace(tableSessionId) || tableSessionId.Length > 128 || tableSessionId != tableSessionId.Trim() || tableSessionId.Any(char.IsControl)) return Error(400, "InvalidDraftPriceRequest");
+        try
+        {
+            var head = await runtime.TableCommands.ReadDraftPriceHeadAsync(identity.BranchId, identity.DeviceId, identity.EmployeeId, tableSessionId, draftLineId, runtime.Time.GetUtcNow(), token);
+            return head is null ? Error(404, "DraftPriceHeadNotFound") : TypedResults.Ok(head);
+        }
+        catch (Exception error) when (Unavailable(error) || error is ArgumentException) { return Error(503, "DraftPriceUnavailable"); }
+    }
     private static bool Unavailable(Exception error) => error is SqliteException or IOException or InvalidDataException or JsonException or InvalidOperationException or FormatException or OverflowException or CryptographicException or KeyNotFoundException;
     private static IResult Error(int status, string code) => TypedResults.Json(new BranchOrderingError(1, code), statusCode: status);
 }

@@ -62,8 +62,9 @@ the existing command GET, including after a Branch restart. Successful acceptanc
 clears both basket and journal; Catalog rejection retains approved associations for
 permitted edits and a later explicit submission.
 
-An externally changed/consumed server head may need operator review and the current
-local owner state. Historical GET does not discover or invent a newer head. This UI
+Architecture0277 adds explicit latest-head inspection and local reconciliation for
+an externally changed/consumed server head. Historical GET remains immutable and
+does not discover or invent a newer head. The recovery UI
 does not repair corruption, reset authorization chains or reuse a consumed approval.
 Deleting/replacing a line is an explicit basket operation; it never copies its grant.
 

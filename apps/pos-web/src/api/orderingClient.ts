@@ -1,4 +1,6 @@
 import { validatePriceOverrideCommand, parsePriceOverrideReceipt, PriceOverrideRejected, type PriceOverrideCommand } from './priceOverrideContracts.ts'
+import { parseDraftPriceHead } from './draftPriceHeadContracts.ts'
+import type { DraftPriceReceipt } from './draftPriceContracts.ts'
 import { validateDraftPriceCommand, parseDraftPriceReceipt, DraftPriceRejected, type DraftPriceCommand } from './draftPriceContracts.ts'
 import { validateDiscountCommand, parseDiscountReceipt, DiscountRejected, type DiscountCommand } from './discountContracts.ts'
 import { snapshotTransferSelections, parseTransferNoticeStatus, parseTransferNoticeInspection, isTransferNoticeIdentifier, type TransferNotificationSelection } from './transferNoticeContracts.ts'
@@ -366,6 +368,13 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
       const result = await request('/tables/transfer-items/history?' + parameters, 'GET', undefined, signal)
       if (!('status' in result) || result.status !== 200) throw new Error('Transfer history unavailable.')
       return parseTransferHistory(result.body, { ...scope, employeeId: identity.employeeId }, selected)
+    },
+    async readDraftPriceHead(value: DraftPriceReceipt, signal?: AbortSignal) {
+      const owner = { ...scope, employeeId: identity.employeeId }, previous = parseDraftPriceReceipt(value, owner, validateDraftPriceCommand(value.command))
+      const result = await request('/draft-price-authorizations/heads/' + encodeURIComponent(previous.command.tableSessionId) + '/' + previous.command.draftLineId, 'GET', undefined, signal)
+      if ('status' in result && result.status === 404 && record(result.body) && Object.keys(result.body).length === 2 && result.body.schemaVersion === 1 && result.body.errorCode === 'DraftPriceHeadNotFound') return { kind: 'notFound' as const }
+      if (!('status' in result) || result.status !== 200) throw new Error('Draft price observation unavailable.')
+      return { kind: 'ok' as const, value: parseDraftPriceHead(result.body, owner, previous) }
     },
     async authorizeDraftPrice(value: DraftPriceCommand, pin: string, signal?: AbortSignal) {
       const command = validateDraftPriceCommand(value)
