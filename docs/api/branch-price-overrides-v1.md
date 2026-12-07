@@ -80,8 +80,9 @@ OverrideItemPrice permission defaults false in snapshot schema1; revision must a
 for grants/revocations. Deploy shared OverrideItemPrice action readers compatibly before
 new cloud/audit facts are emitted. No down-migration is supplied.
 
-This is the complete accepted-line backend slice of D01.2. The POS editor/PIN-entry/recovery
-UX and authorization for unsent basket prices are separate follow-ups. SubmitOrder still
+The accepted-line POS editor/PIN-entry/recovery UX is described in
+[0274](../architecture/0274-pc-pos-price-override-workspace.md). Authorization for
+unsent basket prices remains a separate follow-up. SubmitOrder still
 resolves unsubmitted prices authoritatively from Catalog; no client override field or
 unauthorized draft-price acceptance is added. Future draft support must preserve the
 original catalog price separately from any authorized effective price. D21.3 explicit

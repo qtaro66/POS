@@ -45,3 +45,5 @@ export function parseDiscountReceipt(value: unknown, owner: NoticeCopyScope, com
   requireValue(bound.orderLineId === null ? near(beforeTotals.lineDiscountAmount, afterTotals.lineDiscountAmount) : near(before.eligibleBase, after.eligibleBase) && near(afterTotals.lineDiscountAmount - beforeTotals.lineDiscountAmount, after.appliedAmount - before.appliedAmount))
   return Object.freeze({ schemaVersion: 1, branchId: owner.branchId, deviceId: owner.deviceId, requesterEmployeeId: owner.employeeId, initiatorEmployeeId: owner.employeeId, approverEmployeeId: value.approverEmployeeId, command: bound, before, after, beforeTotals, afterTotals, tableVersion: value.tableVersion as number, committedAt: value.committedAt })
 }
+
+export { state as parseDiscountState, totals as parseMonetaryTotals }
