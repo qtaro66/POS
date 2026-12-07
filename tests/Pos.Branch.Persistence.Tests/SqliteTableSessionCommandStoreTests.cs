@@ -1463,14 +1463,15 @@ public sealed partial class SqliteTableSessionCommandStoreTests
     public async Task Initialize_rejects_newer_schema_without_downgrading_version()
     {
         await using var database = new TemporaryDatabase();
-        await database.ExecuteAsync("PRAGMA user_version = 50;");
+        var futureVersion = new SqliteBranchCommandStatusReadinessProbe().ExpectedSchemaVersion + 1;
+        await database.ExecuteAsync($"PRAGMA user_version = {futureVersion};");
         var store = new SqliteTableSessionCommandStore(database.Path, new StaticBillPreviewContentSource());
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => store.InitializeAsync());
 
-        Assert.Contains("schema version 50", exception.Message, StringComparison.Ordinal);
-        Assert.Equal(50L, await database.ScalarAsync<long>("PRAGMA user_version;"));
+        Assert.Contains($"schema version {futureVersion}", exception.Message, StringComparison.Ordinal);
+        Assert.Equal((long)futureVersion, await database.ScalarAsync<long>("PRAGMA user_version;"));
     }
 
     [Fact]
