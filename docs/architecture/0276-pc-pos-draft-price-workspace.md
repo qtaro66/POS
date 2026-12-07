@@ -98,6 +98,14 @@ Reports contain sanitized phases, counts and browser version; credentials stay i
 Runner waits/watchdog and safe temporary cleanup are bounded. Cases are unique canonical
 names; wrapper validation and atomic ignored reports follow the established protocol.
 
+An existing discount regression intermittently stopped during its baseline database
+read after order acceptance. Independent diagnostic fixtures did not reproduce it.
+Existing price/discount/transfer readers now use the same bounded five-second SQLite
+lock wait as the new reader; discount failures also classify numeric SQLite errors
+without printing private exception details. This does not retry mutations or suppress
+failed assertions. The original failure and diagnostic evidence remain in the handoff;
+the exact initial cause is not claimed as established.
+
 ```powershell
 pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeDraftPrices.ps1 -ListCases
 pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeDraftPrices.ps1 -ReportPath .handoff/feat-pc-pos-draft-price-workspace--24ecb196/edge-draft-final.json

@@ -21,7 +21,7 @@ async function run(dist, caseName) {
   const errors = [], external = []
   function check(value, phase) { try { assert.ok(value) } catch { result.Phase = phase; throw new Error(phase) } result.Assertions++ }
   function read(action) {
-    const { DatabaseSync } = require('node:sqlite'), db = new DatabaseSync(join(directory, 'branch.db'), { readOnly: true })
+    const { DatabaseSync } = require('node:sqlite'), db = new DatabaseSync(join(directory, 'branch.db'), { readOnly: true, timeout: 5000 })
     try { return action(db) } finally { db.close() }
   }
   function fingerprint() {
@@ -75,7 +75,9 @@ async function run(dist, caseName) {
     await Promise.race([execute(), new Promise((_, reject) => { watchdog = setTimeout(() => reject(new Error()), 180000) })])
   } catch (error) {
     // Report only safe classifications, never DOM/request/PIN contents.
-    if (error?.errcode === 5 || error?.errcode === 6) result.Phase += '-sqlite-busy'
+    if (typeof error?.errcode === 'number') result.Phase += '-sqlite-' + error.errcode
+    else if (error?.code === 'ERR_SQLITE_ERROR') result.Phase += '-sqlite-error'
+    else if (error?.name === 'TypeError') result.Phase += '-type-error'
     else if (typeof error?.message === 'string' && error.message.includes('strict mode violation')) result.Phase += '-ambiguous'
     else if (error?.name === 'TimeoutError') result.Phase += '-timeout'
     result.State = 'Failed'; process.exitCode = 1
