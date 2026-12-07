@@ -18,6 +18,10 @@ function harness() {
   const client = createOrderingClient(identity, { fetch: async (input, init) => {
     const url = new URL(String(input)); calls.push({ url, init: init! })
     if (state.mode === '503') return json({}, 503)
+    if (url.pathname.endsWith('/production-orders')) {
+      const commandRequestId = url.pathname.split('/').at(-2)!, n = Number(commandRequestId.split('-').at(-1))
+      return json({ schemaVersion: 1, branchId: 'BRANCH', asOf: '2026-12-07T02:00:00Z', commandRequestId, tableSessionId: 'SESSION-' + n, items: [], nextCursor: null })
+    }
     if (url.pathname.endsWith('/events')) {
       const commandRequestId = url.pathname.split('/').at(-2)!, n = Number(commandRequestId.split('-').at(-1))
       return json({ schemaVersion: 1, branchId: 'BRANCH', asOf: '2026-12-07T02:00:00Z', commandRequestId, tableSessionId: 'SESSION-' + n, source: url.searchParams.get('source'), events: [], nextCursor: null })
