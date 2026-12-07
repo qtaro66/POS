@@ -183,6 +183,8 @@ public static class BranchOrderingEndpoints
             .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBodySize)).Produces<BranchDraftPriceReceipt>().WithName("AuthorizeBranchDraftPrice");
         group.MapGet("/draft-price-authorizations/{commandRequestId}", DraftPriceEndpoints.Read)
             .Produces<BranchDraftPriceReceipt>().WithName("GetBranchDraftPrice");
+        group.MapGet("/draft-price-authorizations/heads/{tableSessionId}/{draftLineId}", DraftPriceEndpoints.Head)
+            .Produces<BranchDraftPriceHead>().WithName("GetBranchDraftPriceHead");
         group.MapPost("/tables/discounts", DiscountEndpoints.Apply).AddEndpointFilter<DiscountEndpoints.RequestFilter>()
             .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBodySize)).Produces<BranchDiscountReceipt>().WithName("ApplyBranchDiscount");
         group.MapGet("/tables/discounts/{commandRequestId}", DiscountEndpoints.Read)

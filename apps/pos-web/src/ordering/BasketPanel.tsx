@@ -30,7 +30,7 @@ export function BasketPanel({ controller, onEditLine, editing = false }: {
   useEffect(() => { void controller.refresh(); return controller.cancel }, [controller])
   useEffect(() => { if (state.outcome) result.current?.focus() }, [state.outcome])
   const busy = state.activity !== 'idle' || state.phase !== 'ready'
-  const editable = !busy && state.issue === null && !state.basket?.pendingRequestId && !state.basket?.pendingPrice
+  const editable = !busy && state.issue === null && !state.basket?.pendingRequestId && !state.basket?.pendingPrice && !state.priceHead
   const lines = state.basket?.lines ?? [], outcome = state.outcome
   const status = outcome?.kind === 'durable' ? outcome.response.result.status === 'BranchAccepted' ? s.accepted : s.rejected
     : outcome?.kind === 'pending' ? s.pending : outcome?.kind === 'blocked' ? submissionBlockLabels[outcome.reason] : null

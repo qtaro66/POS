@@ -1,13 +1,13 @@
 [CmdletBinding()]
 param(
-    [ValidateNotNullOrEmpty()][string[]]$Cases = @('Flow', 'LostResponse', 'UnsentReplay', 'BranchRestart', 'DeniedPin', 'StaleVersion', 'OwnerIsolation', 'MalformedRecovery', 'LineIsolation', 'SubmitLostResponse', 'RejectedSubmission'),
+    [ValidateNotNullOrEmpty()][string[]]$Cases = @('Flow', 'LostResponse', 'UnsentReplay', 'BranchRestart', 'DeniedPin', 'StaleVersion', 'OwnerIsolation', 'MalformedRecovery', 'LineIsolation', 'SubmitLostResponse', 'RejectedSubmission', 'HeadRecovery', 'HeadConsumed', 'HeadChanged', 'HeadRestart', 'HeadMalformed', 'HeadOwner'),
     [switch]$ListCases,
     [ValidateNotNullOrEmpty()][string]$ReportPath
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$allowed = @('Flow', 'LostResponse', 'UnsentReplay', 'BranchRestart', 'DeniedPin', 'StaleVersion', 'OwnerIsolation', 'MalformedRecovery', 'LineIsolation', 'SubmitLostResponse', 'RejectedSubmission')
+$allowed = @('Flow', 'LostResponse', 'UnsentReplay', 'BranchRestart', 'DeniedPin', 'StaleVersion', 'OwnerIsolation', 'MalformedRecovery', 'LineIsolation', 'SubmitLostResponse', 'RejectedSubmission', 'HeadRecovery', 'HeadConsumed', 'HeadChanged', 'HeadRestart', 'HeadMalformed', 'HeadOwner')
 if (-not $Cases.Count -or @($Cases | Where-Object { $_ -cnotin $allowed }).Count -or
     @($Cases | Select-Object -Unique).Count -ne $Cases.Count) { throw 'Select unique canonical draft price cases.' }
 if ($ListCases) { $Cases; return }

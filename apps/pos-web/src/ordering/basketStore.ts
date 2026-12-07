@@ -4,6 +4,7 @@ import { readJournalEntry } from './commandJournal.ts'
 import { basketsStore, commandsStore, createOrderingDatabase } from './orderingDatabase.ts'
 import { readDraftPrices, bindPendingPrice, basketWireLines, type DraftPriceLine } from './draftPriceBasket.ts'
 import { parseDraftPriceReceipt, validateDraftPriceCommand, type DraftPriceCommand, type DraftPriceReceipt } from '../api/draftPriceContracts.ts'
+import { parseDraftPriceHead, type DraftPriceHead } from '../api/draftPriceHeadContracts.ts'
 
 export interface BasketOwner extends CommandScope { readonly employeeId: string }
 export interface BasketScope extends BasketOwner { readonly tableSessionId: string }
@@ -130,6 +131,20 @@ export function createBasketStore(factory: IDBFactory | undefined = globalThis.i
           const draftPrices = [...saved.draftPrices!]; draftPrices[index] = { draftLineId: receipt.command.draftLineId, receipt }
           const { pendingPrice: _pending, ...withoutPending } = saved
           const next = readBasket({ ...withoutPending, draftPrices, revision: nextRevision(saved.revision) }); store.put(next); result(next)
+        } catch { tx.abort() } }
+      })
+    },
+    async reconcilePrice(scope: BasketScope, expected: BasketVersion, previous: DraftPriceReceipt, value: DraftPriceHead): Promise<BasketRecord> {
+      const clean = cleanScope(scope), version = copyVersion(expected), old = parseDraftPriceReceipt(previous, clean, validateDraftPriceCommand(previous.command)), head = parseDraftPriceHead(value, clean, old)
+      if (head.consumption || head.sessionStatus !== 'Ordering') throw new Error('Draft price is not reusable.')
+      return transact([basketsStore], 'readwrite', (tx, result) => {
+        const store = tx.objectStore(basketsStore), request = store.get(basketKey(clean))
+        request.onsuccess = () => { try {
+          const saved = readBasket(request.result); requireEditable(saved, version)
+          const index = saved.draftPrices?.findIndex(entry => entry?.draftLineId === old.command.draftLineId) ?? -1, entry = saved.draftPrices?.[index]
+          if (!entry?.invalid || JSON.stringify(entry.receipt) !== JSON.stringify(old) || saved.lines[index].sellableItemId !== old.command.sellableItemId) throw new Error('Draft price target changed.')
+          const draftPrices = [...saved.draftPrices!]; draftPrices[index] = { draftLineId: old.command.draftLineId, receipt: head.receipt }
+          const next = readBasket({ ...saved, draftPrices, revision: nextRevision(saved.revision) }); store.put(next); result(next)
         } catch { tx.abort() } }
       })
     },

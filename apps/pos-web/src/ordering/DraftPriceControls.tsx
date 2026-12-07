@@ -13,6 +13,14 @@ function Pin({ label, confirm, cancel }: { label: string; confirm: (value: strin
 }
 export function DraftPriceRecovery({ controller, state }: { controller: Controller; state: State }) {
   return <><div aria-live="polite">{state.priceMessage && <p role="status">{state.priceMessage}</p>}</div>
+    {state.priceHead && <section aria-label="ราคาอนุมัติล่าสุดจากสาขา"><h3>ตรวจราคาอนุมัติล่าสุด</h3>
+      <p>รายการ {state.priceHead.previous.command.sellableItemId} · ราคาในเครื่อง {amount(state.priceHead.previous.effectiveUnitPrice)} → สาขาล่าสุด {amount(state.priceHead.value.receipt.effectiveUnitPrice)} บาทต่อหน่วย</p>
+      <p>Master {amount(state.priceHead.value.receipt.masterUnitPrice)} · ผู้อนุมัติ {state.priceHead.value.receipt.approverEmployeeId}</p>{state.priceHead.value.receipt.command.reason && <p>เหตุผลที่สาขาบันทึก: {state.priceHead.value.receipt.command.reason}</p>}
+      {state.priceHead.value.consumption ? <p role="alert">การอนุมัตินี้ถูกใช้ส่งออเดอร์แล้ว ใช้กับตะกร้าซ้ำไม่ได้ · คำขอ {state.priceHead.value.consumption.orderRequestId} · รายการ {state.priceHead.value.consumption.orderLineId}</p>
+        : state.priceHead.value.sessionStatus !== 'Ordering' ? <p role="alert">โต๊ะยังไม่พร้อมส่งออเดอร์ เก็บราคาเดิมไว้เพื่อตรวจสอบ</p>
+          : <><p>เป็นราคาอนุมัติที่สาขาบันทึกแล้ว การรับข้อมูลนี้ไม่ส่งออเดอร์หรือเปลี่ยนราคาที่สาขา</p><button disabled={state.activity !== 'idle'} onClick={() => { void controller.acceptPriceHead() }}>ยืนยันรับราคาล่าสุดกับรายการเดิม</button></>}
+      <button disabled={state.activity !== 'idle'} onClick={() => controller.closePriceHead()}>ปิดผลตรวจราคาล่าสุด</button>
+    </section>}
     {state.basket?.pendingPrice && <PendingPrice key={JSON.stringify([state.basket.basketId, state.basket.revision, state.basket.pendingPrice.commandRequestId, state.priceNotFound, state.activity])} controller={controller} state={state} />}
   </>
 }
@@ -35,7 +43,8 @@ export function DraftPriceLineControls({ controller, state, index, editable }: {
     {receipt && <><p>ราคาอนุมัติ {amount(receipt.effectiveUnitPrice)} บาทต่อหน่วย · ผู้อนุมัติ {receipt.approverEmployeeId}</p>
       <p>Master {amount(receipt.masterUnitPrice)} · เดิม {amount(receipt.previousUnitPrice)} → ใหม่ {amount(receipt.effectiveUnitPrice)}</p>{receipt.command.reason && <p>เหตุผลราคา: {receipt.command.reason}</p>}
       <p>คงราคาอนุมัติเมื่อแก้จำนวน ตัวเลือก รับสินค้า หรือหมายเหตุ</p></>}
-    {basket.draftPrices?.[index]?.invalid && <p role="alert">การอนุมัติราคาเดิมใช้ไม่ได้ ตรวจรายการหรือยืนยันราคาใหม่ก่อนส่ง</p>}
+    {basket.draftPrices?.[index]?.invalid && <><p role="alert">การอนุมัติราคาเดิมใช้ไม่ได้ ตรวจรายการหรือยืนยันราคาใหม่ก่อนส่ง</p>
+      <button disabled={!editable || prompt} onClick={() => { void controller.inspectPriceHead(index, { basketId: basket.basketId, revision: basket.revision }) }}>ตรวจราคาล่าสุดจากสาขารายการ {index + 1}</button></>}
     <fieldset disabled={!editable || prompt}><legend>เปลี่ยนราคาสินค้าในตะกร้า</legend>
       <label>ราคาใหม่รายการ {index + 1}<input type="number" min={0} step="any" value={value} onChange={event => setValue(event.target.value)} /></label>
       <label>เหตุผลราคาตะกร้ารายการ {index + 1} (ไม่บังคับ)<input maxLength={500} value={reason} onChange={event => setReason(event.target.value)} /></label>

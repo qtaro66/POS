@@ -128,14 +128,64 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     const saved = await basket(); check(!!saved.pendingRequestId && orders.length === 1 && rows('draft_price_consumptions').length === 1, 'lost-order-keeps-original-grant-bound-journal')
     await page.reload(); await login(setup, false); await enter(); check(posts.length === 1 && orders.length === 1 && reads.length === 0, 'reload-never-resends-approval-or-order'); await button('ตรวจสอบผลคำขอเดิม').click(); await page.getByRole('status').filter({ hasText: 'สาขารับออร์เดอร์แล้ว' }).first().waitFor()
     check(!(await basket()) && (await local()).commands.length === 0 && posts.length === 1 && orders.length === 1, 'owner-command-get-clears-priced-order-without-repost')
-  } else if (result.Case === 'RejectedSubmission') {
+  } else if (result.Case === 'RejectedSubmission' || result.Case.startsWith('Head')) {
     result.Phase = 'rejected-old-grant'; const approved = await change('20')
     await page.unroute('**' + path)
-    check((await api('POST', path, { command: { ...approved.command, commandRequestId: randomUUID(), expectedVersion: approved.tableVersion, previousAuthorizationId: approved.command.commandRequestId, newUnitPrice: 25 }, pin }))?.status === 200, 'server-head-changed-outside-client')
+    const replacement = await api('POST', path, { command: { ...approved.command, commandRequestId: randomUUID(), expectedVersion: approved.tableVersion, previousAuthorizationId: approved.command.commandRequestId, newUnitPrice: 25 }, pin })
+    check(replacement?.status === 200, 'server-head-changed-outside-client')
     const rejected = page.waitForResponse(r => r.url().endsWith('/api/v1/ordering/orders') && r.status() === 409); await button('ส่งออเดอร์ 1 รายการ').click(); await rejected
     await page.getByText('การอนุมัติราคาเดิมใช้ไม่ได้ ตรวจรายการหรือยืนยันราคาใหม่ก่อนส่ง', { exact: true }).waitFor()
     const saved = await basket(); check(saved.pendingRequestId === null && saved.draftPrices[0].invalid === true && saved.draftPrices[0].receipt.effectiveUnitPrice === 20 && (await local()).commands.length === 0 && rows('order_lines').length === 0 && rows('draft_price_consumptions').length === 0, 'rejected-grant-never-falls-back-or-sticks-to-order-journal')
     check(await button('ส่งออเดอร์ 1 รายการ').isDisabled() && orders.length === 1, 'rejected-grant-requires-review-no-auto-resubmit')
+    if (result.Case.startsWith('Head')) {
+      await button('อ่านข้อมูลล่าสุด').click()
+      const headPath = path + '/heads/' + encodeURIComponent(approved.command.tableSessionId) + '/' + approved.command.draftLineId
+      const review = () => page.getByRole('region', { name: 'ราคาอนุมัติล่าสุดจากสาขา', exact: true })
+      const inspect = () => button('ตรวจราคาล่าสุดจากสาขารายการ 1').click()
+      if (result.Case === 'HeadConsumed') {
+        await page.unroute('**/api/v1/ordering/orders')
+        const context = { ...orders[0].postDataJSON().context, requestId: randomUUID() }
+        const external = await api('POST', '/api/v1/ordering/orders', { ...orders[0].postDataJSON(), context, lines: [{ ...orders[0].postDataJSON().lines[0], priceAuthorizationId: replacement.body.command.commandRequestId }] })
+        check(external?.status === 200, 'external-owner-order-consumes-latest-grant')
+      }
+      if (result.Case === 'HeadRestart') {
+        result.Phase = 'head-branch-restart'; await stopHost(); setup = await startHost(); check(!!setup, 'head-branch-restarted'); await page.reload(); await login(setup, false); await enter()
+        check(reads.length === 0 && (await basket()).draftPrices[0].invalid === true, 'restart-keeps-invalid-without-auto-lookup')
+      }
+      if (result.Case === 'HeadMalformed') {
+        await page.route('**' + headPath, async route => { const response = await route.fetch(), value = await response.json(); value.receipt.requesterEmployeeId = 'FOREIGN'; await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(value) }) })
+        const before = fingerprint(), response = page.waitForResponse(r => new URL(r.url()).pathname === headPath); await inspect(); await response
+        await page.getByText('ยังตรวจราคาล่าสุดไม่ได้ เก็บราคาเดิมไว้แล้ว กรุณาตรวจใหม่', { exact: true }).waitFor()
+        check((await basket()).draftPrices[0].invalid === true && await review().count() === 0 && fingerprint() === before, 'foreign-head-keeps-invalid-without-repair'); await page.unroute('**' + headPath)
+      }
+      if (result.Case === 'HeadOwner') {
+        await button('ล็อกหน้าจอ').click(); await login({ ...setup, pin }, false); await enter(); const before = fingerprint()
+        check((await api('GET', headPath))?.status === 404 && fingerprint() === before, 'foreign-owner-head-hidden-read-only')
+        await button('ล็อกหน้าจอ').click(); await login(setup, false); await enter()
+      }
+      result.Phase = 'head-explicit-preview'; const before = fingerprint(), postCount = posts.length, orderCount = orders.length
+      const observation = page.waitForResponse(r => new URL(r.url()).pathname === headPath)
+      await inspect(); check((await observation).status() === 200, 'head-observation-success'); result.Phase = 'head-review-render'; await review().waitFor(); check(fingerprint() === before && (await basket()).draftPrices[0].invalid === true && await page.getByLabel('PIN ผู้อนุมัติราคาตะกร้า').count() === 0 && posts.length === postCount && orders.length === orderCount, 'head-preview-read-only-no-pin-no-adoption')
+      await review().getByText(/ราคาในเครื่อง 20.00 → สาขาล่าสุด 25.00/).waitFor()
+      if (result.Case === 'HeadConsumed') {
+        await review().getByText(/การอนุมัตินี้ถูกใช้ส่งออเดอร์แล้ว/).waitFor()
+        check(await button('ยืนยันรับราคาล่าสุดกับรายการเดิม').count() === 0 && (await basket()).draftPrices[0].invalid === true, 'consumed-head-cannot-be-reused')
+      } else {
+        if (result.Case === 'HeadChanged') {
+          const latest = replacement.body
+          check((await api('POST', path, { command: { ...latest.command, commandRequestId: randomUUID(), expectedVersion: latest.tableVersion, previousAuthorizationId: latest.command.commandRequestId, newUnitPrice: 30 }, pin }))?.status === 200, 'head-changes-during-preview')
+          await button('ยืนยันรับราคาล่าสุดกับรายการเดิม').click(); await page.getByText('สถานะหรือราคาเปลี่ยนอีกครั้ง กรุณาตรวจราคาล่าสุดใหม่', { exact: true }).waitFor()
+          check((await basket()).draftPrices[0].invalid === true && await review().count() === 0, 'changed-head-never-adopted'); await inspect(); await review().waitFor()
+        }
+        if (result.Case === 'HeadRestart') {
+          const count = reads.length; await page.reload(); await login(setup, false); await enter()
+          check(reads.length === count && await review().count() === 0 && (await basket()).draftPrices[0].invalid === true, 'preview-not-persisted-or-replayed'); await inspect(); await review().waitFor()
+        }
+        result.Phase = 'head-confirm'; const unchanged = fingerprint(), count = reads.length; await button('ยืนยันรับราคาล่าสุดกับรายการเดิม').click(); await review().waitFor({ state: 'detached' })
+        check(fingerprint() === unchanged && reads.length === count + 1 && !(await basket()).draftPrices[0].invalid && (await basket()).draftPrices[0].receipt.effectiveUnitPrice === (result.Case === 'HeadChanged' ? 30 : 25), 'explicit-confirm-rechecks-and-only-updates-local-price')
+        await submit(); check(rows('order_lines')[0].unit_price === (result.Case === 'HeadChanged' ? '30' : '25'), 'normal-submit-uses-reconciled-head')
+      }
+    }
   } else {
     result.Phase = 'uncertain-price'
     intercept = async route => { if (result.Case !== 'UnsentReplay') check((await route.fetch()).status() === 200, 'price-committed-before-loss'); await route.abort('failed') }
