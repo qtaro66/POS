@@ -5,6 +5,8 @@ validated original production snapshots for unpaid cancelled bills. This slice a
 their original KitchenOrder job and bounded recorded attempts as read-only evidence.
 It adds no print, reprint, retry, drawer or payment command.
 
+Architecture0283 adds separately validated incoming/outgoing transfer facts to the same history.
+
 ## Subject, original job and attempts
 
 The PC-only endpoints derive Branch from authentication. Same-Branch staff need no
