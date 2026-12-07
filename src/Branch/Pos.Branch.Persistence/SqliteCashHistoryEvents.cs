@@ -80,7 +80,7 @@ internal sealed partial class SqliteTableSessionCommandTransaction
         return new(1, branchId, now, requestId, sessionId, query.Source, rows.Select(row => row.Event).ToArray(), next);
     }
 
-    private static CashHistoryEvent ReadCashSessionEvent(SqliteDataReader reader)
+    internal static CashHistoryEvent ReadCashSessionEvent(SqliteDataReader reader)
     {
         try
         {
@@ -103,7 +103,7 @@ internal sealed partial class SqliteTableSessionCommandTransaction
         { throw new InvalidDataException("Saved session evidence is unavailable.", error); }
     }
 
-    private static CashHistoryEvent ReadCashCancellationEvent(SqliteDataReader reader)
+    internal static CashHistoryEvent ReadCashCancellationEvent(SqliteDataReader reader)
     {
         try
         {

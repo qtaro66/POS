@@ -18,6 +18,10 @@ function harness() {
   const client = createOrderingClient(identity, { fetch: async (input, init) => {
     const url = new URL(String(input)); calls.push({ url, init: init! })
     if (state.mode === '503') return json({}, 503)
+    if (url.pathname.endsWith('/events')) {
+      const commandRequestId = url.pathname.split('/').at(-2)!, n = Number(commandRequestId.split('-').at(-1))
+      return json({ schemaVersion: 1, branchId: 'BRANCH', asOf: '2026-12-07T02:00:00Z', commandRequestId, tableSessionId: 'SESSION-' + n, source: url.searchParams.get('source'), events: [], nextCursor: null })
+    }
     if (url.pathname.endsWith('/cancelled-bills')) {
       const criteria = normalizeCancelledBillCriteria({ tableId: url.searchParams.get('tableId'), tableSessionId: url.searchParams.get('tableSessionId'), commandRequestId: url.searchParams.get('commandRequestId'), limit: Number(url.searchParams.get('limit')) })
       const items = state.pages ? url.searchParams.has('cursor') ? [receipt(state.mode === 'duplicate' ? 1 : 21)] : Array.from({ length: 20 }, (_, n) => receipt(n + 1)) : criteria.tableId && criteria.tableId !== 'A01' ? [] : [receipt()]

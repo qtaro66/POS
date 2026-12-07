@@ -73,6 +73,10 @@ public sealed partial class SqliteTableSessionCommandStore
             if (!await reader.ReadAsync(token)) return null; device = reader.GetString(0); requester = reader.GetString(1); evidence = reader.GetString(2);
         }
         var receipt = await ReadCancelBillRecordAsync(connection, transaction, branch, device, requester, id, token) ?? throw new InvalidDataException("Missing cancelled bill receipt.");
+        return new(1, branch, receipt, ReadCancelledBillLines(evidence, receipt.HistoricalLineCount), now.ToUniversalTime());
+    }
+    private static IReadOnlyList<BranchCancelledBillLine> ReadCancelledBillLines(string evidence, int expectedCount)
+    {
         using var document = JsonDocument.Parse(evidence); var lines = new List<BranchCancelledBillLine>(); var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var value in document.RootElement.GetProperty("Lines").EnumerateArray())
         {
@@ -82,8 +86,8 @@ public sealed partial class SqliteTableSessionCommandStore
             if (string.IsNullOrWhiteSpace(line.OrderLineId) || !seen.Add(line.OrderLineId) || string.IsNullOrWhiteSpace(line.SellableItemId) || string.IsNullOrWhiteSpace(line.DisplayName) || line.OriginalQuantity < 1 || line.ActiveQuantity != 0 || line.Status is not ("Active" or "Cancelled") || line.FulfillmentType is not ("DineIn" or "Takeaway")) throw new InvalidDataException("Invalid cancelled bill line evidence.");
             lines.Add(line);
         }
-        if (lines.Count != receipt.HistoricalLineCount) throw new InvalidDataException("Contradictory cancelled bill line count.");
-        return new(1, branch, receipt, lines, now.ToUniversalTime());
+        if (lines.Count != expectedCount) throw new InvalidDataException("Contradictory cancelled bill line count.");
+        return lines;
     }
     private SqliteConnection CancelledHistoryConnection() => new(new SqliteConnectionStringBuilder { DataSource = _connections.DatabasePath, Mode = SqliteOpenMode.ReadOnly, Pooling = false, DefaultTimeout = 5 }.ToString());
     private static string EncodeCancelledHistoryCursor(CancelledHistoryCursor value) => Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(value)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
