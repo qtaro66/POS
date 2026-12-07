@@ -73,7 +73,13 @@ async function run(dist, caseName) {
       check(!errors.length && !external.length, 'isolated-browser')
     }
     await Promise.race([execute(), new Promise((_, reject) => { watchdog = setTimeout(() => reject(new Error()), 180000) })])
-  } catch { result.State = 'Failed'; process.exitCode = 1 }
+  } catch (error) {
+    // Report only safe classifications, never DOM/request/PIN contents.
+    if (error?.errcode === 5 || error?.errcode === 6) result.Phase += '-sqlite-busy'
+    else if (typeof error?.message === 'string' && error.message.includes('strict mode violation')) result.Phase += '-ambiguous'
+    else if (error?.name === 'TimeoutError') result.Phase += '-timeout'
+    result.State = 'Failed'; process.exitCode = 1
+  }
   finally {
     clearTimeout(watchdog)
     try { await browser?.close(); await stopHost() } catch { result.State = 'Failed'; result.Phase = 'process-cleanup'; process.exitCode = 1 }

@@ -61,12 +61,17 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
   if (result.Case === 'Flow') {
     await page.locator('select[name=operation]').selectOption('open'); await page.getByLabel('เงินตั้งต้นหรือยอดนับจริง').fill('100'); await page.getByLabel('ยืนยัน PIN').fill(setup.pin); await button('บันทึกกะทดสอบ').click(); await page.getByText('เปิดกะทดสอบแล้ว', { exact: true }).waitFor()
   }
-  result.Phase = 'order'; await button('เปิดโต๊ะ Browser table A01').click(); await button('เปิดหน้ารายการ').click()
+  result.Phase = 'order-open'; await button('เปิดโต๊ะ Browser table A01').click(); await button('เปิดหน้ารายการ').click()
+  result.Phase = 'order-selection'
   await page.getByRole('button', { name: /Browser test item/ }).first().click(); await button('ลงตะกร้า').click()
   for (let count = 1; count < 3; count++) await page.getByRole('button', { name: /^เพิ่มจำนวน Browser test item/ }).click()
+  result.Phase = 'order-submit'
   const order = page.waitForResponse(r => r.url().endsWith('/api/v1/ordering/orders'))
   await button('ส่งออเดอร์ 1 รายการ').click(); check((await order).status() === 200, 'order-accepted')
-  await page.getByRole('status').filter({ hasText: 'สาขารับออร์เดอร์แล้ว · Request ID:' }).waitFor(); await button('กลับผังโต๊ะ').click()
+  result.Phase = 'accepted-order-status'
+  await page.getByRole('status').filter({ hasText: 'สาขารับออร์เดอร์แล้ว · Request ID:' }).waitFor()
+  result.Phase = 'return-to-floor'; await button('กลับผังโต๊ะ').click()
+  result.Phase = 'capture-order-baseline'
   const session = rows('table_sessions')[0].table_session_id, line = rows('order_lines')[0].order_line_id, production = JSON.stringify(rows('production_order_snapshots'))
   const frozenLines = rows('order_lines').map(line => [line.order_line_id, line.unit_price, line.active_quantity, line.original_quantity, line.fulfillment_type, line.comment]), options = JSON.stringify(rows('order_line_options'))
   const policy = rows('table_session_billing_policy').map(({ bill_discount_kind, bill_discount_requested_value, ...frozen }) => frozen)
