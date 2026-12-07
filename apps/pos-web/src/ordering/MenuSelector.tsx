@@ -50,7 +50,7 @@ export function MenuSelector({ controller, onBeginSelection, editTarget, editTri
   const [saveFailed, setSaveFailed] = useState(false)
   const trigger = useRef<HTMLButtonElement | null>(editTrigger ?? null), popover = useRef<HTMLDivElement>(null)
   const selected = selection?.owner === controller && selection.menu === state.menu ? selection : null
-  const editable = state.phase === 'ready' && state.activity === 'idle' && state.issue === null && !state.basket?.pendingRequestId
+  const editable = state.phase === 'ready' && state.activity === 'idle' && state.issue === null && !state.basket?.pendingRequestId && !state.basket?.pendingPrice
   const menu = state.menu && (!state.basket || state.menu.masterDataVersion === state.basket.sessionMasterDataVersion) ? state.menu : null
   const editStale = !!editTarget && (!selected || state.basket?.basketId !== editTarget.basketId || state.basket.revision !== editTarget.revision || menu?.masterDataVersion !== editTarget.sessionMasterDataVersion)
   const close = () => { setSelection(null); onEndEditing(); trigger.current?.focus() }

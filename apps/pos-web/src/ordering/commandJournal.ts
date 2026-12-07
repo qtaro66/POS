@@ -19,7 +19,7 @@ export function readJournalEntry(value: unknown): JournalEntry {
   return { command: validateCommandSnapshot(value.command), state: value.state }
 }
 
-/** A separate browser database. No credentials, receipts or financial authority are stored. */
+/** Frozen command requests contain no credentials or financial authority. Basket receipts have their own validated format. */
 export function createCommandJournal(factory: IDBFactory | undefined = globalThis.indexedDB): CommandJournal {
   const transact = createOrderingDatabase(factory)
   function transaction<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore, result: (value: T) => void) => void, includeBaskets = false) {

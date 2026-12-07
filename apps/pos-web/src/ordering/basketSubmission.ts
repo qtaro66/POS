@@ -3,9 +3,10 @@ import type { CommandResponse, MenuItem, SessionMenu } from '../api/orderingCont
 import { createBasketStore, type BasketRecord, type BasketVersion } from './basketStore.ts'
 import { createCommandJournal } from './commandJournal.ts'
 import { createCommandRecovery, type RecoveryOutcome } from './commandRecovery.ts'
+import { basketWireLines } from './draftPriceBasket.ts'
 
 type Client = ReturnType<typeof createOrderingClient>
-type BlockReason = 'busy' | 'cancelled' | 'storageUnavailable' | 'staleBasket' | 'missingBasket' | 'emptyBasket' | 'sessionUnavailable' | 'sessionLocked' | 'catalogUnavailable' | 'catalogChanged' | 'selectionUnavailable' | 'invalidSelection' | 'localWriteFailed' | 'invalidRequest'
+type BlockReason = 'draftPriceRejected' | 'busy' | 'cancelled' | 'storageUnavailable' | 'staleBasket' | 'missingBasket' | 'emptyBasket' | 'sessionUnavailable' | 'sessionLocked' | 'catalogUnavailable' | 'catalogChanged' | 'selectionUnavailable' | 'invalidSelection' | 'localWriteFailed' | 'invalidRequest'
 export type BasketSubmissionResult =
   | { readonly kind: 'blocked'; readonly reason: BlockReason; readonly requestId?: string }
   | { readonly kind: 'pending'; readonly requestId: string; readonly result?: CommandQueryResult | CommandResult }
@@ -58,6 +59,11 @@ export function createBasketSubmission(client: Client, factory: IDBFactory | und
 
   async function finish(basket: BasketRecord, outcome: RecoveryOutcome<CommandQueryResult | CommandResult>): Promise<BasketSubmissionResult> {
     const requestId = basket.pendingRequestId!
+    if (outcome.result.kind === 'draftPriceRejected') {
+      if (outcome.result.requestId !== requestId) return { kind: 'pending', requestId, result: outcome.result }
+      try { await baskets.retireDraftSubmission(scope(basket.tableSessionId), basket, requestId); return { kind: 'blocked', reason: 'draftPriceRejected', requestId } }
+      catch { return { kind: 'pending', requestId, result: outcome.result } }
+    }
     if (outcome.result.kind !== 'durable') return { kind: 'pending', requestId, result: outcome.result }
     let localApplied = false
     if (outcome.recoveryRecorded) {
@@ -78,6 +84,7 @@ export function createBasketSubmission(client: Client, factory: IDBFactory | und
       try { basket = await baskets.load(scope(tableSessionId)) } catch { return { kind: 'blocked', reason: 'storageUnavailable' } }
       if (!basket) return { kind: 'blocked', reason: 'missingBasket' }
       if (basket.basketId !== version.basketId || basket.revision !== version.revision) return { kind: 'blocked', reason: 'staleBasket' }
+      if (basket.pendingPrice || basket.draftPrices?.some(entry => entry?.invalid)) return { kind: 'blocked', reason: 'draftPriceRejected' }
       if (basket.pendingRequestId) {
         const requestId = basket.pendingRequestId
         currentRequestId = requestId
@@ -95,7 +102,7 @@ export function createBasketSubmission(client: Client, factory: IDBFactory | und
       const reason = await preflight(basket, signal)
       if (reason) return { kind: 'blocked', reason }
       let command
-      try { command = client.snapshot(client.prepareSubmitOrder(tableSessionId, basket.lines)) } catch { return { kind: 'blocked', reason: 'invalidRequest' } }
+      try { command = client.snapshot(client.prepareSubmitOrder(tableSessionId, basketWireLines(basket))) } catch { return { kind: 'blocked', reason: 'invalidRequest' } }
       try { basket = await baskets.stage(scope(tableSessionId), version, command) } catch { return { kind: 'blocked', reason: 'localWriteFailed' } }
       currentRequestId = command.requestId
       // Even cancellation after staging retains the frozen original request for recovery.

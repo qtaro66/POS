@@ -21,7 +21,7 @@ async function run(dist, caseName) {
   const errors = [], external = []
   function check(value, phase) { try { assert.ok(value) } catch { result.Phase = phase; throw new Error(phase) } result.Assertions++ }
   function read(action) {
-    const { DatabaseSync } = require('node:sqlite'), db = new DatabaseSync(join(directory, 'branch.db'), { readOnly: true })
+    const { DatabaseSync } = require('node:sqlite'), db = new DatabaseSync(join(directory, 'branch.db'), { readOnly: true, timeout: 5000 })
     try { return action(db) } finally { db.close() }
   }
   function fingerprint() {
