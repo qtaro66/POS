@@ -1,4 +1,5 @@
 export const basketPanelStrings = {
+  authorizingPrice: 'กำลังตรวจ PIN และบันทึกราคาตะกร้ากับสาขา', recoveringPrice: 'กำลังตรวจผลราคาตะกร้าเดิม',
   title: 'ตะกร้า', refresh: 'อ่านข้อมูลล่าสุด', loading: 'กำลังอ่านตะกร้าและข้อมูลโต๊ะ',
   empty: 'ยังไม่มีรายการในตะกร้า เลือกเมนูเพื่อเพิ่มรายการ', dineIn: 'ทานที่ร้าน', takeaway: 'กลับบ้าน',
   next: 'รูปแบบสำหรับรายการถัดไป', comment: 'แก้หมายเหตุ', applyComment: 'ใช้หมายเหตุ', remove: 'ลบรายการ',
@@ -20,6 +21,7 @@ export const editorIssueLabels: Record<string, string> = {
   refreshRequired: 'กรุณาอ่านข้อมูลล่าสุดก่อนเพิ่มหรือแก้รายการต่อ',
 }
 export const submissionBlockLabels: Record<string, string> = {
+  draftPriceRejected: 'คำสั่งราคายังค้างหรือการอนุมัติเดิมใช้ไม่ได้ ตรวจราคาตะกร้าก่อนส่งใหม่',
   busy: 'กำลังดำเนินการกับตะกร้านี้', cancelled: 'หยุดการตรวจสอบแล้ว โปรดอ่านข้อมูลล่าสุด',
   storageUnavailable: editorIssueLabels.storageUnavailable, staleBasket: editorIssueLabels.localWriteFailed,
   missingBasket: 'ไม่พบตะกร้าที่ตรงกับคำขอนี้ กรุณาอ่านข้อมูลล่าสุด', emptyBasket: 'ยังไม่มีรายการสำหรับส่ง',

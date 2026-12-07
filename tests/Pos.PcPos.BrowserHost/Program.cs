@@ -24,9 +24,11 @@ var alternate = Environment.GetEnvironmentVariable("POS_BROWSER_ALTERNATE_BRANCH
 var historyFixture = Environment.GetEnvironmentVariable("POS_BROWSER_HISTORY_FIXTURE") == "1";
 var noticeCopyFixture = Environment.GetEnvironmentVariable("POS_BROWSER_NOTICE_COPY_FIXTURE") == "1";
 var priceOverrideFixture = Environment.GetEnvironmentVariable("POS_BROWSER_PRICE_OVERRIDE_FIXTURE") == "1";
+var draftPriceFixture = Environment.GetEnvironmentVariable("POS_BROWSER_DRAFT_PRICE_FIXTURE") == "1";
 var discountFixture = Environment.GetEnvironmentVariable("POS_BROWSER_DISCOUNT_FIXTURE") == "1";
 var transferChainFixture = Environment.GetEnvironmentVariable("POS_BROWSER_TRANSFER_CHAIN_FIXTURE") == "1";
 if (priceOverrideFixture && (!noticeCopyFixture || transferChainFixture || discountFixture)) { throw new ArgumentException("Price fixture requires isolated notice-copy mode without discount/chain mode."); }
+if (draftPriceFixture && !priceOverrideFixture) { throw new ArgumentException("Draft price fixture requires isolated price override mode."); }
 if (discountFixture && (!noticeCopyFixture || transferChainFixture)) { throw new ArgumentException("Discount fixture requires isolated notice-copy mode without transfer-chain mode."); }
 if (transferChainFixture && !noticeCopyFixture) { throw new ArgumentException("Transfer-chain fixture requires isolated notice-copy mode."); }
 if (noticeCopyFixture && (historyFixture || alternate)) { throw new ArgumentException("Notice-copy fixture requires its isolated default Branch."); }
@@ -71,6 +73,13 @@ try
             command.Parameters.AddWithValue("$employee", Employee);
             command.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
             command.Parameters.AddWithValue("$hash", new string('A', 64));
+            if (draftPriceFixture) command.CommandText += """
+                INSERT INTO master_data_sellable_items
+                  (branch_id,master_data_version,sellable_item_id,item_kind,display_name,resolved_price,central_active,branch_catalog_enabled,production_station_id)
+                  VALUES ($branch,'TEST','OPT-PRICE','Topping','Browser price topping','10',1,1,NULL);
+                INSERT INTO master_data_option_groups VALUES ($branch,'TEST','ITEM-1','PRICE-TOP','Price options','Topping',0,2,1,2,0);
+                INSERT INTO master_data_option_group_items VALUES ($branch,'TEST','ITEM-1','PRICE-TOP','OPT-PRICE',0,0);
+                """;
             await command.ExecuteNonQueryAsync();
         }
 

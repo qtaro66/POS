@@ -4,7 +4,8 @@ This is the server prerequisite for D01.2 unsent-basket prices. The confirmed ru
 keeps an approved base-item price when the same draft line's quantity, Options,
 fulfillment or comment changes. A new price requires a new command and fresh active
 OverrideItemPrice PIN. This exception does not confer a reusable login permission.
-The existing POS basket UI is unchanged in this slice; it still submits Catalog prices.
+The POS basket editor and durable client recovery are described in
+[architecture0276](../architecture/0276-pc-pos-draft-price-workspace.md).
 
 Authenticated HTTPS PC POS endpoints under /api/v1/ordering:
 
@@ -79,4 +80,4 @@ root/head/consumption uniqueness. Upgrade from48 is additive/idempotent and pres
 existing accepted/master prices and historical production. Ordering readiness requires
 the new columns/tables; print-only initialization does not invent an ordering layout.
 No down-migration is supplied. D21.3 explicit requirements/contracts/schema/security/
-monetary approval is required before merge. See architecture0275 for scope and tests.
+monetary approval is required before merge. See architecture0275 for server scope and tests.

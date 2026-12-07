@@ -1,0 +1,180 @@
+const { randomUUID, createHash } = require('node:crypto')
+async function execute({ page, setup, login, api, button, check, rows, fingerprint, result, startHost, stopHost }) {
+  const path = '/api/v1/ordering/draft-price-authorizations', pin = '000001', posts = [], reads = [], orders = []
+  let intercept = null
+  const price = (index = 1) => page.getByRole('region', { name: `ราคาตะกร้ารายการ ${index}`, exact: true })
+  const pending = () => page.getByRole('region', { name: 'คำสั่งราคาตะกร้าที่ค้าง', exact: true })
+  async function local() {
+    return page.evaluate(() => new Promise((resolve, reject) => {
+      const opening = indexedDB.open('pos-pc-ordering-journal', 2)
+      opening.onerror = () => reject(new Error())
+      opening.onsuccess = () => {
+        const database = opening.result, transaction = database.transaction(['baskets', 'commands'], 'readonly'), baskets = transaction.objectStore('baskets').getAll(), commands = transaction.objectStore('commands').getAll()
+        transaction.oncomplete = () => { database.close(); resolve({ baskets: baskets.result, commands: commands.result }) }; transaction.onerror = () => { database.close(); reject(new Error()) }
+      }
+    }))
+  }
+  const basket = async () => (await local()).baskets.find(value => value.employeeId === 'TEST-EMPLOYEE')
+  function safe(value) {
+    if (!value || typeof value !== 'object') return value !== pin && value !== setup.pin
+    return Object.entries(value).every(([key, item]) => !/^(pin|deviceCredential|employeeSessionToken)$/i.test(key) && safe(item))
+  }
+  page.on('request', request => {
+    const pathname = new URL(request.url()).pathname
+    if (pathname === path && request.method() === 'POST') posts.push(request)
+    if (pathname.startsWith(path + '/') && request.method() === 'GET') reads.push(request)
+    if (pathname === '/api/v1/ordering/orders' && request.method() === 'POST') orders.push(request)
+  })
+  await page.route('**' + path, async route => {
+    if (route.request().method() !== 'POST') return route.continue()
+    const body = route.request().postDataJSON(), saved = await basket()
+    check(saved?.formatVersion === 2 && JSON.stringify(saved.pendingPrice) === JSON.stringify(body.command) && Object.keys(body).sort().join(',') === 'command,pin', 'atomic-intent-before-post')
+    check(safe(await local()) && saved.pendingRequestId === null && saved.lines.every(line => line.priceAuthorizationId === undefined), 'local-price-journal-no-pin-or-raw-grants')
+    if (intercept) return intercept(route, body)
+    return route.continue()
+  })
+  await page.route('**/api/v1/ordering/orders', async route => {
+    const saved = await basket(), body = route.request().postDataJSON(), stored = await local()
+    check(saved?.pendingRequestId === body.context.requestId && stored.commands.some(entry => entry.command.requestId === body.context.requestId && JSON.stringify(JSON.parse(entry.command.body)) === JSON.stringify(body)), 'priced-order-frozen-before-post')
+    check(safe(stored) && body.lines.every(line => !('unitPrice' in line) && !('draftLineId' in line) && !('receipt' in line)), 'submit-only-approval-id-not-price')
+    if (result.Case === 'SubmitLostResponse') { check((await route.fetch()).status() === 200, 'order-accepted-before-loss'); await route.abort('failed'); return }
+    return route.continue()
+  })
+  async function enter() { await page.getByRole('button', { name: /^A01 / }).click(); await button('เปิดหน้ารายการ').click() }
+  async function add() { await page.getByRole('button', { name: 'เลือกเมนู Browser test item', exact: true }).click(); await button('ลงตะกร้า').click() }
+  async function prepare(value = '20', index = 1, reason = '') {
+    await price(index).getByLabel(`ราคาใหม่รายการ ${index}`, { exact: true }).fill(value)
+    if (reason) await price(index).getByLabel(`เหตุผลราคาตะกร้ารายการ ${index} (ไม่บังคับ)`).fill(reason)
+    await price(index).getByRole('button', { name: `🔑 ยืนยันราคาตะกร้ารายการ ${index}`, exact: true }).click()
+  }
+  async function send(value = pin) {
+    const field = page.getByLabel('PIN ผู้อนุมัติราคาตะกร้า', { exact: true })
+    check(await field.getAttribute('type') === 'password' && await field.inputValue() === '', 'fresh-empty-command-pin')
+    await field.fill(value); await button('ยืนยัน PIN ราคาตะกร้า').click(); await field.waitFor({ state: 'detached' })
+  }
+  async function accepted(response, index = 1) {
+    check(response.status() === 200, 'draft-price-accepted'); const value = await response.json()
+    const amount = value.effectiveUnitPrice.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 20 })
+    await price(index).getByText(`ราคาอนุมัติ ${amount} บาทต่อหน่วย · ผู้อนุมัติ TEST-EMPLOYEE-B`, { exact: true }).waitFor()
+    const saved = await basket()
+    check(!saved.pendingPrice && saved.draftPrices[index - 1].receipt.command.commandRequestId === value.command.commandRequestId && safe(await local()), 'accepted-receipt-associated-atomically')
+    check(value.requesterEmployeeId === 'TEST-EMPLOYEE' && value.initiatorEmployeeId === 'TEST-EMPLOYEE' && value.approverEmployeeId === 'TEST-EMPLOYEE-B', 'distinct-requester-and-approver')
+    return value
+  }
+  async function change(value, index = 1, reason = '') {
+    await prepare(value, index, reason); const response = page.waitForResponse(r => new URL(r.url()).pathname === path && r.request().method() === 'POST'); await send(); return accepted(await response, index)
+  }
+  async function getPending() {
+    const response = page.waitForResponse(r => new URL(r.url()).pathname.startsWith(path + '/') && r.request().method() === 'GET')
+    await pending().getByRole('button', { name: 'ตรวจผลราคาตะกร้าที่ค้าง', exact: true }).click(); return response
+  }
+  async function retry(value = pin) { await button('🔑 ใช้ PIN ใหม่กับคำสั่งราคาเดิม').click(); await send(value) }
+  async function submit(count = 1) {
+    const response = page.waitForResponse(r => r.url().endsWith('/api/v1/ordering/orders') && r.request().method() === 'POST')
+    await button(`ส่งออเดอร์ ${count} รายการ`).click(); const value = await response; check(value.status() === 200, 'priced-order-accepted')
+    await page.locator('.workspace-receipt').filter({ hasText: 'สาขารับออร์เดอร์แล้ว' }).waitFor()
+    check(!(await basket()) && (await local()).commands.length === 0, 'accepted-order-clears-basket-and-journal')
+  }
+  result.Phase = 'login'; await login(setup, true)
+  if (result.Case === 'Flow') {
+    await page.locator('select[name=operation]').selectOption('open'); await page.getByLabel('เงินตั้งต้นหรือยอดนับจริง').fill('100'); await page.getByLabel('ยืนยัน PIN').fill(setup.pin); await button('บันทึกกะทดสอบ').click(); await page.getByText('เปิดกะทดสอบแล้ว', { exact: true }).waitFor()
+  }
+  result.Phase = 'create-local-basket'; await button('เปิดโต๊ะ Browser table A01').click(); await button('เปิดหน้ารายการ').click(); await add()
+  check(rows('order_lines').length === 0 && rows('draft_price_authorizations').length === 0 && posts.length === 0, 'draft-starts-local-and-catalog-priced')
+  if (result.Case === 'Flow') {
+    result.Phase = 'price-edit-flow'
+    const first = await change('150.125', 1, 'Manager draft price'); await change('0'); const last = await change('20')
+    check(first.command.draftLineId === last.command.draftLineId && last.previousUnitPrice === 0 && last.masterUnitPrice === 100, 'stable-line-price-replacements-and-zero')
+    check(rows('production_order_snapshots').length === 0 && rows('print_jobs').length === 0 && rows('order_lines').length === 0, 'approval-does-not-submit-or-print')
+    result.Phase = 'carry-price-through-edits'
+    await page.getByRole('button', { name: 'เพิ่มจำนวน Browser test item', exact: true }).click(); await page.getByRole('button', { name: 'เพิ่มจำนวน Browser test item', exact: true }).click()
+    await page.getByLabel('รับสินค้า Browser test item', { exact: true }).selectOption('Takeaway')
+    const article = page.getByRole('article', { name: 'รายการ 1: Browser test item', exact: true })
+    await article.locator('details > summary').click(); await article.getByLabel('หมายเหตุ', { exact: true }).fill('Changed after approval'); await article.getByRole('button', { name: 'ใช้หมายเหตุ', exact: true }).click()
+    await page.getByRole('button', { name: 'แก้ตัวเลือก Browser test item', exact: true }).click(); await page.getByLabel('จำนวน Browser price topping', { exact: true }).fill('2'); await button('ยืนยันแก้ตัวเลือก').click()
+    const saved = await basket(); check(saved.lines[0].quantity === 3 && saved.lines[0].fulfillmentType === 'Takeaway' && saved.lines[0].comment === 'Changed after approval' && saved.lines[0].options[0].quantity === 2 && saved.draftPrices[0].receipt.command.commandRequestId === last.command.commandRequestId && posts.length === 3, 'all-four-edits-retain-approved-price-without-pin')
+    await page.reload(); await login(setup, false); await enter(); await price().getByText('ราคาอนุมัติ 20.00 บาทต่อหน่วย · ผู้อนุมัติ TEST-EMPLOYEE-B', { exact: true }).waitFor()
+    result.Phase = 'submit-and-cash'; await submit(); await button('กลับผังโต๊ะ').click(); await page.getByRole('button', { name: /^A01 / }).click(); await button('ขอชำระเงิน').click(); await page.getByLabel('เงินสดที่รับ').fill('145')
+    const cash = page.waitForResponse(r => r.url().endsWith('/tables/complete-cash-sale')); await button('ปิดบิลเงินสด (ทดสอบ)').click(); const response = await cash, value = await response.json()
+    check(response.status() === 200 && value.appliedAmount === 120 && value.changeAmount === 25, 'cash-uses-approved-base-and-current-options')
+    const snapshot = JSON.parse(rows('bill_preview_snapshots').at(-1).content_json)
+    check(snapshot.items[0].unitPrice === 20 && snapshot.items[0].quantity === 3 && snapshot.items[0].options[0].unitPrice === 10 && snapshot.netTotal === 120, 'frozen-payment-snapshot-keeps-approved-price')
+    check(rows('order_lines')[0].fulfillment_type === 'Takeaway' && rows('order_lines')[0].comment === 'Changed after approval' && rows('order_line_options')[0].quantity_per_item === 2, 'accepted-line-keeps-edited-fields')
+    const before = fingerprint(), history = await api('GET', '/api/v1/ordering/transaction-history/cash-sales/' + encodeURIComponent(rows('cash_sales')[0].request_id) + '/events?source=Session&limit=50')
+    check(history?.status === 200 && history.body.events.filter(e => e.session?.action === 'OverrideItemPrice').length === 3 && fingerprint() === before, 'draft-price-history-is-read-only')
+  } else if (result.Case === 'LineIsolation') {
+    result.Phase = 'line-association'; await add(); const approved = await change('20', 2); await add()
+    await page.getByRole('article', { name: 'รายการ 1: Browser test item', exact: true }).getByRole('button', { name: 'ลบรายการ Browser test item', exact: true }).click()
+    const saved = await basket(); check(saved.lines.length === 2 && saved.draftPrices[0].draftLineId === approved.command.draftLineId && saved.draftPrices[1] === null, 'removing-earlier-row-does-not-move-price-to-another-line')
+    await submit(2); const lines = orders[0].postDataJSON().lines
+    check(lines[0].priceAuthorizationId === approved.command.commandRequestId && !('priceAuthorizationId' in lines[1]) && rows('order_lines').map(line => line.unit_price).join(',') === '20,100', 'new-identical-line-does-not-copy-approval')
+  } else if (result.Case === 'DeniedPin') {
+    result.Phase = 'denied-pin'; await prepare(); const invalid = page.waitForResponse(r => new URL(r.url()).pathname === path && r.status() === 401); await send('invalid-fixture-pin'); await invalid
+    check(rows('draft_price_authorizations').length === 0 && !!(await basket()).pendingPrice, 'invalid-pin-keeps-original-without-writes'); check((await getPending()).status() === 404, 'invalid-pin-not-found')
+    const denied = page.waitForResponse(r => new URL(r.url()).pathname === path && r.status() === 403); await retry(setup.pin); await denied; check(rows('draft_price_authorizations').length === 0, 'general-pos-pin-does-not-grant-draft-price'); check((await getPending()).status() === 404, 'denied-price-not-found')
+    const success = page.waitForResponse(r => new URL(r.url()).pathname === path && r.status() === 200); await retry(); await accepted(await success)
+    check(posts.length === 3 && posts.every(post => JSON.stringify(post.postDataJSON().command) === JSON.stringify(posts[0].postDataJSON().command)), 'fresh-pins-use-exact-original-command'); await submit()
+  } else if (result.Case === 'StaleVersion') {
+    result.Phase = 'stale-price-target'
+    intercept = async (route, body) => {
+      intercept = null
+      check((await route.fetch({ postData: JSON.stringify({ command: { ...body.command, commandRequestId: randomUUID(), draftLineId: randomUUID(), newUnitPrice: 5 }, pin }) })).status() === 200, 'competing-approval-committed')
+      const before = fingerprint(), rejected = await route.fetch(); check(rejected.status() === 409 && (await rejected.json()).errorCode === 'TableVersionConflict' && before === fingerprint(), 'stale-original-rejected-atomically'); await route.fulfill({ response: rejected })
+    }
+    await prepare(); const rejected = page.waitForResponse(r => new URL(r.url()).pathname === path && r.status() === 409); await send(); await rejected
+    await page.getByText('ข้อมูลโต๊ะหรือราคาเปลี่ยนแล้ว อ่านข้อมูลล่าสุดก่อนเริ่มคำสั่งใหม่', { exact: true }).waitFor(); check(!(await basket()).pendingPrice, 'known-rejection-retires-only-original-intent'); await change('30'); await submit()
+  } else if (result.Case === 'SubmitLostResponse') {
+    result.Phase = 'lost-submit-response'; await change('20'); await button('ส่งออเดอร์ 1 รายการ').click(); await page.getByText('ยังไม่ทราบผลยืนยัน ห้ามสร้างออร์เดอร์ใหม่แทนคำขอเดิม', { exact: true }).waitFor()
+    const saved = await basket(); check(!!saved.pendingRequestId && orders.length === 1 && rows('draft_price_consumptions').length === 1, 'lost-order-keeps-original-grant-bound-journal')
+    await page.reload(); await login(setup, false); await enter(); check(posts.length === 1 && orders.length === 1 && reads.length === 0, 'reload-never-resends-approval-or-order'); await button('ตรวจสอบผลคำขอเดิม').click(); await page.getByRole('status').filter({ hasText: 'สาขารับออร์เดอร์แล้ว' }).first().waitFor()
+    check(!(await basket()) && (await local()).commands.length === 0 && posts.length === 1 && orders.length === 1, 'owner-command-get-clears-priced-order-without-repost')
+  } else if (result.Case === 'RejectedSubmission') {
+    result.Phase = 'rejected-old-grant'; const approved = await change('20')
+    await page.unroute('**' + path)
+    check((await api('POST', path, { command: { ...approved.command, commandRequestId: randomUUID(), expectedVersion: approved.tableVersion, previousAuthorizationId: approved.command.commandRequestId, newUnitPrice: 25 }, pin }))?.status === 200, 'server-head-changed-outside-client')
+    const rejected = page.waitForResponse(r => r.url().endsWith('/api/v1/ordering/orders') && r.status() === 409); await button('ส่งออเดอร์ 1 รายการ').click(); await rejected
+    await page.getByText('การอนุมัติราคาเดิมใช้ไม่ได้ ตรวจรายการหรือยืนยันราคาใหม่ก่อนส่ง', { exact: true }).waitFor()
+    const saved = await basket(); check(saved.pendingRequestId === null && saved.draftPrices[0].invalid === true && saved.draftPrices[0].receipt.effectiveUnitPrice === 20 && (await local()).commands.length === 0 && rows('order_lines').length === 0 && rows('draft_price_consumptions').length === 0, 'rejected-grant-never-falls-back-or-sticks-to-order-journal')
+    check(await button('ส่งออเดอร์ 1 รายการ').isDisabled() && orders.length === 1, 'rejected-grant-requires-review-no-auto-resubmit')
+  } else {
+    result.Phase = 'uncertain-price'
+    intercept = async route => { if (result.Case !== 'UnsentReplay') check((await route.fetch()).status() === 200, 'price-committed-before-loss'); await route.abort('failed') }
+    await prepare(); await send(); await page.getByText('ยังยืนยันผลราคาไม่ได้ เก็บคำสั่งเดิมไว้แล้ว กรุณาตรวจผลก่อนส่งออเดอร์', { exact: true }).waitFor(); intercept = null
+    const original = (await basket()).pendingPrice
+    check(!!original && safe(await local()) && posts.length === 1 && await button('ส่งออเดอร์ 1 รายการ').isDisabled(), 'unknown-price-blocks-new-send')
+    if (result.Case === 'BranchRestart') { result.Phase = 'branch-restart'; await stopHost(); setup = await startHost(); check(!!setup, 'same-database-branch-restart') }
+    if (result.Case === 'OwnerIsolation') {
+      result.Phase = 'owner-isolation'; await button('ล็อกหน้าจอ').click(); await login({ ...setup, pin }, false); await enter()
+      check(await pending().count() === 0, 'other-employee-cannot-see-original-pending-price'); const before = fingerprint(); check((await api('GET', path + '/' + original.commandRequestId))?.status === 404 && fingerprint() === before, 'other-employee-cannot-read-original-price')
+      await button('ล็อกหน้าจอ').click(); await login(setup, false); await enter()
+    } else { await page.reload(); await login(setup, false); await enter() }
+    await pending().waitFor(); check(posts.length === 1 && reads.length === (result.Case === 'OwnerIsolation' ? 1 : 0), 'reload-never-automatically-posts-or-gets-price')
+    if (result.Case === 'MalformedRecovery') {
+      result.Phase = 'corrupt-owner-response'; await page.route('**' + path + '/*', async route => { const response = await route.fetch(), body = await response.json(); body.effectiveUnitPrice++; await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) }) })
+      const before = fingerprint(); await getPending(); await page.getByText('ยังยืนยันผลราคาไม่ได้ เก็บคำสั่งเดิมไว้แล้ว กรุณาตรวจผลก่อนส่งออเดอร์', { exact: true }).waitFor()
+      check((await basket()).pendingPrice.commandRequestId === original.commandRequestId && fingerprint() === before && posts.length === 1, 'corrupt-response-keeps-original-without-repair'); await page.unroute('**' + path + '/*')
+    }
+    result.Phase = 'explicit-price-recovery'; const before = fingerprint(), recovered = await getPending(); check(fingerprint() === before && recovered.request().postData() === null, 'price-get-is-read-only-and-pin-free')
+    if (result.Case === 'UnsentReplay') {
+      check(recovered.status() === 404 && (await basket()).pendingPrice.commandRequestId === original.commandRequestId && posts.length === 1, '404-never-posts-or-retires'); const response = page.waitForResponse(r => new URL(r.url()).pathname === path && r.status() === 200); await retry(); await accepted(await response); check(JSON.stringify(posts[1].postDataJSON().command) === JSON.stringify(original), 'retry-keeps-id-version-line-price-reason')
+    } else { await accepted(recovered); check(posts.length === 1, 'accepted-recovery-does-not-repeat-price-post') }
+    await submit()
+  }
+  result.Phase = 'immutable-draft-price-evidence'
+  const grants = rows('draft_price_authorizations'), consumed = rows('draft_price_consumptions'), audits = rows('table_session_audit').filter(value => value.action === 'OverrideItemPrice'), facts = rows('cloud_sync_outbox').filter(value => value.action === 'OverrideItemPrice')
+  check(grants.length > 0 && grants.length === audits.length && grants.length === facts.length, 'one-audit-and-cloud-fact-per-price')
+  const camel = value => Array.isArray(value) ? value.map(camel) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key[0].toLowerCase() + key.slice(1), camel(item)])) : value
+  for (const grant of grants) {
+    const receipt = JSON.parse(grant.receipt_json), before = fingerprint(), recovered = await api('GET', path + '/' + grant.request_id)
+    check(createHash('sha256').update(grant.receipt_json).digest('hex').toUpperCase() === grant.receipt_sha256 && receipt.MasterUnitPrice === 100 && receipt.EffectiveUnitPrice === receipt.Command.NewUnitPrice && receipt.TableVersion === receipt.Command.ExpectedVersion + 1, 'immutable-price-hash-origin-and-version')
+    check(recovered?.status === 200 && JSON.stringify(recovered.body) === JSON.stringify(camel(receipt)) && fingerprint() === before, 'historical-owner-price-get-never-mutates')
+    check(receipt.ApproverEmployeeId === 'TEST-EMPLOYEE-B' && receipt.RequesterEmployeeId === 'TEST-EMPLOYEE' && safe(receipt) && rows('command_receipts').filter(value => value.request_id === grant.request_id && value.outcome === 'BranchAccepted').length === 1, 'price-actors-private-fields-and-shared-receipt')
+  }
+  const expectedOrders = result.Case === 'RejectedSubmission' ? 0 : result.Case === 'LineIsolation' ? 2 : 1
+  check(rows('order_lines').length === expectedOrders && rows('order_lines').every(line => line.master_unit_price === '100') && consumed.length === (expectedOrders ? 1 : 0) && new Set(consumed.map(row => row.authorization_id)).size === consumed.length, 'approved-price-consumed-once-preserves-master')
+  check(rows('master_data_sellable_items').filter(item => item.sellable_item_id === 'ITEM-1').every(item => item.resolved_price === '100') && rows('order_line_options').every(option => option.unit_price === '10'), 'catalog-and-option-prices-not-rewritten')
+  check(rows('print_attempts').length === 0 && rows('transfer_notice_attempts').length === 0 && rows('manual_drawer_events').length === 0 && rows('transfer_items_commands').length === 0 && rows('price_override_commands').length === 0, 'no-hardware-transfer-or-accepted-price-side-effects')
+  check(safe(await local()), 'final-journal-keeps-no-pin-or-credentials')
+  result.State = 'Passed'; result.Phase = 'completed'; result.DraftPriceInvariantsPreserved = true; result.HardwareFree = true
+}
+module.exports = { execute }

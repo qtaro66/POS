@@ -1,4 +1,5 @@
 import { validatePriceOverrideCommand, parsePriceOverrideReceipt, PriceOverrideRejected, type PriceOverrideCommand } from './priceOverrideContracts.ts'
+import { validateDraftPriceCommand, parseDraftPriceReceipt, DraftPriceRejected, type DraftPriceCommand } from './draftPriceContracts.ts'
 import { validateDiscountCommand, parseDiscountReceipt, DiscountRejected, type DiscountCommand } from './discountContracts.ts'
 import { snapshotTransferSelections, parseTransferNoticeStatus, parseTransferNoticeInspection, isTransferNoticeIdentifier, type TransferNotificationSelection } from './transferNoticeContracts.ts'
 import { parseTransferNoticeAttempts, validateTransferNoticeAttemptsQuery, type TransferNoticeAttemptsQuery } from './transferNoticeAttemptsContracts.ts'
@@ -48,6 +49,7 @@ export interface CommandSnapshot extends CommandScope, PreparedCommand {
 }
 type FailureReason = 'network' | 'timeout' | 'aborted' | 'protocol' | 'http'
 export type CommandResult =
+  | { readonly kind: 'draftPriceRejected'; readonly requestId: string }
   | { readonly kind: 'durable'; readonly response: CommandResponse }
   | { readonly kind: 'blocked'; readonly requestId: string; readonly httpStatus: number }
   | { readonly kind: 'uncertain'; readonly requestId: string; readonly reason: FailureReason; readonly httpStatus?: number }
@@ -89,7 +91,8 @@ export function snapshotOrderLines(lines: readonly OrderLine[]) {
       if (!option || !id(option.optionGroupId) || !id(option.sellableItemId) || !integer(option.quantity)) throw new Error('Invalid order option.')
       return { optionGroupId: option.optionGroupId, sellableItemId: option.sellableItemId, quantity: option.quantity }
     })
-    return { sellableItemId: line.sellableItemId, quantity: line.quantity, fulfillmentType: line.fulfillmentType, comment: line.comment ?? null, options }
+    if (line.priceAuthorizationId !== undefined && (typeof line.priceAuthorizationId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(line.priceAuthorizationId))) throw new Error('Invalid price authorization.')
+    return { sellableItemId: line.sellableItemId, quantity: line.quantity, fulfillmentType: line.fulfillmentType, comment: line.comment ?? null, options, ...(line.priceAuthorizationId === undefined ? {} : { priceAuthorizationId: line.priceAuthorizationId }) }
   })
 }
 
@@ -363,6 +366,21 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
       const result = await request('/tables/transfer-items/history?' + parameters, 'GET', undefined, signal)
       if (!('status' in result) || result.status !== 200) throw new Error('Transfer history unavailable.')
       return parseTransferHistory(result.body, { ...scope, employeeId: identity.employeeId }, selected)
+    },
+    async authorizeDraftPrice(value: DraftPriceCommand, pin: string, signal?: AbortSignal) {
+      const command = validateDraftPriceCommand(value)
+      requireValid(typeof pin === 'string' && pin.length > 0 && pin.length <= 128)
+      const result = await request('/draft-price-authorizations', 'POST', JSON.stringify({ command, pin }), signal)
+      if ('status' in result && [401, 403].includes(result.status)) throw new DraftPriceRejected(result.status === 401 ? 'InvalidPin' : 'PermissionDenied')
+      if ('status' in result && result.status === 409 && record(result.body) && result.body.schemaVersion === 1 && ['TableSessionNotFound', 'InvalidTableSessionState', 'TableVersionConflict', 'InvalidDraftPriceTarget', 'DraftPriceAuthorizationChanged', 'DraftPriceAlreadyConsumed'].includes(String(result.body.errorCode))) throw new DraftPriceRejected(String(result.body.errorCode), true)
+      if (!('status' in result) || result.status !== 200) throw new Error('Draft price outcome unconfirmed.')
+      return parseDraftPriceReceipt(result.body, { ...scope, employeeId: identity.employeeId }, command)
+    },
+    async readDraftPrice(value: DraftPriceCommand, signal?: AbortSignal) {
+      const command = validateDraftPriceCommand(value), result = await request('/draft-price-authorizations/' + command.commandRequestId, 'GET', undefined, signal)
+      if ('status' in result && result.status === 404 && record(result.body) && result.body.schemaVersion === 1 && result.body.errorCode === 'DraftPriceNotFound') return { kind: 'notFound' as const }
+      if (!('status' in result) || result.status !== 200) throw new Error('Draft price recovery unavailable.')
+      return { kind: 'ok' as const, value: parseDraftPriceReceipt(result.body, { ...scope, employeeId: identity.employeeId }, command) }
     },
     async overrideItemPrice(value: PriceOverrideCommand, pin: string, signal?: AbortSignal) {
       const command = validatePriceOverrideCommand(value)
@@ -643,6 +661,7 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
       if (!saved) throw new Error('Command belongs to another ordering session.')
       const result = await request(saved.path, 'POST', saved.body, signal)
       if ('reason' in result) return { kind: 'uncertain', requestId: command.requestId, reason: result.reason }
+      if (command.action === 'SubmitOrder' && result.status === 409 && record(result.body) && Object.keys(result.body).length === 2 && result.body.schemaVersion === 1 && result.body.errorCode === 'InvalidDraftPriceAuthorization' && JSON.parse(saved.body).lines.some((line: OrderLine) => line.priceAuthorizationId !== undefined)) return { kind: 'draftPriceRejected', requestId: command.requestId }
       if ([400, 401, 403, 413].includes(result.status)) return { kind: 'blocked', requestId: command.requestId, httpStatus: result.status }
       if (result.status !== 200 && result.status !== 409) return { kind: 'uncertain', requestId: command.requestId, reason: 'http', httpStatus: result.status }
       try {

@@ -3,6 +3,7 @@ export type FulfillmentType = 'DineIn' | 'Takeaway'
 export type SessionStatus = 'Ordering' | 'PaymentPending' | 'PaymentInProgress' | 'PartiallyPaid' | 'Completed' | 'Cancelled' | 'Closed'
 export interface OrderOption { readonly optionGroupId: string; readonly sellableItemId: string; readonly quantity: number }
 export interface OrderLine {
+  readonly priceAuthorizationId?: string
   readonly sellableItemId: string
   readonly quantity: number
   readonly fulfillmentType: FulfillmentType
