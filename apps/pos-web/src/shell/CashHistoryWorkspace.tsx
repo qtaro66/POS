@@ -8,7 +8,7 @@ import type { OrderingReadClient } from '../ordering/readController.ts'
 import type { CashHistoryBill, CashHistoryDetail, CashHistoryDiscount, CashHistoryItem, CashHistoryPage, CashHistoryQuery } from '../api/cashHistoryContracts.ts'
 import './CashHistoryWorkspace.css'
 
-type Port = Pick<OrderingReadClient, 'cancelledBillOrders' | 'cancelledBillOrderDetail' | 'cancelledBillEvents' | 'cancelledBills' | 'cancelledBillDetail' | 'kitchenReprintScope' | 'kitchenReprint' | 'kitchenReprintStatus' | 'cashHistory' | 'cashHistoryDetail' | 'cashHistoryEvents' | 'cashHistoryProductionOrders' | 'cashHistoryProductionOrderDetail' | 'cashHistoryShiftContext' | 'cashHistoryReceiptEvidence' | 'cashHistoryPrintEvidence' | 'cashHistoryPrintAttempts' | 'cashHistoryKitchenReprints' | 'cashHistoryKitchenReprintAttempts'>
+type Port = Pick<OrderingReadClient, 'cancelledBillPrintEvidence' | 'cancelledBillPrintAttempts' | 'cancelledBillOrders' | 'cancelledBillOrderDetail' | 'cancelledBillEvents' | 'cancelledBills' | 'cancelledBillDetail' | 'kitchenReprintScope' | 'kitchenReprint' | 'kitchenReprintStatus' | 'cashHistory' | 'cashHistoryDetail' | 'cashHistoryEvents' | 'cashHistoryProductionOrders' | 'cashHistoryProductionOrderDetail' | 'cashHistoryShiftContext' | 'cashHistoryReceiptEvidence' | 'cashHistoryPrintEvidence' | 'cashHistoryPrintAttempts' | 'cashHistoryKitchenReprints' | 'cashHistoryKitchenReprintAttempts'>
 const money = (value: number) => value.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 20 })
 const date = new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok' })
 function Time({ value }: { value: string }) { return <time dateTime={value}>{date.format(new Date(value))}</time> }

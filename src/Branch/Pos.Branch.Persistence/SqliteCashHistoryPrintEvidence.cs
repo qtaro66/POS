@@ -85,7 +85,7 @@ internal sealed partial class SqliteTableSessionCommandTransaction
         return await reader.ReadAsync(token) ? ReadHistoryPrintJob(reader, production.Snapshot) : null;
     }
 
-    private static CashHistoryPrintJob ReadHistoryPrintJob(SqliteDataReader reader, CashHistoryProductionItem snapshot)
+    internal static CashHistoryPrintJob ReadHistoryPrintJob(SqliteDataReader reader, CashHistoryProductionItem snapshot)
     {
         try
         {
@@ -113,7 +113,7 @@ internal sealed partial class SqliteTableSessionCommandTransaction
         { throw new InvalidDataException("Recorded print evidence is unavailable.", error); }
     }
 
-    private static CashHistoryPrintAttempt ReadHistoryPrintAttempt(SqliteDataReader reader, int attemptCount)
+    internal static CashHistoryPrintAttempt ReadHistoryPrintAttempt(SqliteDataReader reader, int attemptCount)
     {
         try
         {

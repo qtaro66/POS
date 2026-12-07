@@ -1,3 +1,4 @@
+import { parseCancelledBillPrintEvidence, parseCancelledBillPrintAttempts, type CancelledBillPrintEvidence, type CancelledBillPrintAttempts } from './cancelledBillPrintContracts.ts'
 import { validateCancelledBillOrderQuery, parseCancelledBillOrderPage, parseCancelledBillOrderDetail, type CancelledBillOrderQuery, type CancelledBillOrderPage, type CancelledBillOrderDetail } from './cancelledBillOrderContracts.ts'
 import { validatePriceOverrideCommand, parsePriceOverrideReceipt, PriceOverrideRejected, type PriceOverrideCommand } from './priceOverrideContracts.ts'
 import { parseDraftPriceHead } from './draftPriceHeadContracts.ts'
@@ -403,6 +404,23 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
       const result = await request('/transaction-history/cancelled-bills/' + id, 'GET', undefined, signal)
       if (!('status' in result) || result.status !== 200) throw new Error('Cancelled bill detail unavailable.')
       return parseCancelledBillDetail(result.body, { ...scope, employeeId: identity.employeeId }, id)
+    },
+    async cancelledBillPrintEvidence(value: CancelledBillDetail, original: CancelledBillOrderDetail, signal?: AbortSignal): Promise<QueryResult<CancelledBillPrintEvidence>> {
+      let subject: CancelledBillDetail, order: CancelledBillOrderDetail
+      try { subject = parseCancelledBillDetail(value, { ...scope, employeeId: identity.employeeId }, value.receipt.command.commandRequestId); order = parseCancelledBillOrderDetail(original, subject, original.snapshot.snapshotId) } catch { return { kind: 'unavailable', reason: 'protocol' } }
+      const result = await request('/transaction-history/cancelled-bills/' + subject.receipt.command.commandRequestId + '/production-orders/' + encodeURIComponent(order.snapshot.snapshotId) + '/print-evidence', 'GET', undefined, signal)
+      if ('reason' in result) return { kind: 'unavailable', reason: result.reason }
+      if (result.status === 404) return { kind: 'notFound' }; if (result.status !== 200) return { kind: 'unavailable', reason: 'http', httpStatus: result.status }
+      try { return { kind: 'ok', value: parseCancelledBillPrintEvidence(result.body, subject, order) } } catch { return { kind: 'unavailable', reason: 'protocol' } }
+    },
+    async cancelledBillPrintAttempts(value: CancelledBillDetail, original: CancelledBillOrderDetail, job: import('./cashHistoryPrintContracts.ts').CashHistoryPrintJob, query: CancelledBillOrderQuery = {}, signal?: AbortSignal): Promise<QueryResult<CancelledBillPrintAttempts>> {
+      let subject: CancelledBillDetail, order: CancelledBillOrderDetail
+      try { subject = parseCancelledBillDetail(value, { ...scope, employeeId: identity.employeeId }, value.receipt.command.commandRequestId); order = parseCancelledBillOrderDetail(original, subject, original.snapshot.snapshotId); validateCancelledBillOrderQuery(query); if (!job) throw new Error(); parseCancelledBillPrintEvidence({ schemaVersion: 1, branchId: subject.branchId, asOf: original.asOf, commandRequestId: subject.receipt.command.commandRequestId, tableSessionId: order.tableSessionId, snapshotId: order.snapshot.snapshotId, job }, subject, order) } catch { return { kind: 'unavailable', reason: 'protocol' } }
+      const parameters = new URLSearchParams({ limit: String(query.limit ?? 20) }); if (query.cursor !== undefined) parameters.set('cursor', query.cursor)
+      const result = await request('/transaction-history/cancelled-bills/' + subject.receipt.command.commandRequestId + '/production-orders/' + encodeURIComponent(order.snapshot.snapshotId) + '/print-evidence/' + encodeURIComponent(job.printJobId) + '/attempts?' + parameters, 'GET', undefined, signal)
+      if ('reason' in result) return { kind: 'unavailable', reason: result.reason }
+      if (result.status === 404) return { kind: 'notFound' }; if (result.status !== 200) return { kind: 'unavailable', reason: 'http', httpStatus: result.status }
+      try { return { kind: 'ok', value: parseCancelledBillPrintAttempts(result.body, subject, order, job, query) } } catch { return { kind: 'unavailable', reason: 'protocol' } }
     },
     async cancelledBillOrders(value: CancelledBillDetail, query: CancelledBillOrderQuery = {}, signal?: AbortSignal): Promise<QueryResult<CancelledBillOrderPage>> {
       let subject: CancelledBillDetail

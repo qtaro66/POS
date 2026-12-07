@@ -16,6 +16,7 @@ function harness() {
   const calls: { url: URL; init: RequestInit }[] = [], state = { mode: 'ok', pages: false }
   const client = createOrderingClient(identity, { fetch: async (input, init) => {
     const url = new URL(String(input)); calls.push({ url, init: init! }); if (state.mode === '503') return json({}, 503)
+    if (url.pathname.endsWith('/print-evidence')) { const { items: _items, nextCursor: _cursor, ...value } = page(); void _items; void _cursor; return json({ ...value, snapshotId: decodeURIComponent(url.pathname.split('/').at(-2)!), job: null }) }
     if (!url.pathname.endsWith('/production-orders')) return state.mode === 'badDetail' ? json({ ...savedDetail(), tableSessionId: 'OTHER' }) : json(savedDetail(Number(decodeURIComponent(url.pathname).split(':').at(-1))))
     const value = page(); if (state.mode === 'foreign') value.branchId = 'OTHER'
     if (state.pages) { value.items = url.searchParams.has('cursor') ? [item(state.mode === 'duplicate' ? 1 : 21)] : Array.from({ length: 20 }, (_, n) => item(n + 1)); value.nextCursor = url.searchParams.has('cursor') ? null : 'NEXT' }
@@ -37,7 +38,7 @@ it('uses encoded GET-only routes and rejects invalid query or subject before net
 })
 it('shows original snapshot options and escaped notes with no mutation or PIN controls', async () => {
   const { client } = harness(); const { container } = render(<CancelledBillOrders port={client} subject={subject()} />)
-  fireEvent.click(await screen.findByRole('button', { name: 'ดูออร์เดอร์เดิม KITCHEN · BATCH-1' })); await screen.findByText('<script>Original</script>'); expect(screen.getByText('Original option ×2 ต่อหน่วย')).toBeTruthy(); expect(screen.getByText('หมายเหตุเดิม: Original note')).toBeTruthy(); expect(container.querySelector('script')).toBeNull(); expect(container.querySelector('input[type=password]')).toBeNull(); expect(screen.queryByRole('button', { name: /พิมพ์|ยกเลิกบิล|คืนเงิน/ })).toBeNull()
+  fireEvent.click(await screen.findByRole('button', { name: 'ดูออร์เดอร์เดิม KITCHEN · BATCH-1' })); await screen.findByText('<script>Original</script>'); expect(screen.getByText('Original option ×2 ต่อหน่วย')).toBeTruthy(); expect(screen.getByText('หมายเหตุเดิม: Original note')).toBeTruthy(); expect(container.querySelector('script')).toBeNull(); expect(container.querySelector('input[type=password]')).toBeNull(); expect(screen.queryByRole('button', { name: /^(พิมพ์|ยกเลิกบิล|คืนเงิน)/ })).toBeNull()
 })
 it.each(['503', 'foreign'])('fails closed for %s and refreshes without paid-amount claims', async mode => {
   const { client, state } = harness(); state.mode = mode; render(<CancelledBillOrders port={client} subject={subject()} />); expect((await screen.findByRole('alert')).textContent).toContain('ยังอ่านออร์เดอร์ของบิลยกเลิกไม่ได้'); expect(screen.queryByText(/ยอดชำระที่บันทึก/)).toBeNull(); state.mode = 'ok'; fireEvent.click(screen.getByRole('button', { name: 'อ่านออร์เดอร์เดิมใหม่' })); await screen.findByRole('button', { name: 'ดูออร์เดอร์เดิม KITCHEN · BATCH-1' })

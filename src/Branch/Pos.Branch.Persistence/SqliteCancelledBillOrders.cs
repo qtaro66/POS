@@ -23,9 +23,11 @@ public sealed partial class SqliteTableSessionCommandStore
         return (await ReadCancelledOrders(branch, id, now, 1, null, snapshotId, token))?.Detail;
     }
     private async Task<CancelledOrderRead?> ReadCancelledOrders(string branch, string id, DateTimeOffset now,
-        int limit, string? value, string? snapshotId, CancellationToken token)
+        int limit, string? value, string? snapshotId, CancellationToken token,
+        Func<Microsoft.Data.Sqlite.SqliteConnection, Microsoft.Data.Sqlite.SqliteTransaction, CancelledBillOrderDetail, Task>? readEvidence = null)
     {
         ValidateCancelledBillCriteria(new(CommandRequestId: id));
+        if (snapshotId is not null && (string.IsNullOrWhiteSpace(snapshotId) || snapshotId.Length > 1024 || snapshotId != snapshotId.Trim() || snapshotId.Any(char.IsControl))) throw new ArgumentException("Invalid snapshot identifier.");
         if (limit is < 1 or > 50) throw new ArgumentException("Invalid cancelled order limit.");
         await using var connection = CancelledHistoryConnection(); await connection.OpenAsync(token); await using var transaction = connection.BeginTransaction(deferred: true);
         Microsoft.Data.Sqlite.SqliteCommand Query(string sql) => TransferItemsPlan.Command(connection, transaction, sql, branch);
@@ -79,6 +81,7 @@ public sealed partial class SqliteTableSessionCommandStore
         }
         string? next = null;
         if (rows.Count > limit) { rows.RemoveAt(rows.Count - 1); var last = rows[^1]; next = EncodeCancelledOrderCursor(new(1, branch, id, session, limit, cookie, high, last.Row, last.Item.SnapshotId)); }
+        if (detail is not null && readEvidence is not null) await readEvidence(connection, transaction, detail);
         return new(new(1, branch, now.ToUniversalTime(), id, session, rows.Select(row => row.Item).ToArray(), next), detail);
     }
     private static string EncodeCancelledOrderCursor(CancelledOrderCursor value) => Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(value)).TrimEnd('=').Replace('+', '-').Replace('/', '_');

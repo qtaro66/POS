@@ -4,6 +4,8 @@ D01.4 and D18.8 require related Order/Order Line evidence in transaction history
 Architecture0280 exposes Session/D06 evidence; this slice adds read-only original
 production-order snapshots beneath the same validated unpaid cancelled-bill detail.
 
+Architecture0282 adds original print-job and attempt observations without print/retry actions.
+
 ## Subject and evidence
 
 Both PC-only endpoints derive Branch from authentication and validate the immutable

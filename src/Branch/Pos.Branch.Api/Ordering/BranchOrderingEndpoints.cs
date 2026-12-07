@@ -72,6 +72,10 @@ public static class BranchOrderingEndpoints
             .WithMetadata(new RequestSizeLimitAttribute(0)).Produces<Pos.Branch.Infrastructure.Sqlite.CancelledBillOrderPage>().WithName("GetCancelledBillHistoryOrders");
         group.MapGet("/transaction-history/cancelled-bills/{commandRequestId}/production-orders/{snapshotId}", CancelledBillHistoryEndpoints.OrderDetail)
             .WithMetadata(new RequestSizeLimitAttribute(0)).Produces<Pos.Branch.Infrastructure.Sqlite.CancelledBillOrderDetail>().WithName("GetCancelledBillHistoryOrderDetail");
+        group.MapGet("/transaction-history/cancelled-bills/{commandRequestId}/production-orders/{snapshotId}/print-evidence", CancelledBillHistoryEndpoints.PrintEvidence)
+            .WithMetadata(new RequestSizeLimitAttribute(0)).Produces<Pos.Branch.Infrastructure.Sqlite.CancelledBillPrintEvidence>().WithName("GetCancelledBillHistoryPrintEvidence");
+        group.MapGet("/transaction-history/cancelled-bills/{commandRequestId}/production-orders/{snapshotId}/print-evidence/{printJobId}/attempts", CancelledBillHistoryEndpoints.PrintAttempts)
+            .WithMetadata(new RequestSizeLimitAttribute(0)).Produces<Pos.Branch.Infrastructure.Sqlite.CancelledBillPrintAttempts>().WithName("GetCancelledBillHistoryPrintAttempts");
         group.MapGet("/transaction-history/cash-sales/{requestId}", CashHistoryEndpoints.DetailAsync)
             .WithMetadata(new RequestSizeLimitAttribute(0)).WithName("GetCashHistoryDetail");
         group.MapGet("/transaction-history/cash-sales/{requestId}/events", CashHistoryEndpoints.EventsAsync)
