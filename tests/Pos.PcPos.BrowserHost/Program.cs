@@ -26,11 +26,13 @@ var noticeCopyFixture = Environment.GetEnvironmentVariable("POS_BROWSER_NOTICE_C
 var priceOverrideFixture = Environment.GetEnvironmentVariable("POS_BROWSER_PRICE_OVERRIDE_FIXTURE") == "1";
 var draftPriceFixture = Environment.GetEnvironmentVariable("POS_BROWSER_DRAFT_PRICE_FIXTURE") == "1";
 var cancelBillFixture = Environment.GetEnvironmentVariable("POS_BROWSER_CANCEL_BILL_FIXTURE") == "1";
+var cancelledEventFixture = Environment.GetEnvironmentVariable("POS_BROWSER_CANCELLED_EVENT_FIXTURE") == "1";
 var discountFixture = Environment.GetEnvironmentVariable("POS_BROWSER_DISCOUNT_FIXTURE") == "1";
 var transferChainFixture = Environment.GetEnvironmentVariable("POS_BROWSER_TRANSFER_CHAIN_FIXTURE") == "1";
 if (priceOverrideFixture && (!noticeCopyFixture || transferChainFixture || discountFixture)) { throw new ArgumentException("Price fixture requires isolated notice-copy mode without discount/chain mode."); }
 if (draftPriceFixture && !priceOverrideFixture) { throw new ArgumentException("Draft price fixture requires isolated price override mode."); }
 if (cancelBillFixture && !priceOverrideFixture) { throw new ArgumentException("Cancel bill fixture requires isolated price override mode."); }
+if (cancelledEventFixture && !cancelBillFixture) { throw new ArgumentException("Cancelled event fixture requires isolated bill cancellation mode."); }
 if (discountFixture && (!noticeCopyFixture || transferChainFixture)) { throw new ArgumentException("Discount fixture requires isolated notice-copy mode without transfer-chain mode."); }
 if (transferChainFixture && !noticeCopyFixture) { throw new ArgumentException("Transfer-chain fixture requires isolated notice-copy mode."); }
 if (noticeCopyFixture && (historyFixture || alternate)) { throw new ArgumentException("Notice-copy fixture requires its isolated default Branch."); }
@@ -99,6 +101,7 @@ try
         { await DrawerReadinessFixture.SeedAsync(database, branch); }
         if (reprintHistoryFixture) { await KitchenReprintHistoryFixture.SeedAsync(database, branch, SecondEmployee, Employee); }
         if (noticeCopyFixture) { await TransferNoticeBrowserFixture.SeedProfileAsync(database, branch); }
+        if (cancelledEventFixture) { await CancelledBillEventFixture.SeedAsync(database, branch, Employee, SecondEmployee, Environment.GetEnvironmentVariable("POS_BROWSER_CANCELLED_EVENT_PAGING_FIXTURE") == "1"); }
     }
 
     using var key = RSA.Create(2048);

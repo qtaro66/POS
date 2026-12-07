@@ -2,6 +2,8 @@ import { validatePriceOverrideCommand, parsePriceOverrideReceipt, PriceOverrideR
 import { parseDraftPriceHead } from './draftPriceHeadContracts.ts'
 import { validateCancelBillCommand, parseCancelBillReceipt, CancelBillRejected, type CancelBillCommand } from './cancelBillContracts.ts'
 import { normalizeCancelledBillCriteria, parseCancelledBillPage, parseCancelledBillDetail, isCancelledBillCursor, type CancelledBillCriteria } from './cancelledBillHistoryContracts.ts'
+import { validateCancelledBillEventQuery, parseCancelledBillEventPage, type CancelledBillEventPage } from './cancelledBillEventContracts.ts'
+import type { CancelledBillDetail } from './cancelledBillHistoryContracts.ts'
 import type { DraftPriceReceipt } from './draftPriceContracts.ts'
 import { validateDraftPriceCommand, parseDraftPriceReceipt, DraftPriceRejected, type DraftPriceCommand } from './draftPriceContracts.ts'
 import { validateDiscountCommand, parseDiscountReceipt, DiscountRejected, type DiscountCommand } from './discountContracts.ts'
@@ -400,6 +402,16 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
       const result = await request('/transaction-history/cancelled-bills/' + id, 'GET', undefined, signal)
       if (!('status' in result) || result.status !== 200) throw new Error('Cancelled bill detail unavailable.')
       return parseCancelledBillDetail(result.body, { ...scope, employeeId: identity.employeeId }, id)
+    },
+    async cancelledBillEvents(value: CancelledBillDetail, query: CashHistoryEventQuery = {}, signal?: AbortSignal): Promise<QueryResult<CancelledBillEventPage>> {
+      let subject: CancelledBillDetail
+      try { subject = parseCancelledBillDetail(value, { ...scope, employeeId: identity.employeeId }, value.receipt.command.commandRequestId); validateCancelledBillEventQuery(query) }
+      catch { return { kind: 'unavailable', reason: 'protocol' } }
+      const parameters = new URLSearchParams({ source: query.source ?? 'Session', limit: String(query.limit ?? 20) }); if (query.cursor !== undefined) parameters.set('cursor', query.cursor)
+      const result = await request('/transaction-history/cancelled-bills/' + subject.receipt.command.commandRequestId + '/events?' + parameters, 'GET', undefined, signal)
+      if ('reason' in result) return { kind: 'unavailable', reason: result.reason }
+      if (result.status === 404) return { kind: 'notFound' }; if (result.status !== 200) return { kind: 'unavailable', reason: 'http', httpStatus: result.status }
+      try { return { kind: 'ok', value: parseCancelledBillEventPage(result.body, subject, query) } } catch { return { kind: 'unavailable', reason: 'protocol' } }
     },
     async readCancelBill(value: CancelBillCommand, signal?: AbortSignal) {
       const command = validateCancelBillCommand(value), result = await request('/tables/cancel-bill/' + command.commandRequestId, 'GET', undefined, signal)

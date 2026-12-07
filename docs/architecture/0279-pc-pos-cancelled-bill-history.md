@@ -4,6 +4,8 @@ D01.3 retains cancelled sessions and evidence; D01.4 permits authenticated PC PO
 staff to view their own branch's closed transaction history without another PIN.
 This slice adds unpaid CancelBill finalizations to the transaction-history workspace,
 alongside the existing cash-sale history. It does not grant a cancellation permission.
+Architecture0280 adds read-only Session and D06 confirmation evidence to this detail,
+with subject/source-bound paging and captured-line validation.
 
 ## Evidence and access
 

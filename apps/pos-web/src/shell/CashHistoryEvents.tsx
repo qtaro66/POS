@@ -21,7 +21,7 @@ function Evidence({ event, onInspectOrderLine }: { event: CashHistoryEvent; onIn
       <p>แสดงจำนวนจากหลักฐานยืนยันเดิม ไม่ใช่มูลค่ายกเลิกหรือการคืนเงิน และไม่เติมชื่อสินค้าจากข้อมูลปัจจุบัน</p></>}
   </li>
 }
-function Source({ read, requestId, tableSessionId, branchId, source, onInspectOrderLine }: { onInspectOrderLine?: (lineId: string) => void; read: Read; requestId: string; tableSessionId: string; branchId: string; source: CashHistoryEventSource }) {
+function Source({ read, requestId, tableSessionId, branchId, source, onInspectOrderLine, unavailableText }: { unavailableText: string; onInspectOrderLine?: (lineId: string) => void; read: Read; requestId: string; tableSessionId: string; branchId: string; source: CashHistoryEventSource }) {
   const [snapshot, setSnapshot] = useState<{ owner: Read; page: CashHistoryEventPage | null } | null>(null)
   const [moreState, setMoreState] = useState<{ owner: Read; loading: boolean; error: string } | null>(null)
   const moreLoading = moreState !== null && moreState.owner === read && moreState.loading
@@ -52,20 +52,20 @@ function Source({ read, requestId, tableSessionId, branchId, source, onInspectOr
     } catch { if (!abort.signal.aborted) setMoreState({ owner: read, loading: false, error: 'ยังอ่านหลักฐานหน้าถัดไปไม่ได้ กรุณาอ่านหลักฐานใหม่' }) }
     finally { if (!abort.signal.aborted) setMoreState(previous => previous?.owner === read ? { ...previous, loading: false } : previous) }
   }
-  return !read ? <p>ยังไม่เชื่อมต่อหลักฐานเหตุการณ์จากบริการสาขารุ่นนี้</p> : !current ? <p role="status">กำลังอ่านหลักฐานเหตุการณ์</p> : !page ? <p role="alert">ยังอ่านหลักฐานเหตุการณ์ไม่ได้ ยอดชำระที่บันทึกยังคงเดิม</p> : <>
+  return !read ? <p>ยังไม่เชื่อมต่อหลักฐานเหตุการณ์จากบริการสาขารุ่นนี้</p> : !current ? <p role="status">กำลังอ่านหลักฐานเหตุการณ์</p> : !page ? <p role="alert">{unavailableText}</p> : <>
     <p>อ่านหลักฐานเมื่อ <time dateTime={page.asOf}>{dates.format(new Date(page.asOf))}</time> · เรียงตามลำดับบันทึกล่าสุดของแหล่งนี้</p>
     {page.events.length === 0 ? <p>ไม่พบหลักฐานจากแหล่งนี้ในฐานข้อมูลสาขาที่อ่านได้</p> : <ol className="cash-history-events-list">{page.events.map(event => <Evidence key={event.eventId} event={event} onInspectOrderLine={onInspectOrderLine} />)}</ol>}
     {page.nextCursor && <button type="button" disabled={moreLoading} onClick={() => { void more() }}>{moreLoading ? 'กำลังอ่านหลักฐานเพิ่มเติม' : 'อ่านหลักฐานเพิ่มเติม'}</button>}
     {moreError && <p role="alert">{moreError}</p>}
   </>
 }
-export function CashHistoryEvents({ read, branchId, requestId, tableSessionId, onInspectOrderLine }: { onInspectOrderLine?: (lineId: string) => void; read: Read; branchId: string; requestId: string; tableSessionId: string }) {
+export function CashHistoryEvents({ read, branchId, requestId, tableSessionId, onInspectOrderLine, unavailableText = 'ยังอ่านหลักฐานเหตุการณ์ไม่ได้ ยอดชำระที่บันทึกยังคงเดิม' }: { unavailableText?: string; onInspectOrderLine?: (lineId: string) => void; read: Read; branchId: string; requestId: string; tableSessionId: string }) {
   const [source, setSource] = useState<CashHistoryEventSource>('Session'), [revision, setRevision] = useState(0)
   return <section aria-label="หลักฐานเหตุการณ์ที่เกี่ยวข้อง" className="cash-history-events"><h4>หลักฐานเหตุการณ์ที่เกี่ยวข้อง</h4>
     <div className="cash-history-event-controls"><button type="button" aria-pressed={source === 'Session'} onClick={() => setSource('Session')}>สถานะและย้ายโต๊ะ</button>
       <button type="button" aria-pressed={source === 'Cancellation'} onClick={() => setSource('Cancellation')}>หลักฐานยืนยันการยกเลิก</button>
       <button type="button" onClick={() => setRevision(value => value + 1)}>อ่านหลักฐานใหม่</button></div>
     <p>อ่านแยกตามแหล่งหลักฐาน ไม่ใช่ลำดับเวลารวมทั้งหมด การอ่านไม่เปลี่ยนยอดเงินหรือสร้างคำสั่งใหม่</p>
-    <Source key={JSON.stringify([branchId, requestId, tableSessionId, source, revision])} read={read} branchId={branchId} requestId={requestId} tableSessionId={tableSessionId} source={source} onInspectOrderLine={onInspectOrderLine} />
+    <Source key={JSON.stringify([branchId, requestId, tableSessionId, source, revision])} read={read} branchId={branchId} requestId={requestId} tableSessionId={tableSessionId} source={source} onInspectOrderLine={onInspectOrderLine} unavailableText={unavailableText} />
   </section>
 }
