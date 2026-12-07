@@ -398,6 +398,12 @@ public sealed partial class TableSessionCommandService
                     detailsJson);
             }
 
+            var authorizedPrices = new AuthorizedDraftPrice?[command.Lines.Count];
+            for (var index = 0; index < command.Lines.Count; index++)
+                if (command.Lines[index].PriceAuthorizationId is { } authorizationId)
+                    authorizedPrices[index] = await transaction.ResolveDraftPriceAsync(metadata, authorizationId,
+                        command.Lines[index].SellableItemId, resolvedLines[index].UnitPrice, token);
+
             var branchSequence = await transaction.GetNextBranchSequenceAsync(
                 metadata.BranchId,
                 token);
@@ -405,13 +411,15 @@ public sealed partial class TableSessionCommandService
             var snapshotLines = resolvedLines.Select((resolved, index) =>
             {
                 var submitted = command.Lines[index];
+                if (authorizedPrices[index] is { } price)
+                    _ = checked((price.EffectiveUnitPrice + resolved.Options.Sum(option => checked(option.UnitPrice * option.Quantity))) * resolved.Quantity);
                 return new OrderLineSnapshot(
                     $"{metadata.BranchId}:{metadata.RequestId}:line:{index + 1}",
                     index + 1,
                     resolved.SellableItemId,
                     resolved.DisplayName,
                     resolved.Quantity,
-                    resolved.UnitPrice,
+                    authorizedPrices[index]?.EffectiveUnitPrice ?? resolved.UnitPrice,
                     submitted.FulfillmentType,
                     submitted.Comment,
                     resolved.Options.Select((option, optionIndex) =>
@@ -422,7 +430,9 @@ public sealed partial class TableSessionCommandService
                             option.DisplayName,
                             option.Quantity,
                             option.UnitPrice)).ToArray(),
-                    resolved.ProductionStationId);
+                    resolved.ProductionStationId,
+                    authorizedPrices[index]?.MasterUnitPrice,
+                    submitted.PriceAuthorizationId);
             }).ToArray();
 
             await transaction.AddOrderBatchAsync(
@@ -438,6 +448,10 @@ public sealed partial class TableSessionCommandService
                     receivedAt,
                     snapshotLines),
                 token);
+
+            if (authorizedPrices.Any(price => price is not null))
+                _ = await transaction.CaptureBillPreviewContentAsync(new BillPreviewCaptureRequest(
+                    metadata.BranchId, metadata.RequestId, session.Id, session.CurrentTableId, receivedAt), token);
 
             var stationGroups = snapshotLines
                 .Where(line => line.ProductionStationId is not null)

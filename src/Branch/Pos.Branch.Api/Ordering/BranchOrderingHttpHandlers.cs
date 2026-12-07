@@ -204,12 +204,16 @@ public static class BranchOrderingHttpHandlers
                 }
                 return new SubmitOrderLine(Identifier(line.SellableItemId), line.Quantity, fulfillment, line.Comment,
                     line.Options?.Select(option => new CatalogOptionSelection(Identifier(option.OptionGroupId),
-                        Identifier(option.SellableItemId), option.Quantity)).ToArray());
+                        Identifier(option.SellableItemId), option.Quantity)).ToArray(), line.PriceAuthorizationId);
             }).ToArray();
             command = new(metadata, $"{metadata.BranchId}:{metadata.RequestId}:batch:1", lines);
         }
         catch (ArgumentException) { return InvalidRequest(); }
-        return Receipt(await runtime.Commands.SubmitOrderAsync(command, cancellationToken));
+        try { return Receipt(await runtime.Commands.SubmitOrderAsync(command, cancellationToken)); }
+        catch (BranchCommandRequestIdConflictException) { return TypedResults.Json(new BranchOrderingError(1, "RequestIdConflict"), statusCode: 409); }
+        catch (DraftPriceAuthorizationException) { return TypedResults.Json(new BranchOrderingError(1, "InvalidDraftPriceAuthorization"), statusCode: 409); }
+        catch (Exception error) when (command.Lines.Any(line => line.PriceAuthorizationId is not null) && error is InvalidDataException or System.Text.Json.JsonException or OverflowException or Microsoft.Data.Sqlite.SqliteException or IOException or InvalidOperationException or FormatException)
+        { return TypedResults.Json(new BranchOrderingError(1, "DraftPriceUnavailable"), statusCode: 503); }
     }
 
     public static async Task<IResult> StatusAsync(ClaimsPrincipal principal, string requestId,

@@ -33,6 +33,7 @@ internal sealed partial class SqliteTableSessionCommandTransaction : ITableSessi
         string requestId,
         CancellationToken cancellationToken)
     {
+        if (await DraftPriceExistsAsync(branchId, requestId, cancellationToken)) throw new BranchCommandRequestIdConflictException();
         using var command = CreateCommand("""
             SELECT request_id, branch_id, device_id, employee_id, client_created_at,
                    outcome, table_session_id, session_status, table_version,
@@ -578,13 +579,13 @@ internal sealed partial class SqliteTableSessionCommandTransaction : ITableSessi
                     original_quantity, active_quantity, unit_price,
                     fulfillment_type, comment, discount_kind,
                     discount_requested_value, status, created_at,
-                    production_station_id)
+                    production_station_id, master_unit_price)
                 VALUES (
                     $branchId, $orderLineId, $orderBatchId, $tableSessionId,
                     $lineSequence, $sellableItemId, $displayName,
                     $quantity, $quantity, $unitPrice,
                     $fulfillmentType, $comment, NULL, NULL, 'Active', $createdAt,
-                    $productionStationId);
+                    $productionStationId, $masterUnitPrice);
                 """))
             {
                 command.Parameters.AddWithValue("$branchId", orderBatch.BranchId);
@@ -596,6 +597,7 @@ internal sealed partial class SqliteTableSessionCommandTransaction : ITableSessi
                 command.Parameters.AddWithValue("$displayName", line.DisplayName);
                 command.Parameters.AddWithValue("$quantity", line.Quantity);
                 command.Parameters.AddWithValue("$unitPrice", FormatDecimal(line.UnitPrice));
+                command.Parameters.AddWithValue("$masterUnitPrice", FormatDecimal(line.MasterUnitPrice ?? line.UnitPrice));
                 command.Parameters.AddWithValue("$fulfillmentType", line.FulfillmentType.ToString());
                 command.Parameters.AddWithValue("$comment", DbValue(line.Comment));
                 command.Parameters.AddWithValue(
@@ -607,6 +609,7 @@ internal sealed partial class SqliteTableSessionCommandTransaction : ITableSessi
                 await command.ExecuteNonQueryAsync(cancellationToken);
             }
 
+            await ConsumeDraftPriceAsync(orderBatch, line, cancellationToken);
             foreach (var option in line.Options)
             {
                 using var command = CreateCommand("""

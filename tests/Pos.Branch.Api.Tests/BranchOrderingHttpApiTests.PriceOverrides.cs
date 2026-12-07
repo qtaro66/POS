@@ -158,7 +158,7 @@ public sealed partial class BranchOrderingHttpApiTests
     {
         await using var fixture = await Fixture.CreateAsync(); _ = await PriceSetup(fixture);
         await fixture.Execute("DROP TRIGGER order_line_master_price_immutable; DROP TRIGGER order_line_capture_master_price; ALTER TABLE order_lines DROP COLUMN master_unit_price; DROP TABLE price_override_commands; PRAGMA user_version=47;"); Assert.False(SqliteBranchOrderingReadinessProbe.IsReady(fixture.Path));
-        var store = new SqliteTableSessionCommandStore(fixture.Path); await store.InitializeAsync(); await store.InitializeAsync(); Assert.Equal("48", await fixture.Scalar("PRAGMA user_version;")); Assert.Equal("100", await fixture.Scalar("SELECT master_unit_price FROM order_lines LIMIT 1;")); Assert.True(SqliteBranchOrderingReadinessProbe.IsReady(fixture.Path));
+        var store = new SqliteTableSessionCommandStore(fixture.Path); await store.InitializeAsync(); await store.InitializeAsync(); Assert.Equal("49", await fixture.Scalar("PRAGMA user_version;")); Assert.Equal("100", await fixture.Scalar("SELECT master_unit_price FROM order_lines LIMIT 1;")); Assert.True(SqliteBranchOrderingReadinessProbe.IsReady(fixture.Path));
         Assert.Equal(200, (await fixture.Call("SubmitBranchOrder", Submit("PRICE-ORDER-2"))).Status); Assert.Equal("0", await fixture.Scalar("SELECT COUNT(*) FROM order_lines WHERE master_unit_price IS NULL OR master_unit_price<>unit_price;"));
         await fixture.Execute("ALTER TABLE price_override_commands RENAME COLUMN approver_employee_id TO missing_approver;"); Assert.False(SqliteBranchOrderingReadinessProbe.IsReady(fixture.Path));
     }
