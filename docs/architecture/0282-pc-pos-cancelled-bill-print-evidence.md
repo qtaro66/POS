@@ -62,6 +62,9 @@ guards only in disposable test databases; production guards are unchanged. Clien
 cover strict parsing/freezing, transport, failure isolation/refresh, duplicate paging and
 late reads. Existing order tests distinguish read-refresh buttons from mutation controls
 while retaining no mutation-request/fingerprint assertions.
+The late-order assertion compares selected order metadata/line facts independently of
+its print child, whose separately observed status may finish loading at a different time.
+Late print-source tests use different old states to detect obsolete results visibly.
 
 An opt-in Branch-owned fixture records synthetic queued, missing or Unknown job evidence
 and zero/one/23 attempts without any printer connection. Recorded Unknown and pre-send

@@ -41,7 +41,8 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     const detail = () => panel().getByRole('region', { name: 'รายละเอียดออร์เดอร์บิลยกเลิก', exact: true })
     if (badDetail) { await detail().getByText('ยังอ่านรายละเอียดออร์เดอร์นี้ไม่ได้ กรุณาเลือกใหม่', { exact: true }).waitFor(); check(await detail().getByText('หมายเหตุเดิม: Recorded cancelled item', { exact: true }).count() === 0, 'malformed-or-unavailable-detail-fails-closed'); await page.unroute('**' + path + '**'); await panel().locator('.cancelled-bill-orders-list button').first().click() }
     await detail().getByText('หมายเหตุเดิม: Recorded cancelled item', { exact: true }).waitFor(); check((await detail().textContent()).includes('จำนวนตอนส่ง 2') && rows('order_lines').every(line => line.active_quantity === 0), 'original-quantity-note-preserved-after-finalization')
-    if (result.Case === 'LateDetail') { const text = await detail().textContent(); release(); await delivered; check(await detail().textContent() === text, 'late-detail-cannot-replace-current-snapshot') }
+    // Original-order facts stay fixed while the separate print-evidence source may finish loading.
+    if (result.Case === 'LateDetail') { const facts = async () => JSON.stringify([await detail().locator(':scope > p').allTextContents(), await detail().locator(':scope > ol').textContent()]); const text = await facts(); release(); await delivered; check(await facts() === text, 'late-detail-cannot-replace-current-snapshot') }
   }
   if (result.Case === 'LateRead') { release(); await delivered; check(await panel().locator('.cancelled-bill-orders-list > li').count() === 1, 'late-list-cannot-replace-refreshed-orders') }
   check(reads.length > 0 && reads.every(request => request.method() === 'GET' && request.postData() === null && !new URL(request.url()).searchParams.has('pin')), 'order-transport-is-get-only-pin-free')
