@@ -76,5 +76,7 @@ Branch alone writes SQLite and no physical device is contacted.
 
 This is the safe finalization step, not automatic orchestration of all active lines
 into D06, a reversal/refund feature, central cancellation or Stock/Back Office work.
+Architecture0279 adds branch-wide read-only search/detail for this immutable unpaid
+cancellation evidence; the owner-only command recovery endpoint remains unchanged.
 Final READY requires full clean-commit verify and the real Edge cancellation matrix,
 plus existing draft-price and cancellation-payment/close-table regression coverage.
