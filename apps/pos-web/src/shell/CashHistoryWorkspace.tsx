@@ -1,3 +1,4 @@
+import { CancelledBillHistory, type CancelledBillHistoryPort } from './CancelledBillHistory.tsx'
 import { KitchenReprintWorkspace, type KitchenReprintPort } from './KitchenReprintWorkspace.tsx'
 import { CashHistoryContextPanels } from './CashHistoryContextPanels.tsx'
 import { CashHistoryProductionOrders } from './CashHistoryProductionOrders.tsx'
@@ -7,7 +8,7 @@ import type { OrderingReadClient } from '../ordering/readController.ts'
 import type { CashHistoryBill, CashHistoryDetail, CashHistoryDiscount, CashHistoryItem, CashHistoryPage, CashHistoryQuery } from '../api/cashHistoryContracts.ts'
 import './CashHistoryWorkspace.css'
 
-type Port = Pick<OrderingReadClient, 'kitchenReprintScope' | 'kitchenReprint' | 'kitchenReprintStatus' | 'cashHistory' | 'cashHistoryDetail' | 'cashHistoryEvents' | 'cashHistoryProductionOrders' | 'cashHistoryProductionOrderDetail' | 'cashHistoryShiftContext' | 'cashHistoryReceiptEvidence' | 'cashHistoryPrintEvidence' | 'cashHistoryPrintAttempts' | 'cashHistoryKitchenReprints' | 'cashHistoryKitchenReprintAttempts'>
+type Port = Pick<OrderingReadClient, 'cancelledBills' | 'cancelledBillDetail' | 'kitchenReprintScope' | 'kitchenReprint' | 'kitchenReprintStatus' | 'cashHistory' | 'cashHistoryDetail' | 'cashHistoryEvents' | 'cashHistoryProductionOrders' | 'cashHistoryProductionOrderDetail' | 'cashHistoryShiftContext' | 'cashHistoryReceiptEvidence' | 'cashHistoryPrintEvidence' | 'cashHistoryPrintAttempts' | 'cashHistoryKitchenReprints' | 'cashHistoryKitchenReprintAttempts'>
 const money = (value: number) => value.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 20 })
 const date = new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok' })
 function Time({ value }: { value: string }) { return <time dateTime={value}>{date.format(new Date(value))}</time> }
@@ -142,7 +143,7 @@ function Workspace({ port }: { port: Port }) {
   return <section className="panel cash-history-workspace" aria-label="ประวัติรายการชำระเงินสด">
     <header className="page-header"><h2>ประวัติธุรกรรม</h2><button type="button" onClick={() => setRevision(value => value + 1)}>อ่านประวัติใหม่</button></header>
     <p>อ่านอย่างเดียว · มุมมองนี้แสดงรายการชำระเงินสดที่บันทึกไว้ในสาขานี้ ใบเสร็จเป็นข้อมูลจากขั้นตอนจำลองในระบบปัจจุบัน</p>
-    <p>ค่าเริ่มต้นใช้วันธุรกิจปัจจุบันจากสาขา ช่องทางและรายละเอียดประเภทธุรกรรมอื่นยังไม่รองรับ</p>
+    <p>มุมมองเงินสดนี้เริ่มต้นด้วยวันธุรกิจปัจจุบันจากสาขา</p>
     <form className="cash-history-filters" onSubmit={apply}>
       <label>วันธุรกิจ<input type="date" value={day} onChange={event => setDay(event.target.value)} /></label>
       <label>เลขใบเสร็จ<input value={receipt} maxLength={128} onChange={event => setReceipt(event.target.value)} /></label>
@@ -157,4 +158,4 @@ function Workspace({ port }: { port: Port }) {
     <Results key={JSON.stringify(query) + ':' + revision} port={port} query={query} />
   </section>
 }
-export function CashHistoryWorkspace({ port, scopeKey }: { port: Port; scopeKey: string }) { return <KitchenReprintWorkspace key={scopeKey} port={port.kitchenReprintScope && port.kitchenReprint && port.kitchenReprintStatus ? port as KitchenReprintPort : undefined}><Workspace port={port} /></KitchenReprintWorkspace> }
+export function CashHistoryWorkspace({ port, scopeKey }: { port: Port; scopeKey: string }) { return <KitchenReprintWorkspace key={scopeKey} port={port.kitchenReprintScope && port.kitchenReprint && port.kitchenReprintStatus ? port as KitchenReprintPort : undefined}><Workspace port={port} />{port.cancelledBills && port.cancelledBillDetail && <CancelledBillHistory port={port as CancelledBillHistoryPort} scopeKey={scopeKey} />}</KitchenReprintWorkspace> }

@@ -47,7 +47,8 @@ public sealed partial class SqliteTableSessionCommandStore
             request = reader.GetString(0); json = reader.GetString(1); evidence = reader.GetString(2); hash = reader.GetString(3); at = reader.GetString(4); approver = reader.GetString(5); session = reader.GetString(6);
         }
         var receipt = JsonSerializer.Deserialize<BranchCancelBillReceipt>(json) ?? throw new InvalidDataException("Missing cancellation receipt.");
-        CancelBillRules.Validate(receipt.Command);
+        try { CancelBillRules.Validate(receipt.Command); }
+        catch (ArgumentException error) { throw new InvalidDataException("Invalid stored cancellation command.", error); }
         using var document = JsonDocument.Parse(evidence);
         if (Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(evidence))) != hash || document.RootElement.GetProperty("Receipt").GetRawText() != json || JsonSerializer.Serialize(receipt) != json ||
             JsonSerializer.Serialize(receipt.Command) != request || receipt.SchemaVersion != 1 || receipt.BranchId != branch || receipt.DeviceId != device || receipt.RequesterEmployeeId != requester || receipt.InitiatorEmployeeId != requester ||

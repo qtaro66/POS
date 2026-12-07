@@ -7,12 +7,17 @@ import { CashHistoryWorkspace } from './CashHistoryWorkspace.tsx'
 const scope = { serviceOrigin: 'https://branch.example', branchId: 'branch', employeeId: 'employee', deviceId: 'device',
   deviceCredential: 'synthetic-device', employeeSessionToken: 'synthetic-session' }
 const response = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
+const client = (fetch: (url: string, init?: RequestInit) => Promise<Response>) => createOrderingClient(scope, { fetch: async (url, init) =>
+  new URL(String(url)).pathname.endsWith('/transaction-history/cancelled-bills')
+    ? response({ schemaVersion: 1, branchId: scope.branchId, criteria: { tableId: null, tableSessionId: null, commandRequestId: null, limit: 20 }, items: [], nextCursor: null, observedAt: '2026-12-07T00:00:00Z' })
+    : fetch(String(url), init) })
 it('shows validated evidence for an empty filtered result through the actual client', async () => {
   const fetch = vi.fn(async (url: string) => {
     const receiptNumber = new URL(url).searchParams.get('receiptNumber')
     return response(receiptNumber ? cashPage([], null, { receiptNumber }) : cashPage(undefined, null, {}))
   })
-  render(<CashHistoryWorkspace port={createOrderingClient(scope, { fetch })} scopeKey="owner" />)
+  render(<CashHistoryWorkspace port={client(fetch)} scopeKey="owner" />)
+  await screen.findByText('ไม่พบบิลยกเลิกตามเงื่อนไข')
   await screen.findByText('สาขายืนยันเงื่อนไขการค้นหานี้แล้ว')
   fireEvent.change(screen.getByLabelText('เลขใบเสร็จ'), { target: { value: 'NO-MATCH' } })
   fireEvent.click(screen.getByRole('button', { name: 'ค้นหาธุรกรรม' }))
@@ -27,7 +32,7 @@ it.each(['missing', 'wrong'] as const)('keeps %s filtered evidence unavailable w
   if (fault === 'missing') delete bad.criteria
   const fetch = vi.fn().mockResolvedValueOnce(response(cashPage())).mockResolvedValueOnce(response(bad))
     .mockResolvedValueOnce(response(cashPage()))
-  render(<CashHistoryWorkspace port={createOrderingClient(scope, { fetch })} scopeKey="owner" />)
+  render(<CashHistoryWorkspace port={client(fetch)} scopeKey="owner" />)
   await screen.findByText('ยังไม่มีข้อมูลยืนยันเงื่อนไขการค้นหาจากสาขา')
   fireEvent.change(screen.getByLabelText('เลขใบเสร็จ'), { target: { value: 'NO-MATCH' } })
   fireEvent.click(screen.getByRole('button', { name: 'ค้นหาธุรกรรม' }))

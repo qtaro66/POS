@@ -1,0 +1,67 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import type { createOrderingClient } from '../api/orderingClient.ts'
+import { normalizeCancelledBillCriteria, type CancelledBillCriteria, type CancelledBillDetail, type CancelledBillPage } from '../api/cancelledBillHistoryContracts.ts'
+import type { CancelBillReceipt } from '../api/cancelBillContracts.ts'
+
+export type CancelledBillHistoryPort = Pick<ReturnType<typeof createOrderingClient>, 'cancelledBills' | 'cancelledBillDetail'>
+const date = new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok' })
+function Time({ value }: { value: string }) { return <time dateTime={value}>{date.format(new Date(value))}</time> }
+const money = (value: number) => value.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 20 })
+export function CancelledBillHistory({ port, scopeKey }: { port: CancelledBillHistoryPort; scopeKey: string }) {
+  const [transport, setTransport] = useState({ list: port.cancelledBills, detail: port.cancelledBillDetail, revision: 0 })
+  if (transport.list !== port.cancelledBills || transport.detail !== port.cancelledBillDetail) setTransport({ list: port.cancelledBills, detail: port.cancelledBillDetail, revision: transport.revision + 1 })
+  return <Filters key={scopeKey + ':' + transport.revision} port={port} />
+}
+function Filters({ port }: { port: CancelledBillHistoryPort }) {
+  const [table, setTable] = useState(''), [session, setSession] = useState(''), [request, setRequest] = useState(''), [limit, setLimit] = useState(20)
+  const [criteria, setCriteria] = useState(() => normalizeCancelledBillCriteria()), [revision, setRevision] = useState(0), [error, setError] = useState('')
+  const dirty = (table.trim() || null) !== criteria.tableId || (session.trim() || null) !== criteria.tableSessionId || (request.trim() || null) !== criteria.commandRequestId || limit !== criteria.limit
+  function apply(event: FormEvent) {
+    event.preventDefault()
+    try { const value = normalizeCancelledBillCriteria({ tableId: table.trim() || null, tableSessionId: session.trim() || null, commandRequestId: request.trim() || null, limit }); setCriteria(value); setRevision(v => v + 1); setError('') }
+    catch { setError('ตรวจรหัสโต๊ะ รอบโต๊ะ หรือคำขอยกเลิกก่อนค้นหา') }
+  }
+  return <section aria-label="ประวัติบิลยกเลิกก่อนชำระ"><h2>ประวัติบิลยกเลิกก่อนชำระ</h2><p>อ่านข้อมูลที่บันทึกไว้ของสาขานี้ ไม่ต้องใช้ PIN เพิ่ม และไม่มีคำสั่งยกเลิก แก้ไข คืนเงิน หรือพิมพ์จากหน้านี้</p>
+    <form aria-label="ค้นหาบิลยกเลิก" onSubmit={apply}><label>รหัสโต๊ะตอนยกเลิก<input maxLength={128} value={table} onChange={event => setTable(event.target.value)} /></label><label>รอบโต๊ะที่ยกเลิก<input maxLength={128} value={session} onChange={event => setSession(event.target.value)} /></label><label>รหัสคำขอยกเลิกบิล<input maxLength={36} value={request} onChange={event => setRequest(event.target.value)} /></label><label>จำนวนบิลยกเลิกต่อหน้า<select value={limit} onChange={event => setLimit(Number(event.target.value))}>{[10, 20, 50].map(value => <option key={value} value={value}>{value}</option>)}</select></label><button type="submit">ค้นหาบิลยกเลิก</button><button type="button" onClick={() => { setTable(''); setSession(''); setRequest(''); setLimit(20); setCriteria(normalizeCancelledBillCriteria()); setRevision(v => v + 1); setError('') }}>ล้างตัวกรองบิลยกเลิก</button><button type="button" onClick={() => setRevision(v => v + 1)}>อ่านประวัติบิลยกเลิกใหม่</button></form>
+    {dirty && <p role="status">ตัวกรองบิลยกเลิกยังไม่ถูกใช้ ผลลัพธ์ยังเป็นเงื่อนไขเดิม</p>}{error && <p role="alert">{error}</p>}
+    <Results key={JSON.stringify(criteria) + ':' + revision} port={port} criteria={criteria} />
+  </section>
+}
+function Results({ port, criteria }: { port: CancelledBillHistoryPort; criteria: CancelledBillCriteria }) {
+  const [page, setPage] = useState<CancelledBillPage | null>(null), [busy, setBusy] = useState(true), [error, setError] = useState('')
+  const [selected, setSelected] = useState<string | null>(null), [detail, setDetail] = useState<CancelledBillDetail | null>(null), [detailBusy, setDetailBusy] = useState(false), [detailError, setDetailError] = useState('')
+  const alive = useRef(true), lock = useRef(false), listAbort = useRef<AbortController | null>(null), detailAbort = useRef<AbortController | null>(null), sequence = useRef(0), cursors = useRef(new Set<string>())
+  const read = port.cancelledBills
+  useEffect(() => {
+    alive.current = true; const abort = new AbortController(); listAbort.current = abort
+    void read(criteria, undefined, abort.signal).then(value => { if (alive.current && !abort.signal.aborted) { setPage(value); setBusy(false) } }).catch(() => { if (alive.current && !abort.signal.aborted) { setError('อ่านประวัติบิลยกเลิกไม่ได้ กรุณาอ่านใหม่'); setBusy(false) } })
+    return () => { alive.current = false; abort.abort(); listAbort.current?.abort(); detailAbort.current?.abort() }
+  }, [read, criteria])
+  async function more() {
+    const cursor = page?.nextCursor; if (!page || !cursor || lock.current || busy) return
+    lock.current = true; setBusy(true); setError(''); const abort = new AbortController(); listAbort.current = abort
+    try {
+      const value = await read(criteria, cursor, abort.signal)
+      if (!alive.current || abort.signal.aborted) return
+      const ids = new Set(page.items.map(item => item.command.commandRequestId))
+      if (cursors.current.has(cursor) || value.nextCursor === cursor || value.items.some(item => ids.has(item.command.commandRequestId))) throw new Error('Repeated cancelled history page.')
+      cursors.current.add(cursor); setPage({ ...value, items: [...page.items, ...value.items] })
+    } catch { if (alive.current && !abort.signal.aborted) setError('อ่านหน้าถัดไปไม่ได้ คงผลเดิมไว้ กรุณาอ่านประวัติใหม่') }
+    finally { lock.current = false; if (alive.current && !abort.signal.aborted) setBusy(false) }
+  }
+  async function inspect(item: CancelBillReceipt) {
+    detailAbort.current?.abort(); const abort = new AbortController(); detailAbort.current = abort; const current = ++sequence.current
+    setSelected(item.command.commandRequestId); setDetail(null); setDetailBusy(true); setDetailError('')
+    try {
+      const value = await port.cancelledBillDetail(item.command.commandRequestId, abort.signal)
+      if (!alive.current || current !== sequence.current || abort.signal.aborted) return
+      if (JSON.stringify(value.receipt) !== JSON.stringify(item)) throw new Error('Changed historical cancellation.')
+      setDetail(value)
+    } catch { if (alive.current && current === sequence.current && !abort.signal.aborted) setDetailError('อ่านหลักฐานบิลยกเลิกไม่ได้ กรุณาค้นหาใหม่') }
+    finally { if (alive.current && current === sequence.current && !abort.signal.aborted) setDetailBusy(false) }
+  }
+  return <div aria-busy={busy}><p>เงื่อนไขที่ใช้: โต๊ะ {criteria.tableId ?? 'ทั้งหมด'} · รอบโต๊ะ {criteria.tableSessionId ?? 'ทั้งหมด'} · คำขอ {criteria.commandRequestId ?? 'ทั้งหมด'} · ครั้งละ {criteria.limit}</p>
+    {busy && <p role="status">กำลังอ่านประวัติบิลยกเลิก</p>}{error && <p role="alert">{error}</p>}{page && <><p>อ่านข้อมูลเมื่อ <Time value={page.observedAt} /></p>{page.items.length === 0 ? <p>ไม่พบบิลยกเลิกตามเงื่อนไข</p> : <ol>{page.items.map(item => <li key={item.command.commandRequestId}><p>โต๊ะ {item.tableId} · รอบ {item.command.tableSessionId} · <Time value={item.committedAt} /></p><p>ผู้ทำรายการ {item.requesterEmployeeId} · ผู้อนุมัติ {item.approverEmployeeId} · รายการประวัติ {item.historicalLineCount}</p>{item.command.reason && <p>เหตุผล: {item.command.reason}</p>}<button type="button" onClick={() => { void inspect(item) }}>ดูบิลยกเลิก {item.command.commandRequestId}</button></li>)}</ol>}{page.nextCursor && <button type="button" disabled={busy || !!error} onClick={() => { void more() }}>อ่านบิลยกเลิกหน้าถัดไป</button>}</>}
+    {selected && <section aria-label="รายละเอียดบิลยกเลิก"><h3>หลักฐานตอนยกเลิกบิล</h3><p>คำขอ {selected}</p><button type="button" onClick={() => { sequence.current++; detailAbort.current?.abort(); setSelected(null); setDetail(null); setDetailError(''); setDetailBusy(false) }}>ปิดรายละเอียดบิลยกเลิก</button>{detailBusy && <p role="status">กำลังอ่านหลักฐานบิลยกเลิก</p>}{detailError && <p role="alert">{detailError}</p>}{detail && <><p>โต๊ะ {detail.receipt.tableId} · รอบ {detail.receipt.command.tableSessionId} · ยกเลิกเมื่อ <Time value={detail.receipt.committedAt} /></p><p>สถานะก่อนยกเลิก {detail.receipt.previousStatus} → {detail.receipt.status} · ยอดก่อนยกเลิก {money(detail.receipt.previousAmountDue)} บาท</p><p>ผู้ทำรายการ {detail.receipt.requesterEmployeeId} · ผู้อนุมัติ {detail.receipt.approverEmployeeId} · เครื่อง {detail.receipt.deviceId}</p>{detail.receipt.command.reason && <p>เหตุผลที่บันทึก: {detail.receipt.command.reason}</p>}{detail.lines.length === 0 ? <p>บิลนี้ไม่มีรายการที่เคยส่ง</p> : <ul>{detail.lines.map(line => <li key={line.orderLineId}><strong>{line.displayName}</strong><p>รหัส {line.orderLineId} · จำนวนเดิม {line.originalQuantity} · จำนวนมีผลตอนยกเลิก {line.activeQuantity} · สถานะที่บันทึก {line.status}</p><p>ราคาสินค้าที่บันทึก {money(line.unitPrice)} · Master {money(line.masterUnitPrice)} บาท · {line.fulfillmentType === 'DineIn' ? 'ทานที่ร้าน' : 'กลับบ้าน'}</p>{line.comment && <p>หมายเหตุ: {line.comment}</p>}</li>)}</ul>}<p>แสดงเฉพาะหลักฐานรายการที่บันทึกตอนยกเลิก ไม่เติมตัวเลือกหรือราคาเมนูปัจจุบัน</p></>}</section>}
+  </div>
+}

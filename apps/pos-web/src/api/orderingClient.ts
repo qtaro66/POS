@@ -1,6 +1,7 @@
 import { validatePriceOverrideCommand, parsePriceOverrideReceipt, PriceOverrideRejected, type PriceOverrideCommand } from './priceOverrideContracts.ts'
 import { parseDraftPriceHead } from './draftPriceHeadContracts.ts'
 import { validateCancelBillCommand, parseCancelBillReceipt, CancelBillRejected, type CancelBillCommand } from './cancelBillContracts.ts'
+import { normalizeCancelledBillCriteria, parseCancelledBillPage, parseCancelledBillDetail, isCancelledBillCursor, type CancelledBillCriteria } from './cancelledBillHistoryContracts.ts'
 import type { DraftPriceReceipt } from './draftPriceContracts.ts'
 import { validateDraftPriceCommand, parseDraftPriceReceipt, DraftPriceRejected, type DraftPriceCommand } from './draftPriceContracts.ts'
 import { validateDiscountCommand, parseDiscountReceipt, DiscountRejected, type DiscountCommand } from './discountContracts.ts'
@@ -385,6 +386,20 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
       if ('status' in result && result.status === 409 && record(result.body) && Object.keys(result.body).length === 2 && result.body.schemaVersion === 1 && ['TableSessionNotFound', 'TableVersionConflict', 'InvalidTableSessionState', 'BillRequiresItemCancellation', 'OpenCancellationRequest', 'BillHasEffectivePayment'].includes(String(result.body.errorCode))) throw new CancelBillRejected(String(result.body.errorCode), true)
       if (!('status' in result) || result.status !== 200) throw new Error('Bill cancellation unavailable.')
       return parseCancelBillReceipt(result.body, { ...scope, employeeId: identity.employeeId }, command)
+    },
+    async cancelledBills(value: Partial<CancelledBillCriteria> = {}, cursor?: string, signal?: AbortSignal) {
+      const criteria = normalizeCancelledBillCriteria(value), query = new URLSearchParams({ limit: String(criteria.limit) })
+      for (const key of ['tableId', 'tableSessionId', 'commandRequestId'] as const) if (criteria[key] !== null) query.set(key, criteria[key])
+      if (cursor !== undefined) { requireValid(isCancelledBillCursor(cursor)); query.set('cursor', cursor) }
+      const result = await request('/transaction-history/cancelled-bills?' + query, 'GET', undefined, signal)
+      if (!('status' in result) || result.status !== 200) throw new Error('Cancelled bill history unavailable.')
+      return parseCancelledBillPage(result.body, { ...scope, employeeId: identity.employeeId }, criteria)
+    },
+    async cancelledBillDetail(id: string, signal?: AbortSignal) {
+      requireValid(isNoticeCopyCommandId(id))
+      const result = await request('/transaction-history/cancelled-bills/' + id, 'GET', undefined, signal)
+      if (!('status' in result) || result.status !== 200) throw new Error('Cancelled bill detail unavailable.')
+      return parseCancelledBillDetail(result.body, { ...scope, employeeId: identity.employeeId }, id)
     },
     async readCancelBill(value: CancelBillCommand, signal?: AbortSignal) {
       const command = validateCancelBillCommand(value), result = await request('/tables/cancel-bill/' + command.commandRequestId, 'GET', undefined, signal)
