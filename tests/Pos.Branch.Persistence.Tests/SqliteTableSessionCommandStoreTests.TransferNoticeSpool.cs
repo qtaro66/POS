@@ -25,7 +25,7 @@ public sealed partial class SqliteTableSessionCommandStoreTests
         await db.ExecuteAsync("DROP TABLE transfer_notice_attempts; DROP TABLE transfer_notice_payloads; PRAGMA user_version=43;");
         Assert.False(SqliteBranchOrderingReadinessProbe.IsReady(db.Path));
         var store = new SqliteTableSessionCommandStore(db.Path); await store.InitializeAsync(); await store.InitializeAsync();
-        Assert.Equal(49L, await db.ScalarAsync<long>("PRAGMA user_version;")); Assert.True(SqliteBranchOrderingReadinessProbe.IsReady(db.Path));
+        Assert.Equal(50L, await db.ScalarAsync<long>("PRAGMA user_version;")); Assert.True(SqliteBranchOrderingReadinessProbe.IsReady(db.Path));
         Assert.Equal(fixture.Lease.LeaseId, await db.ScalarAsync<string>("SELECT lease_id FROM transfer_notice_leases;"));
         Assert.Equal(0L, await db.ScalarAsync<long>("SELECT COUNT(*) FROM transfer_notice_attempts;"));
         await fixture.Spool.SavePayloadAsync(fixture.Lease, fixture.Prepared, NoticeLeaseNow);

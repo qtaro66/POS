@@ -64,7 +64,12 @@ public static class CentralBranchEmployeePermissions
             {
                 return TypedResults.StatusCode(503);
             }
-            employees.Add(new(id, active, active && setSoldOut, active && openStore, active && reprintKitchenOrder, active && manualDrawerOpen, active && applyDiscount, active && overrideItemPrice));
+            var cancelBill = false;
+            if (employee["CancelBill"] is string cancellationPermission && !bool.TryParse(cancellationPermission, out cancelBill))
+            {
+                return TypedResults.StatusCode(503);
+            }
+            employees.Add(new(id, active, active && setSoldOut, active && openStore, active && reprintKitchenOrder, active && manualDrawerOpen, active && applyDiscount, active && overrideItemPrice, active && cancelBill));
         }
 
         return TypedResults.Ok(new BranchEmployeePermissionSnapshot(1, identity.BranchId, revision, employees));

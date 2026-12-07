@@ -211,7 +211,7 @@ public sealed partial class BranchOrderingHttpApiTests
         await using var fixture = await Fixture.CreateAsync(); _ = await DiscountSetup(fixture);
         await fixture.Execute("DROP TABLE discount_commands; PRAGMA user_version=46;"); Assert.False(SqliteBranchOrderingReadinessProbe.IsReady(fixture.Path));
         var store = new SqliteTableSessionCommandStore(fixture.Path); await store.InitializeAsync(); await store.InitializeAsync();
-        Assert.Equal("49", await fixture.Scalar("PRAGMA user_version;")); Assert.Equal("1", await fixture.Scalar("SELECT COUNT(*) FROM order_lines;")); Assert.True(SqliteBranchOrderingReadinessProbe.IsReady(fixture.Path));
+        Assert.Equal("50", await fixture.Scalar("PRAGMA user_version;")); Assert.Equal("1", await fixture.Scalar("SELECT COUNT(*) FROM order_lines;")); Assert.True(SqliteBranchOrderingReadinessProbe.IsReady(fixture.Path));
         await fixture.Execute("ALTER TABLE discount_commands RENAME COLUMN approver_employee_id TO missing_approver;"); Assert.False(SqliteBranchOrderingReadinessProbe.IsReady(fixture.Path));
     }
 

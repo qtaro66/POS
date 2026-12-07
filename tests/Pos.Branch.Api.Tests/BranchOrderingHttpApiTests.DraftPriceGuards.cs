@@ -143,7 +143,7 @@ public sealed partial class BranchOrderingHttpApiTests
         await fixture.Execute("DROP TABLE draft_price_authorizations; DROP TABLE draft_price_consumptions; PRAGMA user_version=48;");
         Assert.False(SqliteBranchOrderingReadinessProbe.IsReady(fixture.Path));
         var store = new SqliteTableSessionCommandStore(fixture.Path); await store.InitializeAsync(); await store.InitializeAsync();
-        Assert.Equal("49", await fixture.Scalar("PRAGMA user_version;")); Assert.True(SqliteBranchOrderingReadinessProbe.IsReady(fixture.Path));
+        Assert.Equal("50", await fixture.Scalar("PRAGMA user_version;")); Assert.True(SqliteBranchOrderingReadinessProbe.IsReady(fixture.Path));
         Assert.Equal("2", await fixture.Scalar("SELECT COUNT(*) FROM order_lines WHERE unit_price='100' AND master_unit_price='100';"));
         Assert.Equal("0", await fixture.Scalar("SELECT COUNT(*) FROM draft_price_authorizations;"));
     }
