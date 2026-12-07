@@ -16,7 +16,8 @@ public sealed record SubmitOrderLine
         int quantity,
         FulfillmentType fulfillmentType,
         string? comment = null,
-        IReadOnlyList<CatalogOptionSelection>? options = null)
+        IReadOnlyList<CatalogOptionSelection>? options = null,
+        string? priceAuthorizationId = null)
     {
         SellableItemId = Require(sellableItemId, nameof(sellableItemId));
         if (quantity < 1)
@@ -30,6 +31,9 @@ public sealed record SubmitOrderLine
         }
 
         Quantity = quantity;
+        if (priceAuthorizationId is not null && (!Guid.TryParseExact(priceAuthorizationId, "D", out var authorization) || authorization.ToString("D") != priceAuthorizationId))
+            throw new ArgumentException("Invalid draft price authorization.", nameof(priceAuthorizationId));
+        PriceAuthorizationId = priceAuthorizationId;
         FulfillmentType = fulfillmentType;
         Comment = string.IsNullOrWhiteSpace(comment) ? null : comment.Trim();
         Options = options?.ToArray() ?? [];
@@ -48,6 +52,8 @@ public sealed record SubmitOrderLine
     public string? Comment { get; }
 
     public IReadOnlyList<CatalogOptionSelection> Options { get; }
+
+    public string? PriceAuthorizationId { get; }
 
     private static string Require(string value, string name) =>
         string.IsNullOrWhiteSpace(value)
@@ -75,6 +81,8 @@ public sealed record SubmitOrderCommand
         }
 
         Lines = lines.ToArray();
+        var authorizations = Lines.Where(line => line.PriceAuthorizationId is not null).Select(line => line.PriceAuthorizationId).ToArray();
+        if (authorizations.Distinct(StringComparer.Ordinal).Count() != authorizations.Length) throw new ArgumentException("A draft price can authorize only one line.", nameof(lines));
     }
 
     public TableSessions.BranchCommandMetadata Metadata { get; }
@@ -112,7 +120,9 @@ public sealed record OrderLineSnapshot(
     FulfillmentType FulfillmentType,
     string? Comment,
     IReadOnlyList<OrderLineOptionSnapshot> Options,
-    string? ProductionStationId = null);
+    string? ProductionStationId = null,
+    decimal? MasterUnitPrice = null,
+    string? PriceAuthorizationId = null);
 
 public sealed record OrderLineOptionSnapshot(
     int OptionSequence,

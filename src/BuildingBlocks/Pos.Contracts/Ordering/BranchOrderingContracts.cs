@@ -32,7 +32,8 @@ public sealed record BranchSubmitOrderRequest(
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record BranchOrderLineRequest(
     string SellableItemId, int Quantity, string FulfillmentType, string? Comment,
-    IReadOnlyList<BranchOrderOptionRequest>? Options);
+    IReadOnlyList<BranchOrderOptionRequest>? Options,
+    string? PriceAuthorizationId = null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record BranchOrderOptionRequest(string OptionGroupId, string SellableItemId, int Quantity);

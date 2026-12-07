@@ -179,11 +179,16 @@ public static class BranchOrderingEndpoints
             .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBodySize)).Produces<BranchPriceOverrideReceipt>().WithName("OverrideBranchItemPrice");
         group.MapGet("/tables/price-overrides/{commandRequestId}", PriceOverrideEndpoints.Read)
             .Produces<BranchPriceOverrideReceipt>().WithName("GetBranchPriceOverride");
+        group.MapPost("/draft-price-authorizations", DraftPriceEndpoints.Apply).AddEndpointFilter<DraftPriceEndpoints.RequestFilter>()
+            .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBodySize)).Produces<BranchDraftPriceReceipt>().WithName("AuthorizeBranchDraftPrice");
+        group.MapGet("/draft-price-authorizations/{commandRequestId}", DraftPriceEndpoints.Read)
+            .Produces<BranchDraftPriceReceipt>().WithName("GetBranchDraftPrice");
         group.MapPost("/tables/discounts", DiscountEndpoints.Apply).AddEndpointFilter<DiscountEndpoints.RequestFilter>()
             .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBodySize)).Produces<BranchDiscountReceipt>().WithName("ApplyBranchDiscount");
         group.MapGet("/tables/discounts/{commandRequestId}", DiscountEndpoints.Read)
             .Produces<BranchDiscountReceipt>().WithName("GetBranchDiscount");
         group.MapPost("/orders", BranchOrderingHttpHandlers.SubmitAsync)
+            .AddEndpointFilter<DraftPriceEndpoints.SubmissionFilter>()
             .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBodySize))
             .Produces<BranchOrderingCommandResponse>().Produces<BranchOrderingCommandResponse>(409)
             .WithName("SubmitBranchOrder");

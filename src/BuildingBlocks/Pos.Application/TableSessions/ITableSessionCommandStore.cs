@@ -18,6 +18,9 @@ public interface ITableSessionCommandStore
 
 public interface ITableSessionCommandTransaction
 {
+    Task<AuthorizedDraftPrice> ResolveDraftPriceAsync(BranchCommandMetadata metadata, string authorizationId,
+        string sellableItemId, decimal catalogPrice, CancellationToken token) => throw new DraftPriceAuthorizationException();
+
     Task<BranchCommandReceipt?> FindReceiptAsync(
         string branchId,
         string requestId,
