@@ -68,6 +68,8 @@ public static class BranchOrderingEndpoints
             .WithMetadata(new RequestSizeLimitAttribute(0)).Produces<BranchCancelledBillDetail>().WithName("GetCancelledBillHistoryDetail");
         group.MapGet("/transaction-history/cancelled-bills/{commandRequestId}/events", CancelledBillHistoryEndpoints.Events)
             .WithMetadata(new RequestSizeLimitAttribute(0)).Produces<Pos.Branch.Infrastructure.Sqlite.CancelledBillHistoryEventPage>().WithName("GetCancelledBillHistoryEvents");
+        group.MapGet("/transaction-history/cancelled-bills/{commandRequestId}/transfers", CancelledBillHistoryEndpoints.Transfers)
+            .WithMetadata(new RequestSizeLimitAttribute(0)).Produces<Pos.Branch.Infrastructure.Sqlite.CancelledTransferPage>().WithName("GetCancelledBillHistoryTransfers");
         group.MapGet("/transaction-history/cancelled-bills/{commandRequestId}/production-orders", CancelledBillHistoryEndpoints.Orders)
             .WithMetadata(new RequestSizeLimitAttribute(0)).Produces<Pos.Branch.Infrastructure.Sqlite.CancelledBillOrderPage>().WithName("GetCancelledBillHistoryOrders");
         group.MapGet("/transaction-history/cancelled-bills/{commandRequestId}/production-orders/{snapshotId}", CancelledBillHistoryEndpoints.OrderDetail)

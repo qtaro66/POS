@@ -102,6 +102,7 @@ try
         if (reprintHistoryFixture) { await KitchenReprintHistoryFixture.SeedAsync(database, branch, SecondEmployee, Employee); }
         if (noticeCopyFixture) { await TransferNoticeBrowserFixture.SeedProfileAsync(database, branch); }
         if (cancelledEventFixture) { await CancelledBillEventFixture.SeedAsync(database, branch, Employee, SecondEmployee, Environment.GetEnvironmentVariable("POS_BROWSER_CANCELLED_EVENT_PAGING_FIXTURE") == "1", Environment.GetEnvironmentVariable("POS_BROWSER_CANCELLED_ORDER_PAGING_FIXTURE") == "1" ? 23 : Environment.GetEnvironmentVariable("POS_BROWSER_CANCELLED_ORDER_EMPTY_FIXTURE") == "1" ? 0 : 1); }
+        if (Environment.GetEnvironmentVariable("POS_BROWSER_CANCELLED_TRANSFER_FIXTURE") == "1") { if (!cancelBillFixture) throw new InvalidOperationException("Cancelled transfer fixture requires cancellation fixture."); await CancelledBillTransferFixture.SeedAsync(database, branch, Employee, SecondEmployee, Environment.GetEnvironmentVariable("POS_BROWSER_CANCELLED_TRANSFER_INCOMING") == "1", Environment.GetEnvironmentVariable("POS_BROWSER_CANCELLED_TRANSFER_PAGING") == "1" ? 11 : Environment.GetEnvironmentVariable("POS_BROWSER_CANCELLED_TRANSFER_EMPTY") == "1" ? 0 : 1); }
         if (cancelledEventFixture && Environment.GetEnvironmentVariable("POS_BROWSER_CANCELLED_PRINT_FIXTURE") is string printMode) { await CancelledBillPrintFixture.SeedAsync(database, branch, printMode, Environment.GetEnvironmentVariable("POS_BROWSER_CANCELLED_PRINT_PAGING_FIXTURE") == "1"); }
     }
 
