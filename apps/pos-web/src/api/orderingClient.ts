@@ -1,3 +1,4 @@
+import { validateCashPriceHistoryQuery, parseCashPriceHistory, type CashPriceHistoryQuery, type CashPriceHistoryPage } from './cashPriceHistoryContracts.ts'
 import { validateDraftPriceHistoryQuery, parseCancelledBillDraftPrices, type DraftPriceHistoryQuery, type CancelledDraftPricePage } from './cancelledBillDraftPriceContracts.ts'
 import { validateAdjustmentQuery, parseCancelledBillAdjustments, type AdjustmentQuery, type CancelledAdjustmentPage } from './cancelledBillAdjustmentContracts.ts'
 import { validateCancelledBillTransferQuery, parseCancelledBillTransfers, type CancelledBillTransferQuery, type CancelledTransferPage } from './cancelledBillTransferContracts.ts'
@@ -895,6 +896,15 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
       if (result.status !== 200) return { kind: 'unavailable', reason: 'http', httpStatus: result.status }
       try { return { kind: 'ok', value: parseCashHistoryEventPage(result.body, session.branchId, requestId, query) } }
       catch { return { kind: 'unavailable', reason: 'protocol' } }
+    },
+    async cashPriceHistory(value: CashHistoryDetail, query: CashPriceHistoryQuery = {}, signal?: AbortSignal): Promise<QueryResult<CashPriceHistoryPage>> {
+      let subject: CashHistoryDetail
+      try { subject = parseCashHistoryDetail(value, session.branchId, value.transaction.requestId); if (!subject.bill) throw new Error(); validateCashPriceHistoryQuery(query) } catch { return { kind: 'unavailable', reason: 'protocol' } }
+      const parameters = new URLSearchParams({ source: query.source ?? 'Discount', limit: String(query.limit ?? 10) }); if (query.cursor !== undefined) parameters.set('cursor', query.cursor)
+      const result = await request('/transaction-history/cash-sales/' + encodeURIComponent(subject.transaction.requestId) + '/price-history?' + parameters, 'GET', undefined, signal)
+      if ('reason' in result) return { kind: 'unavailable', reason: result.reason }
+      if (result.status === 404) return { kind: 'notFound' }; if (result.status !== 200) return { kind: 'unavailable', reason: 'http', httpStatus: result.status }
+      try { return { kind: 'ok', value: parseCashPriceHistory(result.body, subject, query) } } catch { return { kind: 'unavailable', reason: 'protocol' } }
     },
     async cashHistoryDetail(requestId: string, signal?: AbortSignal): Promise<QueryResult<CashHistoryDetail>> {
       if (!isCashHistoryId(requestId)) return { kind: 'unavailable', reason: 'protocol' }
