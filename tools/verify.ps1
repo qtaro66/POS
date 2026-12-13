@@ -165,7 +165,8 @@ function Invoke-Step {
         [Parameter(Mandatory)][string]$Display,
         [Parameter(Mandatory)][scriptblock]$Run,
         [string]$Tool,
-        [scriptblock]$Check
+        [scriptblock]$Check,
+        [ValidateRange(0, 86400)][double]$MaximumSeconds = 0
     )
     if ($Skip -contains $Name) { Add-Result $Name $Display 'SKIPPED' 'requested with -Skip' 0; return }
     if ($Tool -and -not (Test-Tool $Tool)) { Add-Result $Name $Display 'FAIL' "required tool '$Tool' is not installed" 0; return }
@@ -183,6 +184,9 @@ function Invoke-Step {
 
     $note = ''
     if ($code -eq 0 -and $Check) { $note = & $Check $text }
+    if ($code -eq 0 -and -not $note -and $MaximumSeconds -gt 0 -and $sw.Elapsed.TotalSeconds -gt $MaximumSeconds) {
+        $note = "duration exceeded $MaximumSeconds seconds; CI test budget would be exceeded"
+    }
     if ($code -ne 0) { Add-Result $Name $Display 'FAIL' "exit code $code" $sw.Elapsed.TotalSeconds }
     elseif ($note) { Add-Result $Name $Display 'FAIL' $note $sw.Elapsed.TotalSeconds }
     else { Add-Result $Name $Display 'PASS' '' $sw.Elapsed.TotalSeconds }
@@ -233,6 +237,12 @@ if ($SelfTest) {
         -Run { & $exe.pwsh -NoProfile -NonInteractive -Command 'exit 3' }
     $expected['self-native-pass'] = 'PASS'
     Invoke-Step -Name 'self-native-pass' -Tool 'pwsh' -Display 'pwsh exits 0' `
+        -Run { & $exe.pwsh -NoProfile -NonInteractive -Command 'exit 0' }
+    $expected['self-budget-fail'] = 'FAIL'
+    Invoke-Step -Name 'self-budget-fail' -Tool 'pwsh' -Display 'successful process over duration budget' -MaximumSeconds 0.000001 `
+        -Run { & $exe.pwsh -NoProfile -NonInteractive -Command 'exit 0' }
+    $expected['self-budget-pass'] = 'PASS'
+    Invoke-Step -Name 'self-budget-pass' -Tool 'pwsh' -Display 'successful process within duration budget' -MaximumSeconds 60 `
         -Run { & $exe.pwsh -NoProfile -NonInteractive -Command 'exit 0' }
 
     # A package script that fails, run like the node-* steps (npm on Windows goes through cmd).
@@ -402,7 +412,9 @@ if ($solution) {
         -Run { & $exe.dotnet format $sln --verify-no-changes --no-restore }
     Invoke-Step -Name 'dotnet-build'   -Tool 'dotnet' -Display "dotnet build $sln -c Release -warnaserror" `
         -Run { & $exe.dotnet build $sln -c Release --no-restore -warnaserror }
-    Invoke-Step -Name 'dotnet-test'    -Tool 'dotnet' -Display "dotnet test $sln --filter Category!=Hardware" `
+    # Leave three minutes for setup/restore/build in the 15-minute backend CI job.
+    # This post-run check rejects slow local evidence without skipping or killing tests.
+    Invoke-Step -Name 'dotnet-test'    -Tool 'dotnet' -Display "dotnet test $sln --filter Category!=Hardware" -MaximumSeconds 720 `
         -Run { & $exe.dotnet test $sln -c Release --no-build --filter 'Category!=Hardware' }
     Invoke-Step -Name 'dotnet-vulnerable' -Tool 'dotnet' `
         -Display "dotnet list $sln package --vulnerable --include-transitive" `

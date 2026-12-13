@@ -236,6 +236,7 @@ public sealed partial class BranchOrderingHttpApiTests
     {
         private readonly string _directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "pos-ordering-api", Guid.NewGuid().ToString("N"));
         private WebApplication _app = null!;
+        private Lazy<Endpoint[]> _endpoints = null!;
         public string Path => System.IO.Path.Combine(_directory, "branch.db");
         private IConfiguration _configuration = null!;
 
@@ -281,6 +282,9 @@ public sealed partial class BranchOrderingHttpApiTests
             if (includePermissionCache) { builder.Services.AddSingleton(permissions); }
             _app = builder.Build();
             _app.MapBranchOrderingIfEnabled(_configuration);
+            // Endpoint materialization compiles the full route group. Keep it per fixture,
+            // while handlers and guards still use this request's services/configuration.
+            _endpoints = new(() => ((IEndpointRouteBuilder)_app).DataSources.SelectMany(source => source.Endpoints).ToArray());
         }
 
         public Pos.Branch.Api.Synchronization.BranchEmployeePermissionCache Permissions =>
@@ -293,7 +297,7 @@ public sealed partial class BranchOrderingHttpApiTests
             string? snapshotId = null, string? printJobId = null, string? orderLineId = null,
             string? commandRequestId = null, string? rawJson = null, string? draftLineId = null)
         {
-            var endpoint = ((IEndpointRouteBuilder)_app).DataSources.SelectMany(source => source.Endpoints)
+            var endpoint = _endpoints.Value
                 .Single(candidate => candidate.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName == name);
             Assert.Equal(BranchPosAuthorizationDefaults.CompleteIdentityPolicyName, endpoint.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
             var context = new DefaultHttpContext { RequestServices = _app.Services, User = principal ?? Principal() };
