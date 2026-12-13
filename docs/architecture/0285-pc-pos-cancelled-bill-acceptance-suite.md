@@ -1,6 +1,6 @@
 # PC POS cancelled-bill history acceptance suite
 
-The read-only cancelled-bill history implemented through architecture 0284 can now
+The read-only cancelled-bill history implemented through architecture 0286 can now
 be checked in one hardware-free acceptance run. The runner builds the POS fixture
 and Branch browser host once, then sequentially runs the existing real Edge cases.
 It preserves each source's own synthetic fixture and assertions; it does not turn
@@ -29,7 +29,7 @@ pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeCancelledBillAcceptance.ps1 `
 Canonical suite names are case-sensitive, unique and normalized to manifest order.
 Qualified case IDs prevent collisions such as History.Paging and Orders.Paging.
 Unknown, duplicate or empty suite selections fail before building. The full plan
-contains all 60 cases; protocol tests compare its cases to every existing wrapper,
+contains all 71 cases; protocol tests compare its cases to every existing wrapper,
 so a source addition cannot silently disappear from the aggregate run.
 
 | Suite | Cases | Coverage carried by the existing fixture |
@@ -40,11 +40,12 @@ so a source addition cannot silently disappear from the aggregate run.
 | Print | 12 | Queued/Unknown original job evidence, bounded attempts, missing jobs, restart, staff isolation, malformed/failed/late job and attempt reads |
 | Transfers | 9 | Incoming/outgoing captured facts, paging/empty, restart, staff isolation, malformed/unavailable and late reads |
 | Adjustments | 11 | Discount/committed post-submit price, both paging sources, removal/empty, restart, staff isolation, malformed/unavailable and late source switching |
+| DraftPrices | 11 | Recorded pre-submit approvals, replacement/paging/empty, unsubmitted/later price, restart/staff isolation, malformed/unavailable and late refresh |
 
 These are fixture acceptance cases for D01.4/D18.8, with provenance and no-write/
 no-dispatch assertions in the existing source runners. They do not certify physical
 hardware, production databases, all POS features, current financial reconstruction,
-draft-price authorization history or a continuous all-source transaction scenario.
+draft-price consumption/eligibility history or a continuous all-source transaction scenario.
 No financial, permission, schema, API or confirmed business rule changes here.
 
 ## Evidence and recovery
@@ -79,7 +80,7 @@ evidence across commits/runs. No automatic retry or hardware dispatch is introdu
 
 Completed means the selected plan passed. A successful filtered run exits 0 but has
 Selection=Partial and FullAcceptancePassed=false. FullAcceptancePassed=true requires
-the exact full 60-case manifest, Completed, every case passed, stable commit and clean
+the exact full 71-case manifest, Completed, every case passed, stable commit and clean
 provenance. Consumers must validate using assertReport with the current commit/clean
 state and require that flag; exit 0 alone cannot certify the full suite. An older
 report cannot certify a different commit. Build/case/provenance failures exit 1.
@@ -100,3 +101,6 @@ real Edge acceptance remains a separate opt-in command and report.
 READY still requires tools/verify.ps1 -Quiet on the final clean commit and a fresh full
 Edge report for that same commit. This suite does not replace verification, CI checks,
 Antigravity's GitHub responsibilities or any approval required by D21.3.
+
+Architecture0286 extends the original six-source manifest1 (60 cases) with DraftPrices.
+Current manifest2 has seven sources and71 cases; an older report does not certify it.
