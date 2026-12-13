@@ -25,7 +25,7 @@ public sealed partial class SqliteTableSessionCommandStore
         if (string.IsNullOrWhiteSpace(id) || id.Length > 256 || id != id.Trim() || id.Any(char.IsControl) || source is not ("Discount" or "PriceOverride" or "DraftPrice") || limit is < 1 or > 20) throw new ArgumentException("Invalid cash price history query.");
         await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = _connections.DatabasePath, Mode = SqliteOpenMode.ReadOnly, Pooling = false, DefaultTimeout = 5 }.ToString());
         await connection.OpenAsync(token); await using var transaction = connection.BeginTransaction(deferred: true);
-        var subject = await SqliteTableSessionCommandTransaction.ReadCashPriceSubject(connection, transaction, branch, id, token); if (subject is null) return null;
+        var subject = await SqliteTableSessionCommandTransaction.ReadCapturedCashSubject(connection, transaction, branch, id, token); if (subject is null) return null;
         var (session, payment, version) = subject.Value;
         SqliteCommand Query(string sql) => TransferItemsPlan.Command(connection, transaction, sql, branch);
         using var schema = Query("PRAGMA schema_version;"); var cookie = Convert.ToInt64(await schema.ExecuteScalarAsync(token), CultureInfo.InvariantCulture);
@@ -95,7 +95,7 @@ public sealed partial class SqliteTableSessionCommandStore
 
 internal sealed partial class SqliteTableSessionCommandTransaction
 {
-    internal static async Task<(string Session, string Payment, long Version)?> ReadCashPriceSubject(SqliteConnection connection, SqliteTransaction transaction, string branch, string id, CancellationToken token)
+    internal static async Task<(string Session, string Payment, long Version)?> ReadCapturedCashSubject(SqliteConnection connection, SqliteTransaction transaction, string branch, string id, CancellationToken token)
     {
         SqliteCommand Query(string sql) => TransferItemsPlan.Command(connection, transaction, sql, branch);
         CashHistoryItem item; CashHistoryBill bill; CashSaleResult sale; string snapshot;
