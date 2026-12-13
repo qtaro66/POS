@@ -1,7 +1,7 @@
-using Microsoft.Extensions.DependencyInjection;
-using Pos.Branch.Infrastructure.Sqlite;
 using System.Security.Claims;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Pos.Branch.Infrastructure.Sqlite;
 
 namespace Pos.Branch.Api.Tests;
 
