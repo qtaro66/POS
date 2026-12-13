@@ -236,6 +236,7 @@ public sealed partial class BranchOrderingHttpApiTests
     {
         private readonly string _directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "pos-ordering-api", Guid.NewGuid().ToString("N"));
         private WebApplication _app = null!;
+        private Lazy<Endpoint[]> _endpoints = null!;
         public string Path => System.IO.Path.Combine(_directory, "branch.db");
         private IConfiguration _configuration = null!;
 
@@ -248,10 +249,25 @@ public sealed partial class BranchOrderingHttpApiTests
             catch { await fixture.DisposeAsync(); throw; }
         }
 
-        private async Task InitializeAsync(bool cancellationEnabled, Pos.Application.Security.IBranchEmployeePinValidator? pinValidator, bool enableManualDrawerQueue,
-            bool includePermissionCache, bool? noticeRuntimeEnabled)
+        // Immutable bytes only: every fixture gets its own writable database file.
+        private static readonly Lazy<Task<byte[]>> DatabaseImage = new(CreateDatabaseImageAsync);
+        private static async Task<byte[]> CreateDatabaseImageAsync()
         {
-            await new SqliteTableSessionCommandStore(Path).InitializeAsync();
+            await using var source = new Fixture();
+            await new SqliteTableSessionCommandStore(source.Path).InitializeAsync();
+            await source.SeedDatabaseAsync();
+            var snapshot = source.Path + ".snapshot";
+            await using (var read = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = source.Path, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString()))
+            await using (var copy = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = snapshot, Pooling = false }.ToString()))
+            {
+                await read.OpenAsync(); await copy.OpenAsync();
+                // SQLite backup includes committed WAL pages; copying a live .db alone does not.
+                read.BackupDatabase(copy);
+            }
+            return await File.ReadAllBytesAsync(snapshot);
+        }
+        private async Task SeedDatabaseAsync()
+        {
             await Execute($$"""
                 INSERT INTO master_data_packages VALUES
                   ('BRANCH-01','OLD',1,'{{new string('A', 64)}}','2026-10-31T03:00:00.0000000+00:00','2026-10-31T04:00:00.0000000+00:00','Active'),
@@ -268,6 +284,13 @@ public sealed partial class BranchOrderingHttpApiTests
                 INSERT INTO master_data_option_groups VALUES ('BRANCH-01','OLD','ITEM-1','GROUP-1','Choose','SubItem',1,1,0,1,0);
                 INSERT INTO master_data_option_group_items VALUES ('BRANCH-01','OLD','ITEM-1','GROUP-1','OPT-1',0,0);
                 """);
+        }
+
+        private async Task InitializeAsync(bool cancellationEnabled, Pos.Application.Security.IBranchEmployeePinValidator? pinValidator, bool enableManualDrawerQueue,
+            bool includePermissionCache, bool? noticeRuntimeEnabled)
+        {
+            Directory.CreateDirectory(_directory);
+            await File.WriteAllBytesAsync(Path, await DatabaseImage.Value);
             _configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["BranchOrdering:EnableCashSaleTest"] = "true", ["BranchOrdering:Enabled"] = "true", ["BranchOrdering:EnableCancellationConfirmation"] = cancellationEnabled.ToString(), ["BranchOrdering:EnableMobileCancellationRequests"] = cancellationEnabled.ToString() }).Build();
             _configuration["BranchOrdering:EnableManualDrawerQueue"] = enableManualDrawerQueue.ToString();
             var builder = WebApplication.CreateBuilder();
@@ -281,6 +304,9 @@ public sealed partial class BranchOrderingHttpApiTests
             if (includePermissionCache) { builder.Services.AddSingleton(permissions); }
             _app = builder.Build();
             _app.MapBranchOrderingIfEnabled(_configuration);
+            // Endpoint materialization compiles the full route group. Keep it per fixture,
+            // while handlers and guards still use this request's services/configuration.
+            _endpoints = new(() => ((IEndpointRouteBuilder)_app).DataSources.SelectMany(source => source.Endpoints).ToArray());
         }
 
         public Pos.Branch.Api.Synchronization.BranchEmployeePermissionCache Permissions =>
@@ -293,7 +319,7 @@ public sealed partial class BranchOrderingHttpApiTests
             string? snapshotId = null, string? printJobId = null, string? orderLineId = null,
             string? commandRequestId = null, string? rawJson = null, string? draftLineId = null)
         {
-            var endpoint = ((IEndpointRouteBuilder)_app).DataSources.SelectMany(source => source.Endpoints)
+            var endpoint = _endpoints.Value
                 .Single(candidate => candidate.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName == name);
             Assert.Equal(BranchPosAuthorizationDefaults.CompleteIdentityPolicyName, endpoint.Metadata.GetMetadata<IAuthorizeData>()?.Policy);
             var context = new DefaultHttpContext { RequestServices = _app.Services, User = principal ?? Principal() };
