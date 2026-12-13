@@ -43,3 +43,26 @@ budget. If a runner still exceeds its CI limit, that is unresolved and must retu
 for investigation; no branch-protection bypass or merge with cancelled checks is
 authorized. D21.3 approval remains required before merge for the existing public
 contracts and the verification-gate change. Antigravity owns remote CI and PR work.
+
+## Windows follow-up
+
+Round2 passed Linux Backend/Verify and all Windows tests, but the Windows API suite
+still took15m57s and exceeded the unchanged720s gate budget. The local full backend
+step was517.8s; local speed alone did not predict the Windows runner's storage cost.
+
+The HTTP fixture also repeated all schema migrations and identical catalog seeding
+for every case. A separate six-sample local probe measured roughly63ms just for warm
+schema creation, before seed/app setup. The fixture now builds that synthetic base
+once per process, exports it with SQLite's backup API, and retains only immutable
+snapshot bytes. Backup captures committed WAL pages; no live .db file is copied.
+The temporary source/snapshot are closed and removed after export.
+
+Every fixture writes the image into its own GUID directory, then creates its own
+app, services, configuration and permission file as before. No writable database,
+connection, transaction or host is shared. A functional case drops a schema trigger
+in one copy and verifies that another existing copy and a later copy retain it;
+the earlier data/service and identity isolation cases remain. The persistence and
+migration test project is unchanged and still exercises real initialization in full.
+
+The720s budget and CI timeouts remain unchanged. The full corrected gate and subsequent
+Windows CI must both pass; local results are not represented as new remote success.

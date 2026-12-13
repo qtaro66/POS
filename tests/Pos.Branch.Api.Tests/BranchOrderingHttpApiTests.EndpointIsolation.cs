@@ -5,6 +5,17 @@ namespace Pos.Branch.Api.Tests;
 public sealed partial class BranchOrderingHttpApiTests
 {
     [Fact]
+    public async Task Fixture_database_images_keep_schema_changes_private_and_leave_the_template_intact()
+    {
+        await using var first = await Fixture.CreateAsync(); await using var second = await Fixture.CreateAsync();
+        const string trigger = "SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name='draft_price_no_update';";
+        Assert.Equal("1", await first.Scalar(trigger)); Assert.Equal("1", await second.Scalar(trigger));
+        await first.Execute("DROP TRIGGER draft_price_no_update;");
+        Assert.Equal("0", await first.Scalar(trigger)); Assert.Equal("1", await second.Scalar(trigger));
+        await using var later = await Fixture.CreateAsync(); Assert.Equal("1", await later.Scalar(trigger));
+        Assert.NotEqual(first.Path, second.Path); Assert.NotEqual(first.Path, later.Path);
+    }
+    [Fact]
     public async Task Repeated_endpoint_calls_read_fresh_fixture_services_and_isolated_databases()
     {
         await using var first = await Fixture.CreateAsync(); await using var second = await Fixture.CreateAsync();
