@@ -73,3 +73,7 @@ combined lifetime history of draft authorizations. No hardware certification, pr
 central cancellation, Back Office or Stock function is added. READY requires full final
 clean-commit verify; D21.3 explicit approval is required before merge for contracts and
 payment/security/privacy boundaries.
+
+Architecture0285 provides one full60-case acceptance command covering this source and
+the five earlier cancelled-bill history sources, with per-case checkpoints and strict
+full/partial report provenance.
