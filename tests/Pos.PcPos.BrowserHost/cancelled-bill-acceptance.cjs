@@ -9,6 +9,7 @@ const definitions = [
   ['Print', 'print', 'PRINT', ['Queued', 'Unknown', 'AttemptsPaging', 'MissingJob', 'BranchRestart', 'StaffIsolation', 'MalformedJob', 'MalformedAttempt', 'JobFailure', 'AttemptFailure', 'LateJob', 'LateAttempt']],
   ['Transfers', 'transfers', 'TRANSFERS', ['Outgoing', 'Incoming', 'Paging', 'Empty', 'BranchRestart', 'StaffIsolation', 'Malformed', 'SourceFailure', 'LateRead']],
   ['Adjustments', 'adjustments', 'ADJUSTMENTS', ['Discount', 'Price', 'PagingDiscount', 'PagingPrice', 'Removal', 'Empty', 'BranchRestart', 'StaffIsolation', 'Malformed', 'SourceFailure', 'LateRead']],
+  ['DraftPrices', 'draft-prices', 'DRAFTPRICES', ['Flow', 'Replacement', 'Paging', 'Empty', 'Unsubmitted', 'LaterPrice', 'BranchRestart', 'StaffIsolation', 'Malformed', 'SourceFailure', 'LateRead']],
 ]
 const suites = Object.freeze(definitions.map(([name, file, prefix, cases]) => Object.freeze({
   name, runner: `browser-cancelled-${file}.cjs`, prefix: `CANCELLED_${prefix}_RESULT_JSON: `,
@@ -56,7 +57,7 @@ function utc() { return new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') }
 function createReport(entries, provenance) {
   if (!/^[0-9a-f]{40}$/.test(provenance.commit) || provenance.clean !== true) fail('A clean committed worktree is required.')
   const ids = entries.map(c => c.id), stamp = utc()
-  return { SchemaVersion: 1, ManifestVersion: 1, Suite: 'CancelledBillAcceptance', State: 'Running',
+  return { SchemaVersion: 1, ManifestVersion: 2, Suite: 'CancelledBillAcceptance', State: 'Running',
     Selection: ids.length === allIds.length ? 'Full' : 'Partial', Commit: provenance.commit, WorkingTreeClean: true,
     EndCommit: provenance.commit, EndWorkingTreeClean: true, StartedUtc: stamp, UpdatedUtc: stamp,
     PlannedCases: ids, Selected: ids.length, Attempted: 0, Passed: 0, Failed: 0, Unattempted: ids.length,
@@ -77,7 +78,7 @@ function assertReport(r, expectedProvenance) {
   const keys = ['SchemaVersion', 'ManifestVersion', 'Suite', 'State', 'Selection', 'Commit', 'WorkingTreeClean', 'EndCommit',
     'EndWorkingTreeClean', 'StartedUtc', 'UpdatedUtc', 'PlannedCases', 'Selected', 'Attempted', 'Passed', 'Failed',
     'Unattempted', 'Assertions', 'FullAcceptancePassed', 'BuildStep', 'Cases']
-  if (!exact(r, keys) || r.SchemaVersion !== 1 || r.ManifestVersion !== 1 || r.Suite !== 'CancelledBillAcceptance' ||
+  if (!exact(r, keys) || r.SchemaVersion !== 1 || r.ManifestVersion !== 2 || r.Suite !== 'CancelledBillAcceptance' ||
       !['Running', 'Completed', 'StoppedOnFailure', 'BuildFailed', 'ProvenanceChanged'].includes(r.State) ||
       !['Full', 'Partial'].includes(r.Selection) || !/^[0-9a-f]{40}$/.test(r.Commit) || !/^[0-9a-f]{40}$/.test(r.EndCommit) ||
       r.WorkingTreeClean !== true || typeof r.EndWorkingTreeClean !== 'boolean' || typeof r.FullAcceptancePassed !== 'boolean' ||

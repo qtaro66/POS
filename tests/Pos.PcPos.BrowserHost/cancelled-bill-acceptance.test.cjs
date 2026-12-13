@@ -21,8 +21,8 @@ function fake(entries = plan(), overrides = {}) {
     run: item => { runs.push(item.id); return runValue(item) }, ...overrides })
   return { report, checkpoints, builds, runs }
 }
-test('the complete plan has 60 qualified cases and matches every existing Edge wrapper', () => {
-  assert.equal(plan().length, 60); assert.equal(new Set(plan().map(c => c.id)).size, 60)
+test('the complete plan has 71 qualified cases and matches every existing Edge wrapper', () => {
+  assert.equal(plan().length, 71); assert.equal(new Set(plan().map(c => c.id)).size, 71)
   for (const suite of suites) {
     const text = fs.readFileSync(path.join(__dirname, `Test-EdgeCancelledBill${suite.name}.ps1`), 'utf8')
     const allowed = text.match(/\$allowed = @\(([^\r\n]+)\)/)[1]
@@ -37,14 +37,14 @@ test('suite selection is canonical and deterministic with no duplicate work', ()
   for (const input of [[], ['history'], ['History', 'History'], ['Unknown'], ['History '], null]) assert.throws(() => plan(input))
 })
 test('CLI rejects ambiguous filters and invalid list/report combinations', () => {
-  assert.equal(argumentsFor(['--list']).entries.length, 60)
+  assert.equal(argumentsFor(['--list']).entries.length, 71)
   assert.equal(argumentsFor(['--suite', 'Orders', '--list']).entries.length, 11)
   for (const args of [[], ['--report'], ['--suite'], ['--unknown'], ['--list', '--list'], ['--list', '--report', 'x'],
     ['--suite', 'history', '--list'], ['--suite', 'Orders', '--suite', 'Orders', '--list'], ['--report', 'a', '--report', 'b']]) {
     assert.throws(() => argumentsFor(args))
   }
 })
-test('all six runner protocols are accepted with native Edge and invariant evidence', () => {
+test('all seven runner protocols are accepted with native Edge and invariant evidence', () => {
   for (const suite of suites) {
     const item = plan([suite.name])[0], result = decode(item, runValue(item), 0.25)
     assert.equal(result.State, 'Passed'); assert.equal(result.Id, item.id); assert.equal(result.Assertions, 7)
@@ -77,11 +77,11 @@ test('runner exit, signal, timeout and truncated output override claimed success
 })
 test('complete execution builds once and persists per-case recovery checkpoints', () => {
   const { report, checkpoints, builds, runs } = fake()
-  assert.deepEqual(builds, ['PosFixture', 'BrowserHost']); assert.equal(runs.length, 60)
-  assert.equal(report.FullAcceptancePassed, true); assert.equal(report.Assertions, 420)
+  assert.deepEqual(builds, ['PosFixture', 'BrowserHost']); assert.equal(runs.length, 71)
+  assert.equal(report.FullAcceptancePassed, true); assert.equal(report.Assertions, 497)
   assert.equal(report.Unattempted, 0); assert.equal(checkpoints[0].State, 'Running')
   assert.equal(checkpoints[0].Attempted, 0)
-  for (let i = 1; i <= 60; i++) assert(checkpoints.some(r => r.Attempted === i))
+  for (let i = 1; i <= 71; i++) assert(checkpoints.some(r => r.Attempted === i))
 })
 test('a successful subset is explicitly Partial and never full acceptance', () => {
   const { report } = fake(plan(['Adjustments']))
@@ -94,13 +94,13 @@ test('a failed case stops later sources and records all unattempted work', () =>
   let attempted = 0
   const { report } = fake(plan(), { run: item => { attempted++; return item.id === 'History.Filters' ? runValue(item, { HardwareFree: false }) : runValue(item) } })
   assert.equal(report.State, 'StoppedOnFailure'); assert.equal(report.Passed, 1); assert.equal(report.Failed, 1)
-  assert.equal(report.Unattempted, 58); assert.equal(attempted, 2); assert.equal(report.FullAcceptancePassed, false)
+  assert.equal(report.Unattempted, 69); assert.equal(attempted, 2); assert.equal(report.FullAcceptancePassed, false)
 })
 test('both build failures preserve zero attempted cases and no invented pass', () => {
   for (const step of ['PosFixture', 'BrowserHost']) {
     const { report } = fake(plan(), { build: current => current !== step, run: () => assert.fail('No runner after build failure') })
     assert.equal(report.State, 'BuildFailed'); assert.equal(report.BuildStep, step); assert.equal(report.Attempted, 0)
-    assert.equal(report.Unattempted, 60); assert.equal(report.FullAcceptancePassed, false)
+    assert.equal(report.Unattempted, 71); assert.equal(report.FullAcceptancePassed, false)
   }
 })
 test('dirty worktrees are refused before build and report publication', () => {
@@ -110,7 +110,7 @@ for (const [name, next] of Object.entries({ commit: { commit: 'b'.repeat(40), cl
   test(`${name} drift after a case stops the run and invalidates provenance`, () => {
     let ran = false
     const { report } = fake(plan(), { provenance: () => ran ? next : provenance(), run: item => { ran = true; return runValue(item) } })
-    assert.equal(report.State, 'ProvenanceChanged'); assert.equal(report.Attempted, 1); assert.equal(report.Unattempted, 59)
+    assert.equal(report.State, 'ProvenanceChanged'); assert.equal(report.Attempted, 1); assert.equal(report.Unattempted, 70)
     assert.equal(report.FullAcceptancePassed, false)
   })
 }
@@ -127,7 +127,7 @@ test('a failed build with simultaneous provenance drift remains an invalidated c
 })
 test('report validation rejects forged totals, incomplete completion, omitted cases and hidden fields', () => {
   const original = fake().report
-  for (const patch of [{ Passed: 59 }, { Failed: 1 }, { Unattempted: 1 }, { Assertions: 0 }, { Attempted: 0 }, { Private: true },
+  for (const patch of [{ ManifestVersion: 1 }, { Passed: 70 }, { Failed: 1 }, { Unattempted: 1 }, { Assertions: 0 }, { Attempted: 0 }, { Private: true },
     { StartedUtc: '2026-02-30T00:00:00Z' }, { UpdatedUtc: '2000-01-01T00:00:00Z' }, { Commit: 'x' }, { WorkingTreeClean: false },
     { State: 'Running' }, { EndWorkingTreeClean: false }, { BuildStep: 'PosFixture' }, { FullAcceptancePassed: false }]) {
     assert.throws(() => assertReport({ ...original, ...patch }))
