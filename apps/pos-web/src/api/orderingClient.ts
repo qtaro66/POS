@@ -1,3 +1,4 @@
+import { validateAdjustmentQuery, parseCancelledBillAdjustments, type AdjustmentQuery, type CancelledAdjustmentPage } from './cancelledBillAdjustmentContracts.ts'
 import { validateCancelledBillTransferQuery, parseCancelledBillTransfers, type CancelledBillTransferQuery, type CancelledTransferPage } from './cancelledBillTransferContracts.ts'
 import { parseCancelledBillPrintEvidence, parseCancelledBillPrintAttempts, type CancelledBillPrintEvidence, type CancelledBillPrintAttempts } from './cancelledBillPrintContracts.ts'
 import { validateCancelledBillOrderQuery, parseCancelledBillOrderPage, parseCancelledBillOrderDetail, type CancelledBillOrderQuery, type CancelledBillOrderPage, type CancelledBillOrderDetail } from './cancelledBillOrderContracts.ts'
@@ -422,6 +423,15 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
       if ('reason' in result) return { kind: 'unavailable', reason: result.reason }
       if (result.status === 404) return { kind: 'notFound' }; if (result.status !== 200) return { kind: 'unavailable', reason: 'http', httpStatus: result.status }
       try { return { kind: 'ok', value: parseCancelledBillPrintAttempts(result.body, subject, order, job, query) } } catch { return { kind: 'unavailable', reason: 'protocol' } }
+    },
+    async cancelledBillAdjustments(value: CancelledBillDetail, query: AdjustmentQuery = {}, signal?: AbortSignal): Promise<QueryResult<CancelledAdjustmentPage>> {
+      let subject: CancelledBillDetail
+      try { subject = parseCancelledBillDetail(value, { ...scope, employeeId: identity.employeeId }, value.receipt.command.commandRequestId); validateAdjustmentQuery(query) } catch { return { kind: 'unavailable', reason: 'protocol' } }
+      const parameters = new URLSearchParams({ source: query.source ?? 'Discount', limit: String(query.limit ?? 10) }); if (query.cursor !== undefined) parameters.set('cursor', query.cursor)
+      const result = await request('/transaction-history/cancelled-bills/' + subject.receipt.command.commandRequestId + '/adjustments?' + parameters, 'GET', undefined, signal)
+      if ('reason' in result) return { kind: 'unavailable', reason: result.reason }
+      if (result.status === 404) return { kind: 'notFound' }; if (result.status !== 200) return { kind: 'unavailable', reason: 'http', httpStatus: result.status }
+      try { return { kind: 'ok', value: parseCancelledBillAdjustments(result.body, subject, query) } } catch { return { kind: 'unavailable', reason: 'protocol' } }
     },
     async cancelledBillTransfers(value: CancelledBillDetail, query: CancelledBillTransferQuery = {}, signal?: AbortSignal): Promise<QueryResult<CancelledTransferPage>> {
       let subject: CancelledBillDetail

@@ -5,6 +5,8 @@ between separate sessions, preserving original lines/options/notes. This slice a
 incoming and outgoing movement facts under validated unpaid cancelled-bill detail.
 It grants no transfer/preview/reprint capability or original-owner recovery access.
 
+Architecture0284 adds separate committed Discount and post-submit PriceOverride evidence.
+
 ## Read-only provenance
 
 Authenticated PC only, Branch from claims, no extra PIN/CancelBill permission. Mobile
