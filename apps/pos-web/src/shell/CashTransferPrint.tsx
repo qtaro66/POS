@@ -1,3 +1,4 @@
+import { CashTransferCopies } from './CashTransferCopies.tsx'
 import { useEffect, useRef, useState } from 'react'
 import type { createOrderingClient } from '../api/orderingClient.ts'
 import type { CashHistoryDetail } from '../api/cashHistoryContracts.ts'
@@ -5,7 +6,7 @@ import type { CashTransferItem } from '../api/cashTransferContracts.ts'
 import { parseCashTransferPrint, parseCashTransferPrintAttempts, type CashTransferPrintEvidence, type CashTransferPrintAttempts } from '../api/cashTransferPrintContracts.ts'
 
 type Client = ReturnType<typeof createOrderingClient>
-type Props = { subject: CashHistoryDetail; transfer: CashTransferItem; read: Client['cashTransferPrint']; attempts: Client['cashTransferPrintAttempts'] }
+type Props = { subject: CashHistoryDetail; transfer: CashTransferItem; read: Client['cashTransferPrint']; attempts: Client['cashTransferPrintAttempts']; copies?: Client['cashTransferCopies']; copyAttempts?: Client['cashTransferCopyAttempts'] }
 const labels = { PrintQueued: 'รอส่งพิมพ์', Connecting: 'กำลังเชื่อมต่อ', Dispatching: 'เริ่มส่งแล้ว', PrintDispatched: 'ส่งงานแล้ว ยังไม่ยืนยันใบพิมพ์', Failed: 'ส่งไม่สำเร็จ', Unknown: 'ไม่ทราบผล ห้ามส่งซ้ำเอง', Completed: 'งานเสร็จตามสถานะที่บันทึก' }
 function Attempts({ subject, transfer, read, proof, job }: { subject: CashHistoryDetail; transfer: CashTransferItem; read: Props['attempts']; proof: CashTransferPrintEvidence; job: string }) {
   const [state, setState] = useState<{ owner: typeof read; page: CashTransferPrintAttempts | null; error: boolean } | null>(null), [busy, setBusy] = useState(true)
@@ -33,7 +34,7 @@ function JobAttempts(props: { subject: CashHistoryDetail; transfer: CashTransfer
   const [revision, setRevision] = useState(0)
   return <section aria-label={`ประวัติการส่งงาน ${props.job}`}><button type="button" onClick={() => setRevision(n => n + 1)}>อ่านประวัติการส่งงานนี้</button>{revision > 0 && <Attempts key={JSON.stringify([props.subject, props.transfer, props.proof, props.job, revision])} {...props} />}</section>
 }
-function Source({ subject, transfer, read, attempts }: Props) {
+function Source({ subject, transfer, read, attempts, copies, copyAttempts }: Props) {
   const [state, setState] = useState<{ owner: typeof read; proof: CashTransferPrintEvidence | null } | null>(null)
   useEffect(() => {
     const abort = new AbortController()
@@ -41,7 +42,7 @@ function Source({ subject, transfer, read, attempts }: Props) {
     return () => abort.abort()
   }, [subject, transfer, read])
   const current = state?.owner === read ? state : null
-  return !current ? <p role="status">กำลังอ่านหลักฐานใบแจ้งย้าย</p> : !current.proof ? <p role="alert">ยังอ่านหลักฐานใบแจ้งย้ายไม่ได้ กรุณาอ่านใหม่</p> : <><p>Transfer {current.proof.transferEventId}</p><p>อ่านจากสาขา ณ {current.proof.asOf}</p><ul className="cash-transfer-print-jobs">{current.proof.jobs.map(job => <li key={job.printJobId}><p>{job.targetStationId === null ? 'แคชเชียร์' : job.targetStationId} · {labels[job.status]}</p><p>งาน {job.printJobId} · บันทึกความพยายาม {job.attemptCount} ครั้ง</p>{job.latestAttempt && <p>ความพยายามล่าสุด {labels[job.latestAttempt.status]} · {job.latestAttempt.startedAt}</p>}<JobAttempts subject={subject} transfer={transfer} read={attempts} proof={current.proof!} job={job.printJobId} /></li>)}</ul></>
+  return !current ? <p role="status">กำลังอ่านหลักฐานใบแจ้งย้าย</p> : !current.proof ? <p role="alert">ยังอ่านหลักฐานใบแจ้งย้ายไม่ได้ กรุณาอ่านใหม่</p> : <><p>Transfer {current.proof.transferEventId}</p><p>อ่านจากสาขา ณ {current.proof.asOf}</p><ul className="cash-transfer-print-jobs">{current.proof.jobs.map(job => <li key={job.printJobId}><p>{job.targetStationId === null ? 'แคชเชียร์' : job.targetStationId} · {labels[job.status]}</p><p>งาน {job.printJobId} · บันทึกความพยายาม {job.attemptCount} ครั้ง</p>{job.latestAttempt && <p>ความพยายามล่าสุด {labels[job.latestAttempt.status]} · {job.latestAttempt.startedAt}</p>}<JobAttempts subject={subject} transfer={transfer} read={attempts} proof={current.proof!} job={job.printJobId} />{copies && copyAttempts && <CashTransferCopies subject={subject} transfer={transfer} proof={current.proof!} job={job.printJobId} read={copies} attempts={copyAttempts} />}</li>)}</ul></>
 }
 export function CashTransferPrint(props: Props) {
   const [revision, setRevision] = useState(0)
