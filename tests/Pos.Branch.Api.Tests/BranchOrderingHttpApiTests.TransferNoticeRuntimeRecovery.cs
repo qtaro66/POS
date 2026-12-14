@@ -257,7 +257,7 @@ public sealed partial class BranchOrderingHttpApiTests
             Assert.Equal(PrintPollingCycleDisposition.Blocked, (await RecoveryCycle(provider, "NOTICE-CASHIER")).Disposition);
         var hash = await fixture.Scalar("SELECT payload_sha256 FROM transfer_notice_payloads;");
         var adapter = new RecoveryAdapter(); var forbidden = new RecoveryRenderer(forbidden: true);
-        var configuration = NoticeRuntimeConfiguration(fixture.Path, false);
+        var configuration = NoticeRuntimeConfiguration(fixture, false);
         configuration["PrintSpoolPolling:PrinterIds:0"] = "NOTICE-CASHIER";
         using (var disabled = NoticeRuntimeServices(configuration, forbidden, adapter).BuildServiceProvider())
         {
@@ -291,14 +291,22 @@ public sealed partial class BranchOrderingHttpApiTests
         TimeProvider clock, string printer, IPrinterConditionProbe? probe = null)
     {
         var provider = RecoveryServices(fixture, renderer, adapter, clock, [printer], probe).BuildServiceProvider();
-        try { provider.GetRequiredService<IStartupValidator>().Validate(); return provider; }
+        try
+        {
+            provider.GetRequiredService<IStartupValidator>().Validate();
+            // Materialize the real options while the database is still cold;
+            // worker store factories use IOptions, not the startup monitor cache.
+            _ = provider.GetRequiredService<IOptions<PrintRuntimeOptions>>().Value;
+            fixture.OpenDatabaseLifetime();
+            return provider;
+        }
         catch { provider.Dispose(); throw; }
     }
 
     private static ServiceCollection RecoveryServices(Fixture fixture, IPrintPayloadRenderer renderer, IPrintTransportAdapter adapter,
         TimeProvider clock, string[] printers, IPrinterConditionProbe? probe = null)
     {
-        var configuration = NoticeRuntimeConfiguration(fixture.Path, true);
+        var configuration = NoticeRuntimeConfiguration(fixture, true);
         for (var i = 0; i < printers.Length; i++) configuration[$"PrintSpoolPolling:PrinterIds:{i}"] = printers[i];
         configuration["PrintSpoolPolling:LeaseDuration"] = "00:05:00";
         var services = NoticeRuntimeServices(configuration, renderer, adapter);

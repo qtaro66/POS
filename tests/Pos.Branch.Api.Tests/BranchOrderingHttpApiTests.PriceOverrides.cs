@@ -156,7 +156,7 @@ public sealed partial class BranchOrderingHttpApiTests
     [Fact]
     public async Task Price_override_migration_47_preserves_old_prices_backfills_and_captures_new_lines_idempotently()
     {
-        await using var fixture = await Fixture.CreateAsync(); _ = await PriceSetup(fixture);
+        await using var fixture = await Fixture.CreateAsync(keepWalAlive: false); _ = await PriceSetup(fixture);
         await fixture.Execute("DROP TRIGGER order_line_master_price_immutable; DROP TRIGGER order_line_capture_master_price; ALTER TABLE order_lines DROP COLUMN master_unit_price; DROP TABLE price_override_commands; PRAGMA user_version=47;"); Assert.False(SqliteBranchOrderingReadinessProbe.IsReady(fixture.Path));
         var store = new SqliteTableSessionCommandStore(fixture.Path); await store.InitializeAsync(); await store.InitializeAsync(); Assert.Equal("50", await fixture.Scalar("PRAGMA user_version;")); Assert.Equal("100", await fixture.Scalar("SELECT master_unit_price FROM order_lines LIMIT 1;")); Assert.True(SqliteBranchOrderingReadinessProbe.IsReady(fixture.Path));
         Assert.Equal(200, (await fixture.Call("SubmitBranchOrder", Submit("PRICE-ORDER-2"))).Status); Assert.Equal("0", await fixture.Scalar("SELECT COUNT(*) FROM order_lines WHERE master_unit_price IS NULL OR master_unit_price<>unit_price;"));

@@ -35,10 +35,10 @@ public sealed partial class BranchOrderingHttpApiTests
     [InlineData(true)]
     public async Task Notice_runtime_composes_one_safe_lane_and_only_opt_in_drains_notices(bool enabled)
     {
-        await using var fixture = await Fixture.CreateAsync();
+        await using var fixture = await Fixture.CreateAsync(keepWalAlive: false);
         await CaptureRuntimeNotices(fixture); await SeedRuntimePrinter(fixture);
         var renderer = new RuntimeNoticeRenderer(); var adapter = new RuntimeNoticeAdapter();
-        var configuration = NoticeRuntimeConfiguration(fixture.Path, enabled);
+        var configuration = NoticeRuntimeConfiguration(fixture, enabled);
         using var provider = NoticeRuntimeServices(configuration, renderer, adapter).BuildServiceProvider();
         provider.GetRequiredService<IStartupValidator>().Validate();
         var cycle = Assert.Single(provider.GetServices<IPrintSpoolCycleProcessor>());
@@ -59,10 +59,10 @@ public sealed partial class BranchOrderingHttpApiTests
     [Fact]
     public async Task Notice_runtime_hosted_lane_finishes_both_durable_jobs_with_fake_transport()
     {
-        await using var fixture = await Fixture.CreateAsync();
+        await using var fixture = await Fixture.CreateAsync(keepWalAlive: false);
         await CaptureRuntimeNotices(fixture); await SeedRuntimePrinter(fixture);
         var adapter = new RuntimeNoticeAdapter();
-        var services = NoticeRuntimeServices(NoticeRuntimeConfiguration(fixture.Path, true), new RuntimeNoticeRenderer(), adapter);
+        var services = NoticeRuntimeServices(NoticeRuntimeConfiguration(fixture, true), new RuntimeNoticeRenderer(), adapter);
         var descriptor = Assert.Single(services, entry => entry.ServiceType == typeof(IPrintSpoolCycleProcessor));
         services.Remove(descriptor);
         services.AddSingleton(provider => new RuntimeNoticeCompletion((IPrintSpoolCycleProcessor)descriptor.ImplementationFactory!(provider)));
@@ -87,10 +87,10 @@ public sealed partial class BranchOrderingHttpApiTests
     [InlineData("transfer_notice_attempts")]
     public async Task Notice_runtime_requires_complete_notice_schema_without_repair_or_transport(string table)
     {
-        await using var fixture = await Fixture.CreateAsync();
+        await using var fixture = await Fixture.CreateAsync(keepWalAlive: false);
         await fixture.Execute($"DROP TABLE {table};");
         var adapter = new RuntimeNoticeAdapter();
-        using var provider = NoticeRuntimeServices(NoticeRuntimeConfiguration(fixture.Path, true), new RuntimeNoticeRenderer(), adapter).BuildServiceProvider();
+        using var provider = NoticeRuntimeServices(NoticeRuntimeConfiguration(fixture, true), new RuntimeNoticeRenderer(), adapter).BuildServiceProvider();
         var failure = Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate());
         Assert.Contains("complete current Branch", failure.Message);
         Assert.Equal("0", await fixture.Scalar($"SELECT COUNT(*) FROM sqlite_master WHERE name='{table}';"));
@@ -102,10 +102,10 @@ public sealed partial class BranchOrderingHttpApiTests
     [InlineData(true, "Unknown")]
     public async Task Notice_runtime_terminal_transport_failure_is_not_automatically_requeued(bool afterByte, string status)
     {
-        await using var fixture = await Fixture.CreateAsync();
+        await using var fixture = await Fixture.CreateAsync(keepWalAlive: false);
         await CaptureRuntimeNotices(fixture); await SeedRuntimePrinter(fixture);
         var adapter = new RuntimeNoticeAdapter { FailSecondSend = true, FailAfterByte = afterByte };
-        using var provider = NoticeRuntimeServices(NoticeRuntimeConfiguration(fixture.Path, true), new RuntimeNoticeRenderer(), adapter).BuildServiceProvider();
+        using var provider = NoticeRuntimeServices(NoticeRuntimeConfiguration(fixture, true), new RuntimeNoticeRenderer(), adapter).BuildServiceProvider();
         provider.GetRequiredService<IStartupValidator>().Validate();
         var cycle = provider.GetRequiredService<IPrintSpoolCycleProcessor>();
         Assert.Equal(PrintPollingCycleDisposition.Processed, (await RuntimeCycle(cycle)).Disposition);
@@ -122,8 +122,8 @@ public sealed partial class BranchOrderingHttpApiTests
     [InlineData("different")]
     public async Task Notice_runtime_rejects_different_or_incomplete_ordering_database_configuration(string path)
     {
-        await using var fixture = await Fixture.CreateAsync();
-        var configuration = NoticeRuntimeConfiguration(fixture.Path, true);
+        await using var fixture = await Fixture.CreateAsync(keepWalAlive: false);
+        var configuration = NoticeRuntimeConfiguration(fixture, true);
         configuration["BranchOrdering:DatabasePath"] = path == "different" ? fixture.Path + ".other" : path;
         using var provider = NoticeRuntimeServices(configuration, new RuntimeNoticeRenderer(), new RuntimeNoticeAdapter()).BuildServiceProvider();
         var failure = Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<IStartupValidator>().Validate());
@@ -147,8 +147,8 @@ public sealed partial class BranchOrderingHttpApiTests
     [Fact]
     public async Task Notice_runtime_omitted_flag_stays_disabled_when_configuration_is_changed_after_registration()
     {
-        await using var fixture = await Fixture.CreateAsync();
-        var configuration = NoticeRuntimeConfiguration(fixture.Path, false);
+        await using var fixture = await Fixture.CreateAsync(keepWalAlive: false);
+        var configuration = NoticeRuntimeConfiguration(fixture, false);
         configuration["PrintSpoolPolling:TransferNoticesEnabled"] = null;
         var services = NoticeRuntimeServices(configuration, new RuntimeNoticeRenderer(), new RuntimeNoticeAdapter());
         using var provider = services.BuildServiceProvider();
@@ -208,6 +208,14 @@ public sealed partial class BranchOrderingHttpApiTests
         VALUES('NOTICE-KITCHEN','BRANCH-01','Synthetic','KITCHEN-1','printer.invalid',9100,'RawTcpEscPos',
             'epson-tm-t82x-m352a-v1','Epson','TM-T82X',80,203,576,'BitmapRaster','UnicodeRaster','Unsupported',0,'1D5601',1000,1000,0,1000,1,'2026-12-05T00:00:00Z');
         """);
+
+    private static IConfigurationRoot NoticeRuntimeConfiguration(Fixture fixture, bool enabled)
+    {
+        // Immutable startup checks require a checkpointed database. Only an
+        // explicitly validated RecoveryProvider resumes an allowed lifetime.
+        fixture.CloseDatabaseLifetime();
+        return NoticeRuntimeConfiguration(fixture.Path, enabled);
+    }
 
     private static IConfigurationRoot NoticeRuntimeConfiguration(string path, bool enabled) => new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
     {

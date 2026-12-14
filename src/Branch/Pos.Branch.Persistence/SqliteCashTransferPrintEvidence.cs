@@ -39,6 +39,14 @@ public sealed partial class SqliteTableSessionCommandStore
         var subject = await SqliteTableSessionCommandTransaction.ReadCapturedCashSubject(connection, transaction, branch, cash, token);
         if (subject is null) return null;
         var (session, payment, version) = subject.Value;
+        var documents = await ReadHistoryTransferPrintDocuments(connection, transaction, branch, transfer, session, version, null, token);
+        return documents is null ? null : new(1, branch, now.ToUniversalTime(), cash, session, payment, version, transfer, documents.TransferEventId, documents.Jobs);
+    }
+
+    private sealed record TransferPrintDocuments(string TransferEventId, IReadOnlyList<BranchTransferNoticeInspection> Jobs);
+    private static async Task<TransferPrintDocuments?> ReadHistoryTransferPrintDocuments(SqliteConnection connection, SqliteTransaction transaction,
+        string branch, string transfer, string session, long boundaryVersion, IReadOnlyDictionary<string, int>? capturedQuantities, CancellationToken token)
+    {
         SqliteCommand Query(string sql) => TransferItemsPlan.Command(connection, transaction, sql, branch);
         using (var related = Query("""
             SELECT EXISTS(SELECT 1 FROM transfer_items_commands t WHERE t.branch_id=$branch AND t.request_id=$transfer AND
@@ -52,7 +60,12 @@ public sealed partial class SqliteTableSessionCommandStore
         var saved = await ReadTransferItemsRecordAsync(connection, transaction, branch, transfer, token) ?? throw new InvalidDataException("Missing transfer proof.");
         var receipt = saved.Receipt; var preview = receipt.Preview;
         if ((preview.SourceSessionId != session && preview.DestinationSessionId != session) ||
-            (preview.SourceSessionId == session ? receipt.SourceVersion : receipt.DestinationVersion) >= version) throw new InvalidDataException("Invalid cash transfer boundary.");
+            (preview.SourceSessionId == session ? receipt.SourceVersion : receipt.DestinationVersion) >= boundaryVersion) throw new InvalidDataException("Invalid transfer boundary.");
+        if (capturedQuantities is not null) foreach (var line in preview.Lines)
+        {
+            var outgoing = preview.SourceSessionId == session; var key = outgoing ? line.SourceOrderLineId : line.DestinationOrderLineId;
+            if (!capturedQuantities.TryGetValue(key, out var quantity) || (outgoing ? line.AvailableQuantity > quantity : line.MovedQuantity != quantity)) throw new InvalidDataException("Contradictory finalized transfer line.");
+        }
         var request = JsonSerializer.Deserialize<BranchTransferItemsRequest>(saved.RequestJson) ?? throw new InvalidDataException("Missing transfer request.");
         TransferNoticeEvent captured; string eventId;
         using (var read = Query("SELECT transfer_event_id,table_session_id,source_table_id,destination_table_id,event_schema_version,event_json,created_at FROM transfer_notice_events WHERE branch_id=$branch AND request_id=$transfer;"))
@@ -115,7 +128,7 @@ public sealed partial class SqliteTableSessionCommandStore
             if (inspection.TableSessionId != preview.SourceSessionId || inspection.TransferEventId != eventId || inspection.TargetStationId != job.Station) throw new InvalidDataException("Foreign notice inspection.");
             inspections.Add(inspection);
         }
-        return new(1, branch, now.ToUniversalTime(), cash, session, payment, version, transfer, eventId, inspections.ToArray());
+        return new(eventId, inspections.ToArray());
     }
 
     public async Task<CashTransferPrintAttempts?> ReadCashTransferPrintAttemptsAsync(string branch, string cash, string transfer, string job,
@@ -127,12 +140,12 @@ public sealed partial class SqliteTableSessionCommandStore
         var proof = await ReadCashTransferPrintProof(connection, transaction, branch, cash, transfer, now, token); if (proof is null) return null;
         var inspection = proof.Jobs.SingleOrDefault(item => item.PrintJobId == job); if (inspection is null) return null;
         var scope = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new[] { "CashTransferPrintAttempts", branch, cash, proof.TableSessionId, proof.PaymentRequestId, transfer, job }))));
-        var history = await ReadCashNoticeAttemptsPage(connection, transaction, branch, transfer, proof, inspection, scope, limit, value, token);
+        var history = await ReadHistoryNoticeAttemptsPage(connection, transaction, branch, transfer, proof.TransferEventId, inspection, scope, limit, value, token);
         return new(1, branch, now.ToUniversalTime(), cash, proof.TableSessionId, proof.PaymentRequestId, proof.PaymentPendingVersion, transfer, history);
     }
 
-    private static async Task<BranchTransferNoticeAttemptsPage> ReadCashNoticeAttemptsPage(SqliteConnection connection, SqliteTransaction transaction,
-        string branch, string transfer, CashTransferPrintEvidence proof, BranchTransferNoticeInspection inspection, string scope,
+    private static async Task<BranchTransferNoticeAttemptsPage> ReadHistoryNoticeAttemptsPage(SqliteConnection connection, SqliteTransaction transaction,
+        string branch, string transfer, string transferEventId, BranchTransferNoticeInspection inspection, string scope,
         int limit, string? value, CancellationToken token)
     {
         var job = inspection.PrintJobId;
@@ -156,6 +169,6 @@ public sealed partial class SqliteTableSessionCommandStore
         }
         string? next = null;
         if (rows.Count > limit) { rows.RemoveAt(rows.Count - 1); next = EncodeNoticeAttemptsCursor(new(1, scope, limit, cookie, high, rows[^1].Row)); }
-        return new(1, transfer, proof.TransferEventId, inspection.TableSessionId, job, inspection.TargetStationId, total, rows.Select(row => row.Attempt).ToArray(), next);
+        return new(1, transfer, transferEventId, inspection.TableSessionId, job, inspection.TargetStationId, total, rows.Select(row => row.Attempt).ToArray(), next);
     }
 }

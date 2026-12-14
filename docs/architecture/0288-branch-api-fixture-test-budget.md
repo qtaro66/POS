@@ -116,3 +116,61 @@ The full final clean-commit gate must pass locally within720s and Antigravity mu
 rerun every required CI check on the new source commit. Passing Linux or local
 Windows does not replace the failing GitHub Windows result. D21.3 approval remains
 required for PR508's original public/printing scope before merge.
+
+## PR510 Windows budget correction
+
+The Windows rerun49211819096/job151399420880 passed all2006 API and993
+persistence cases, but API took14m37s and persistence10m38s; the existing720s
+gate correctly rejected the aggregate test duration. The local pre-correction
+profile passed the same4101 .NET cases with API5m53s/persistence4m02s. TRX
+attribution put1151 ordering HTTP cases at346.3s cumulative, making this fixture
+the local critical path. The CI result demonstrates why a local pass alone is
+not proof that a hosted Windows runner will meet the budget.
+
+Ordering fixtures now use an explicit empty ASP.NET builder with real routing,
+DI, JSON binding and Kestrel infrastructure (never started). They do not load
+ambient appsettings, development secrets, file watchers or logging sinks. Each
+fixture still owns its real WebApplication, runtime, configuration, permission
+file, PIN validator and physical SQLite database. Route mapping for the private
+configuration-capturing drawer handler/filter is lazy; stateless requests use
+the existing real shared template definitions without registering the entire
+private route group again. Template service factories still reject resolution of
+business services from the template host. Production composition tests retain
+their normal builders.
+
+One idle, non-pooled SQLite connection belongs to each ordering fixture's own
+database. It keeps WAL lifetime stable between the independent connections used
+by production queries and commands, avoiding final-connection checkpoint/teardown
+on every operation. A completed schema read attaches its pager to WAL; merely
+opening a connection does not retain it. The isolation test asserts WAL still
+exists after the production command's connection closes. It holds no transaction, is never shared between tests, and
+is closed before directory cleanup even if application disposal fails. Real
+production stores/connections/transactions and FULL commits remain unchanged;
+WAL automatic checkpoints remain enabled. No journal, synchronous or durability
+setting is weakened. Migration/persistence suites and native process-restart
+tests are unchanged.
+
+Cold-start/schema-readiness and raw-file immutability HTTP fixtures opt out of the lifetime
+connection. The notice-recovery service composition helper closes it before
+running the real immutable startup validators. These validators require a
+checkpointed database; that check and all original assertions remain intact.
+After validation, RecoveryProvider materializes the real IOptions value while
+the database is still cold, then resumes the lifetime only for fixtures that
+allow it. This keeps worker operations from tearing down WAL after every commit.
+Every subsequent notice runtime configuration closes it again before startup;
+fixtures that opted out are never reopened. The persisted-evidence test also
+asserts that the worker left a live WAL before closing every connection. No
+readiness failure is swallowed or converted to success.
+
+Existing schema/data/authentication/PIN/permission/runtime/configuration
+isolation tests remain. New functional checks exercise disabled configuration
+before the first lazy private binding and after reload, private WAL databases
+with FULL synchronous commits/default automatic checkpointing, and all four
+cancelled-transfer views after closing every fixture connection and reinitializing
+the store. The latter verifies persisted evidence without the lifetime connection.
+No test, assertion, hardware exclusion or required check is removed. The existing
+gate already checks the same720s condition that failed in CI; its threshold and
+workflow timeouts remain unchanged. This correction changes only test fixtures,
+their isolation tests and this explanation. Antigravity must verify all required
+checks on the new source commit; D21.3 remains pending for PR510's original
+public/printing changes.

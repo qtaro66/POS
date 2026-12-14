@@ -117,7 +117,7 @@ public sealed partial class BranchOrderingHttpApiTests
         using (var original = RecoveryProvider(fixture, new RecoveryRenderer(), new RecoveryAdapter(before: (_, _, _) => throw new IOException("Synthetic")), clock, "NOTICE-CASHIER"))
             await RecoveryCycle(original, "NOTICE-CASHIER");
         clock.Advance(TimeSpan.FromDays(1)); var adapter = new RecoveryAdapter();
-        var configuration = NoticeRuntimeConfiguration(fixture.Path, false); configuration["PrintSpoolPolling:PrinterIds:0"] = "NOTICE-CASHIER";
+        var configuration = NoticeRuntimeConfiguration(fixture, false); configuration["PrintSpoolPolling:PrinterIds:0"] = "NOTICE-CASHIER";
         using (var disabled = NoticeRuntimeServices(configuration, new RecoveryRenderer(forbidden: true), adapter).BuildServiceProvider())
         {
             disabled.GetRequiredService<IStartupValidator>().Validate();

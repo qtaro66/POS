@@ -1,0 +1,15 @@
+import { isCashHistoryId } from './cashHistoryContracts.ts'
+import { isNoticeCopyCommandId } from './noticeReprintContracts.ts'
+import { isUtcTimestamp } from './printAttentionContracts.ts'
+import { parseTransferNoticeInspection, type TransferNoticeInspection } from './transferNoticeContracts.ts'
+export interface RecordedNoticeCopy { readonly commandRequestId: string; readonly reprintPrintJobId: string; readonly employeeId: string; readonly deviceId: string; readonly reason: string; readonly printerInspected: true; readonly duplicateRiskAccepted: true; readonly resolution: 'DuplicateRiskAccepted'; readonly queuedAt: string; readonly status: TransferNoticeInspection['status']; readonly attemptCount: number; readonly latestAttempt: TransferNoticeInspection['latestAttempt'] }
+const object = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
+function valid(v: unknown): asserts v { if (!v) throw new Error('Invalid recorded notice copy.') }
+const exact = (v: Record<string, unknown>, names: string[]) => Object.keys(v).length === names.length && names.every(n => Object.hasOwn(v, n))
+export const recordedNoticeCopyAuditKeys = ['commandRequestId', 'reprintPrintJobId', 'employeeId', 'deviceId', 'reason', 'printerInspected', 'duplicateRiskAccepted', 'resolution', 'queuedAt'] as const
+const auditKeys = recordedNoticeCopyAuditKeys
+export function parseRecordedNoticeCopy(v: unknown, original: TransferNoticeInspection): RecordedNoticeCopy {
+  valid(object(v) && exact(v, [...auditKeys, 'status', 'attemptCount', 'latestAttempt']) && isNoticeCopyCommandId(v.commandRequestId) && typeof v.reprintPrintJobId === 'string' && /^notice-copy:[A-F0-9]{64}$/.test(v.reprintPrintJobId) && v.reprintPrintJobId !== original.printJobId && isCashHistoryId(v.employeeId) && isCashHistoryId(v.deviceId) && typeof v.reason === 'string' && v.reason.trim().length > 0 && v.reason.length <= 4096 && !Array.from(v.reason).some(c => c.charCodeAt(0) < 32 && !['\r', '\n', '\t'].includes(c) || c.charCodeAt(0) >= 127 && c.charCodeAt(0) <= 159) && v.printerInspected === true && v.duplicateRiskAccepted === true && v.resolution === 'DuplicateRiskAccepted' && isUtcTimestamp(v.queuedAt))
+  const inspection = parseTransferNoticeInspection({ schemaVersion: 1, requestId: original.requestId, transferEventId: original.transferEventId, tableSessionId: original.tableSessionId, printJobId: v.reprintPrintJobId, targetStationId: original.targetStationId, status: v.status, attemptCount: v.attemptCount, latestAttempt: v.latestAttempt }, original.requestId, original.tableSessionId, v.reprintPrintJobId)
+  return Object.freeze({ commandRequestId: v.commandRequestId, reprintPrintJobId: v.reprintPrintJobId, employeeId: v.employeeId, deviceId: v.deviceId, reason: v.reason, printerInspected: true, duplicateRiskAccepted: true, resolution: 'DuplicateRiskAccepted', queuedAt: v.queuedAt, status: inspection.status, attemptCount: inspection.attemptCount, latestAttempt: inspection.latestAttempt })
+}

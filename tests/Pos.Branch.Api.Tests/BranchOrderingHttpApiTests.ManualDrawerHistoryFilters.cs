@@ -78,7 +78,7 @@ public sealed partial class BranchOrderingHttpApiTests
     [InlineData("Delivered")]
     public async Task Drawer_history_filtered_missing_delivery_is_unavailable_not_empty(string publication)
     {
-        await using var fixture = await Fixture.CreateAsync(enableManualDrawerQueue: true);
+        await using var fixture = await Fixture.CreateAsync(enableManualDrawerQueue: true, keepWalAlive: false);
         await ConfigureDrawer(fixture); Assert.Equal(200, (await DrawerQueue(fixture, DrawerRequest())).Status);
         await fixture.Execute("DROP TRIGGER manual_drawer_delivery_no_delete; DELETE FROM manual_drawer_delivery;");
         var before = await File.ReadAllBytesAsync(fixture.Path);

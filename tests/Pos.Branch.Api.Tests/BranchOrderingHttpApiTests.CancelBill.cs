@@ -103,7 +103,7 @@ public sealed partial class BranchOrderingHttpApiTests
     [Fact]
     public async Task Cancel_bill_upgrade_from_49_is_additive_idempotent_and_orders_do_not_replay_cancellation_ids()
     {
-        await using var fixture = await Fixture.CreateAsync(); var command = await CancelBillSetup(fixture); await fixture.Execute("DROP TABLE cancel_bill_commands; PRAGMA user_version=49;");
+        await using var fixture = await Fixture.CreateAsync(keepWalAlive: false); var command = await CancelBillSetup(fixture); await fixture.Execute("DROP TABLE cancel_bill_commands; PRAGMA user_version=49;");
         Assert.False(SqliteBranchOrderingReadinessProbe.IsReady(fixture.Path)); var store = new SqliteTableSessionCommandStore(fixture.Path); await store.InitializeAsync(); await store.InitializeAsync(); Assert.True(SqliteBranchOrderingReadinessProbe.IsReady(fixture.Path)); Assert.Equal("50", await fixture.Scalar("PRAGMA user_version;"));
         Assert.Equal(200, (await fixture.Call("CancelBranchBill", rawJson: CancelBillJson(command), principal: LifecyclePrincipal())).Status);
         Assert.Equal(409, (await fixture.Call("SubmitBranchOrder", Submit(command.CommandRequestId))).Status);
