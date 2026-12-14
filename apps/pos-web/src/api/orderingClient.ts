@@ -408,7 +408,7 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
     },
     async cancelledBills(value: Partial<CancelledBillCriteria> = {}, cursor?: string, signal?: AbortSignal) {
       const criteria = normalizeCancelledBillCriteria(value), query = new URLSearchParams({ limit: String(criteria.limit) })
-      for (const key of ['tableId', 'tableSessionId', 'commandRequestId'] as const) if (criteria[key] !== null) query.set(key, criteria[key])
+      for (const key of ['tableId', 'tableSessionId', 'commandRequestId', 'requesterEmployeeId', 'approverEmployeeId', 'reasonContains'] as const) { const field = criteria[key]; if (field !== null && field !== undefined) query.set(key, field) }
       if (criteria.businessDate !== undefined) query.set('businessDate', criteria.businessDate)
       if (cursor !== undefined) { requireValid(criteria.businessDate !== 'Today' && isCancelledBillCursor(cursor)); query.set('cursor', cursor) }
       const result = await request('/transaction-history/cancelled-bills?' + query, 'GET', undefined, signal)

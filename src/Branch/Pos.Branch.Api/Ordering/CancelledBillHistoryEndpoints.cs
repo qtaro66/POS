@@ -134,11 +134,11 @@ public static partial class CancelledBillHistoryEndpoints
         try
         {
             var values = context.Request.Query;
-            if (values.Any(pair => pair.Key is not ("tableId" or "tableSessionId" or "commandRequestId" or "businessDate" or "limit" or "cursor") || pair.Value.Count != 1 || string.IsNullOrEmpty(pair.Value[0]))) throw new ArgumentException();
+            if (values.Any(pair => pair.Key is not ("tableId" or "tableSessionId" or "commandRequestId" or "businessDate" or "requesterEmployeeId" or "approverEmployeeId" or "reasonContains" or "limit" or "cursor") || pair.Value.Count != 1 || string.IsNullOrEmpty(pair.Value[0]))) throw new ArgumentException();
             string? Read(string key) => values.TryGetValue(key, out var value) ? value[0] : null;
             var limit = 20;
             if (Read("limit") is string text && !int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out limit)) throw new ArgumentException();
-            return TypedResults.Ok(await runtime.TableCommands.ReadCancelledBillsAsync(identity.BranchId, new(Read("tableId"), Read("tableSessionId"), Read("commandRequestId"), limit, Read("businessDate")), Read("cursor"), runtime.Time.GetUtcNow(), token));
+            return TypedResults.Ok(await runtime.TableCommands.ReadCancelledBillsAsync(identity.BranchId, new(Read("tableId"), Read("tableSessionId"), Read("commandRequestId"), limit, Read("businessDate"), Read("requesterEmployeeId"), Read("approverEmployeeId"), Read("reasonContains")), Read("cursor"), runtime.Time.GetUtcNow(), token));
         }
         catch (ArgumentException) { return Error(400, "InvalidCancelledBillHistoryQuery"); }
         catch (Exception error) when (Unavailable(error)) { return Error(503, "CancelledBillHistoryUnavailable"); }
