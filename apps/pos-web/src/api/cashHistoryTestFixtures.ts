@@ -7,7 +7,7 @@ export function cashItem(change: Partial<CashHistoryItem> = {}): CashHistoryItem
 }
 export const cashCriteria = (query: CashHistoryQuery = {}): CashHistoryCriteria => ({ businessDate: query.businessDate ?? null,
   receiptNumber: query.receiptNumber ?? null, tableSessionId: query.tableSessionId ?? null, tableId: query.tableId ?? null,
-  orderBatchId: query.orderBatchId ?? null, paymentMethod: query.paymentMethod ?? 'All', status: query.status ?? 'All', limit: query.limit ?? 20,
+  orderBatchId: query.orderBatchId ?? null, paymentMethod: query.paymentMethod ?? 'All', status: query.status ?? 'All', limit: query.limit ?? 20, ...(query.allDates === true ? { allDates: true } : {}),
   ...Object.fromEntries((['employeeId', 'storeSessionId', 'shiftId'] as const).filter(key => query[key] !== undefined).map(key => [key, query[key]])) })
 export const cashPage = (items: CashHistoryItem[] = [cashItem()], nextCursor: string | null = null, query?: CashHistoryQuery): CashHistoryPage => ({ schemaVersion: 1, branchId: 'branch', asOf: historyTime, businessDate: '2026-11-24', items, nextCursor,
   ...(query === undefined ? {} : { criteria: cashCriteria(query) }) })

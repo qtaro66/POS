@@ -22,6 +22,7 @@ no body, return Cache-Control: no-store and use the authenticated Branch only.
 | employeeId | Optional exact original cashier ID, at most256 characters |
 | storeSessionId | Optional exact captured store-session ID, at most256 characters |
 | shiftId | Optional exact captured shift ID, at most256 characters |
+| allDates | Optional exact true; explicit all retained business dates; conflicts with businessDate |
 | paymentMethod | All (default) or Cash |
 | status | All (default) or Completed |
 | limit | 1..50, default 20 |
@@ -66,10 +67,10 @@ criteria fields. This declaration neither changes selection nor authorizes reads
 Updated clients require matching criteria whenever any search filter is selected,
 including paymentMethod=Cash or status=Completed. Missing/malformed/mismatching
 evidence is unavailable without an unfiltered fallback or automatic retry. Item
-membership and monetary checks still apply. Legacy omission is supported for All
-queries only and is shown without claiming Branch confirmation. A present null
+membership and monetary checks still apply. Legacy omission is supported only without selected filters (Branch-default date
+and payment/status All), and is shown without claiming Branch confirmation. A present null
 or malformed object is rejected even for All. Explicit Clear lets an older
-service recover to All; filtered use requires an updated service.
+service recover to the Branch-default query; filtered use requires an updated service.
 
 Page shape: schemaVersion=1, branchId, asOf, effective businessDate, items and
 nullable nextCursor. Each item contains requestId, tableSessionId, receiptNumber,
@@ -159,3 +160,34 @@ original references, submits only on Search, keeps them on Refresh/More, and cle
 them to Branch-default-day mode. No PIN, staff lookup, audit/write, payment, print or
 drawer command is added. D21.3 approval is required before merging these optional
 public API additions. See architecture0299 for acceptance and evidence limits.
+
+## Explicit all-business-date scope
+
+Send allDates=true to search all retained dates in the authenticated Branch. The
+only accepted present value is lowercase true. Omit it for unchanged Branch Today
+or businessDate=yyyy-MM-dd behavior. Sending allDates with any businessDate is
+invalid400; no ambiguous precedence or implicit broadening. Date scope combines
+with every original receipt/table/session/order/cashier/store/shift/payment/status
+filter. All matching captures remain in insertion order newest first, not regrouped
+by business date. Unknown matches return an honest empty list.
+
+Only opted-in criteria/cursors add allDates:true/AllDates:true; false defaults are
+not serialized. Legacy eight-field criteria and fourteen-field v2 cursors, including
+optional actor/store/shift additions, retain their encoding and semantics when the
+new flag is omitted. Receipt/detail/item schemas remain unchanged. A cursor from a
+different date scope is invalid400, even when all other criteria match.
+
+In all-date mode the top-level businessDate is the Branch reference day observed
+when the traversal began; it is not an item-day filter. It stays pinned with the
+high-water mark and all original criteria across continuations/midnight. Each item
+keeps its own captured businessDate. The client requires allDates:true criteria
+evidence before accepting mixed-date items, and still validates every original
+item/payment/reference. Missing or wrong scope from an older Branch fails closed;
+there is no automatic fallback to a different date scope.
+
+UI offers Today/Date/All, defaults and clears to Branch Today, marks All explicitly
+beside applied results and labels its top-level date as the initial Branch reference
+day. Selecting Date requires a date; empty Date never submits a broader query.
+Edited scope applies only on Search; Refresh/More retain applied scope. No PIN,
+lookup audit, write, mutation/print/drawer command or new financial/permission rule.
+D21.3 requires approval before merging the optional public contract additions.
