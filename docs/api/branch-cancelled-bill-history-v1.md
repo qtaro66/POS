@@ -37,3 +37,33 @@ Reads never create an audit, outbox event, command receipt or other mutation.
 Schema50 stays unchanged. Only finalizations with validated immutable CancelBill
 evidence are listed; legacy states without such evidence are not backfilled. See0279
 for stable search, client race handling, evidence limits and D21.3 merge approval.
+
+## Optional recorded audit criteria
+
+The list additionally accepts `requesterEmployeeId`, `approverEmployeeId` (exact,
+ordinal, case-sensitive original IDs, max128), and `reasonContains` (literal
+ordinal/case-sensitive substring of the captured command reason, max500). Each
+provided value must be nonempty, normalized without outer whitespace and free
+of control characters. Unknown actors honestly return an empty list; the current
+staff directory and current CancelBill permission are never consulted. A null
+original reason cannot match a text filter. Thai, `%` and `_` are ordinary text,
+not SQL wildcards or a regular expression. Values use bound SQL parameters.
+
+Each new criterion combines with all existing criteria, including optional Branch
+[Today/exact business date](branch-cancelled-history-business-date-v1.md), and
+participates in the high-water cursor hash. Continue with the concrete effective
+criteria returned on the first page; changing/removing any criterion requires a
+fresh search. The optional properties are included in criteria only if supplied.
+Omitted fields preserve old four-field and date-only five-field JSON bytes/hash/
+cursors. The fourteen-field receipt and detail remain unchanged (schema1).
+
+Selection uses retained requester/approver columns and literal `instr` on the
+original receipt reason in the same read-only SQLite snapshot. Selected and
+lookahead records must still pass the complete immutable receipt/evidence/hash/
+audit/command/outbox proof, including new criterion membership. A corrupt selected
+record fails the whole page503 without leaking raw data or broadening the query.
+Client contracts independently reject unknown/malformed or changed criteria and
+receipts outside the requested original actor/reason scope. These filters do not
+change authorization, add a PIN, audit a lookup, or issue a command/print action.
+The new UI fails closed against an older Branch lacking audit-search support.
+Public contract additions require D21.3 approval before Antigravity merges.

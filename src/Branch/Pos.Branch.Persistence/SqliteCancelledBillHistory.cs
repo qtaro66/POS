@@ -21,7 +21,7 @@ public sealed partial class SqliteTableSessionCommandStore
     public static void ValidateCancelledBillCriteria(BranchCancelledBillCriteria query)
     {
         static bool Id(string? value) => value is null || !string.IsNullOrWhiteSpace(value) && value.Length <= 128 && value == value.Trim() && !value.Any(char.IsControl);
-        if (!CancelledHistoryDate(query.BusinessDate) || query.Limit is < 1 or > 50 || !Id(query.TableId) || !Id(query.TableSessionId) || query.CommandRequestId is not null && (!Guid.TryParseExact(query.CommandRequestId, "D", out var id) || id.ToString("D") != query.CommandRequestId)) throw new ArgumentException("Invalid cancelled bill history criteria.");
+        if (!CancelledHistoryDate(query.BusinessDate) || !Id(query.RequesterEmployeeId) || !Id(query.ApproverEmployeeId) || query.ReasonContains is not null && (string.IsNullOrWhiteSpace(query.ReasonContains) || query.ReasonContains.Length > 500 || query.ReasonContains != query.ReasonContains.Trim() || query.ReasonContains.Any(char.IsControl)) || query.Limit is < 1 or > 50 || !Id(query.TableId) || !Id(query.TableSessionId) || query.CommandRequestId is not null && (!Guid.TryParseExact(query.CommandRequestId, "D", out var id) || id.ToString("D") != query.CommandRequestId)) throw new ArgumentException("Invalid cancelled bill history criteria.");
     }
     public async Task<BranchCancelledBillPage> ReadCancelledBillsAsync(string branch, BranchCancelledBillCriteria criteria, string? cursor, DateTimeOffset now, CancellationToken token = default)
     {
@@ -62,18 +62,21 @@ public sealed partial class SqliteTableSessionCommandStore
               AND ($table IS NULL OR json_extract(receipt_json,'$.TableId')=$table)
               AND ($session IS NULL OR table_session_id=$session) AND ($id IS NULL OR request_id=$id)
               AND ($start IS NULL OR created_at >= $start AND created_at < $end)
+              AND ($requester IS NULL OR requester_employee_id=$requester) AND ($approver IS NULL OR approver_employee_id=$approver)
+              AND ($reason IS NULL OR instr(json_extract(receipt_json,'$.Command.Reason'),$reason)>0)
             ORDER BY rowid DESC LIMIT $limit;
             """))
         {
             read.Parameters.AddWithValue("$high", high); read.Parameters.AddWithValue("$before", (object?)saved?.Before ?? DBNull.Value); read.Parameters.AddWithValue("$table", (object?)criteria.TableId ?? DBNull.Value);
             read.Parameters.AddWithValue("$session", (object?)criteria.TableSessionId ?? DBNull.Value); read.Parameters.AddWithValue("$id", (object?)criteria.CommandRequestId ?? DBNull.Value); read.Parameters.AddWithValue("$limit", criteria.Limit + 1);
+            read.Parameters.AddWithValue("$requester", (object?)criteria.RequesterEmployeeId ?? DBNull.Value); read.Parameters.AddWithValue("$approver", (object?)criteria.ApproverEmployeeId ?? DBNull.Value); read.Parameters.AddWithValue("$reason", (object?)criteria.ReasonContains ?? DBNull.Value);
             await using var reader = await read.ExecuteReaderAsync(token); while (await reader.ReadAsync(token)) rows.Add((reader.GetInt64(0), reader.GetString(1), reader.GetString(2), reader.GetString(3)));
         }
         var receipts = new List<BranchCancelBillReceipt>();
         foreach (var row in rows)
         {
             var receipt = await ReadCancelBillRecordAsync(connection, transaction, branch, row.Device, row.Requester, row.Id, token) ?? throw new InvalidDataException("Missing cancelled bill evidence.");
-            if (criteria.TableId is not null && receipt.TableId != criteria.TableId || criteria.TableSessionId is not null && receipt.Command.TableSessionId != criteria.TableSessionId || criteria.CommandRequestId is not null && receipt.Command.CommandRequestId != criteria.CommandRequestId || bounds is not null && (receipt.CommittedAt < bounds.Value.Start || receipt.CommittedAt >= bounds.Value.End)) throw new InvalidDataException("Contradictory cancelled bill history criteria.");
+            if (criteria.TableId is not null && receipt.TableId != criteria.TableId || criteria.TableSessionId is not null && receipt.Command.TableSessionId != criteria.TableSessionId || criteria.CommandRequestId is not null && receipt.Command.CommandRequestId != criteria.CommandRequestId || criteria.RequesterEmployeeId is not null && receipt.RequesterEmployeeId != criteria.RequesterEmployeeId || criteria.ApproverEmployeeId is not null && receipt.ApproverEmployeeId != criteria.ApproverEmployeeId || criteria.ReasonContains is not null && (receipt.Command.Reason is null || !receipt.Command.Reason.Contains(criteria.ReasonContains, StringComparison.Ordinal)) || bounds is not null && (receipt.CommittedAt < bounds.Value.Start || receipt.CommittedAt >= bounds.Value.End)) throw new InvalidDataException("Contradictory cancelled bill history criteria.");
             receipts.Add(receipt);
         }
         string? next = null;
