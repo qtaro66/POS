@@ -100,3 +100,12 @@ it('supports normalized 256-character command identifiers and rejects larger or 
   const client = createOrderingClient(identity, { fetch: async () => new Response(JSON.stringify(raw), { status: 200, headers: { 'content-type': 'application/json' } }) }); expect((await client.tableChangePrint(s, c)).kind).toBe('ok')
   expect(() => parseTableChangePrint(raw, s, { ...c, requestId: c.requestId + 'X' })).toThrow()
 })
+
+it.each(['truncated', 'spuriousMore'] as const)('preserves original attempts after a %s continuation', async fault => {
+ const s = subject(), t = transfer(), { client } = harness(), first = attemptsPage(), last = attemptsPage(), total = fault === 'truncated' ? 22 : 40
+ first.history = { ...first.history, totalCount: total, items: Array.from({ length: 20 }, (_, i) => attempt(i + 1)), nextCursor: 'NEXT' }
+ last.history = { ...last.history, totalCount: total, items: fault === 'truncated' ? [attempt(21)] : Array.from({ length: 20 }, (_, i) => attempt(i + 21)), nextCursor: fault === 'truncated' ? null : 'AFTER' }
+ const read = vi.fn().mockResolvedValueOnce({ kind: 'ok', value: first }).mockResolvedValueOnce({ kind: 'ok', value: last })
+ const { container } = render(<TableChangePrint subject={s} transfer={t} read={client.tableChangePrint} attempts={read} />)
+ fireEvent.click(screen.getByRole('button', { name: 'อ่านหลักฐานใบแจ้งย้ายโต๊ะ' })); fireEvent.click(await screen.findByRole('button', { name: 'อ่านประวัติการส่งงานนี้' })); await screen.findByRole('button', { name: 'อ่านประวัติการส่งใบแจ้งย้ายเพิ่มเติม' }); fireEvent.click(screen.getByRole('button', { name: 'อ่านประวัติการส่งใบแจ้งย้ายเพิ่มเติม' })); await screen.findByRole('alert'); expect(container.querySelectorAll('.cash-transfer-attempts > li')).toHaveLength(20); expect(screen.getByRole('button', { name: 'อ่านประวัติการส่งใบแจ้งย้ายเพิ่มเติม' }).hasAttribute('disabled')).toBe(true)
+})

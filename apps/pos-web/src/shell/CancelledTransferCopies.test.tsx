@@ -80,3 +80,19 @@ it('drops child attempts after refreshing their parent copy list', async () => {
   const read = vi.fn().mockImplementationOnce(async () => { await hold; const v = child(); v.history.items = [{ ...attempt(), printAttemptId: 'OLD-CHILD' }]; return { kind: 'ok', value: v } }).mockImplementation(client.cancelledTransferCopyAttempts)
   render(<CancelledTransferCopies subject={s} transfer={t} proof={p} job="ORIGINAL-JOB" read={client.cancelledTransferCopies} attempts={read} />); fireEvent.click(screen.getByRole('button', { name: 'อ่านประวัติสำเนาใบแจ้งย้าย' })); fireEvent.click(await screen.findByRole('button', { name: 'อ่านประวัติการส่งของสำเนานี้' })); await waitFor(() => expect(read).toHaveBeenCalledOnce()); fireEvent.click(screen.getByRole('button', { name: 'อ่านประวัติสำเนาใบแจ้งย้าย' })); fireEvent.click(await screen.findByRole('button', { name: 'อ่านประวัติการส่งของสำเนานี้' })); await screen.findByText(/ไม่ทราบผล ห้ามส่งซ้ำเอง · COPY-ATTEMPT-1/); await act(async () => { release(); await hold }); expect(screen.queryByText(/OLD-CHILD/)).toBeNull()
 })
+
+it.each(['truncated', 'spuriousMore'] as const)('preserves recorded copy rows after a %s continuation', async fault => {
+ const { client } = harness(), total = fault === 'truncated' ? 22 : 40, first = { ...page(), totalCount: total, items: Array.from({ length: 20 }, (_, i) => copy(i + 1)), nextCursor: 'NEXT' }, last = { ...page(), totalCount: total, items: fault === 'truncated' ? [copy(21)] : Array.from({ length: 20 }, (_, i) => copy(i + 21)), nextCursor: fault === 'truncated' ? null : 'AFTER' }
+ const read = vi.fn().mockResolvedValueOnce({ kind: 'ok', value: first }).mockResolvedValueOnce({ kind: 'ok', value: last })
+ const { container } = render(<CancelledTransferCopies subject={subject()} transfer={transfer()} proof={proof()} job="ORIGINAL-JOB" read={read} attempts={client.cancelledTransferCopyAttempts} />)
+ fireEvent.click(screen.getByRole('button', { name: 'อ่านประวัติสำเนาใบแจ้งย้าย' })); await screen.findByRole('button', { name: 'อ่านประวัติสำเนาเพิ่มเติม' }); fireEvent.click(screen.getByRole('button', { name: 'อ่านประวัติสำเนาเพิ่มเติม' })); await screen.findByRole('alert'); expect(container.querySelectorAll('.cash-transfer-copies > li')).toHaveLength(20)
+})
+it.each(['truncated', 'spuriousMore'] as const)('preserves copy attempt rows after a %s continuation', async fault => {
+ const { client } = harness(), total = fault === 'truncated' ? 22 : 40, first = child(), last = child()
+ first.copy.attemptCount = total; last.copy.attemptCount = total
+ first.history = { ...first.history, totalCount: total, items: Array.from({ length: 20 }, (_, i) => attempt(i + 1)), nextCursor: 'NEXT' }
+ last.history = { ...last.history, totalCount: total, items: fault === 'truncated' ? [attempt(21)] : Array.from({ length: 20 }, (_, i) => attempt(i + 21)), nextCursor: fault === 'truncated' ? null : 'AFTER' }
+ const read = vi.fn().mockResolvedValueOnce({ kind: 'ok', value: first }).mockResolvedValueOnce({ kind: 'ok', value: last })
+ const { container } = render(<CancelledTransferCopies subject={subject()} transfer={transfer()} proof={proof()} job="ORIGINAL-JOB" read={client.cancelledTransferCopies} attempts={read} />)
+ fireEvent.click(screen.getByRole('button', { name: 'อ่านประวัติสำเนาใบแจ้งย้าย' })); fireEvent.click(await screen.findByRole('button', { name: 'อ่านประวัติการส่งของสำเนานี้' })); await screen.findByRole('button', { name: 'อ่านประวัติการส่งสำเนาเพิ่มเติม' }); fireEvent.click(screen.getByRole('button', { name: 'อ่านประวัติการส่งสำเนาเพิ่มเติม' })); await screen.findByRole('alert'); expect(container.querySelectorAll('.cash-copy-attempts > li')).toHaveLength(20)
+})
