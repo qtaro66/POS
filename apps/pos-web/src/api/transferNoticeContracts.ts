@@ -78,7 +78,7 @@ export function parseTransferNoticeAttempt(value: unknown): TransferNoticeAttemp
 }
 
 export function parseTransferNoticeInspection(value: unknown, requestId: string, sessionId: string, printJobId: string): TransferNoticeInspection {
-  requireValue(isTransferNoticeIdentifier(requestId) && isTransferNoticeIdentifier(sessionId) && isTransferNoticeIdentifier(printJobId, 1024))
+  requireValue(isTransferNoticeIdentifier(requestId, 256) && isTransferNoticeIdentifier(sessionId, 256) && isTransferNoticeIdentifier(printJobId, 1024))
   requireValue(object(value) && fields(value, ['schemaVersion', 'requestId', 'transferEventId', 'tableSessionId', 'printJobId', 'targetStationId', 'status', 'attemptCount', 'latestAttempt']))
   requireValue(value.schemaVersion === 1 && value.requestId === requestId && value.tableSessionId === sessionId && value.printJobId === printJobId)
   requireValue(isTransferNoticeIdentifier(value.transferEventId) && /^TRF-\d{6,}$/.test(value.transferEventId) && (value.targetStationId === null || isTransferNoticeIdentifier(value.targetStationId, 1024)))

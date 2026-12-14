@@ -16,7 +16,7 @@ export function validateTransferNoticeAttemptsQuery(query: TransferNoticeAttempt
 }
 export function parseTransferNoticeAttempts(body: unknown, requestId: string, sessionId: string, printJobId: string, query: TransferNoticeAttemptsQuery = {}): TransferNoticeAttemptsPage {
   const validated = validateTransferNoticeAttemptsQuery(query)
-  requireValue(isTransferNoticeIdentifier(requestId) && isTransferNoticeIdentifier(sessionId) && isTransferNoticeIdentifier(printJobId, 1024))
+  requireValue(isTransferNoticeIdentifier(requestId, 256) && isTransferNoticeIdentifier(sessionId, 256) && isTransferNoticeIdentifier(printJobId, 1024))
   requireValue(body !== null && typeof body === 'object' && !Array.isArray(body)); const value = body as Record<string, unknown>
   const fields = ['schemaVersion', 'requestId', 'transferEventId', 'tableSessionId', 'printJobId', 'targetStationId', 'totalCount', 'items', 'nextCursor']
   requireValue(Object.keys(value).length === fields.length && fields.every(field => Object.hasOwn(value, field)))
