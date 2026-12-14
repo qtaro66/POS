@@ -1,3 +1,4 @@
+import { appendRecordedNoticeRows } from '../api/recordedNoticePagination.ts'
 import { CashTransferCopies } from './CashTransferCopies.tsx'
 import { useEffect, useRef, useState } from 'react'
 import type { createOrderingClient } from '../api/orderingClient.ts'
@@ -23,8 +24,8 @@ function Attempts({ subject, transfer, read, proof, job }: { subject: CashHistor
     try {
       const result = await read(subject, transfer, proof, job, { cursor }, abort.signal); if (!alive.current || abort.signal.aborted) return
       if (result.kind !== 'ok') throw new Error(); const next = parseCashTransferPrintAttempts(result.value, subject, transfer, proof, job, { cursor })
-      if (seen.current.has(cursor) || next.history.nextCursor === cursor || next.history.totalCount !== page.history.totalCount || next.history.items.some(item => page.history.items.some(old => old.printAttemptId === item.printAttemptId))) throw new Error()
-      seen.current.add(cursor); setState({ owner: read, page: { ...next, history: { ...next.history, items: [...page.history.items, ...next.history.items] } }, error: false })
+      const items = appendRecordedNoticeRows(page.history, next.history, cursor, seen.current, item => [item.printAttemptId])
+      seen.current.add(cursor); setState({ owner: read, page: { ...next, history: { ...next.history, items } }, error: false })
     } catch { if (!abort.signal.aborted) setState(old => old?.owner === read ? { ...old, error: true } : old) }
     finally { if (pending.current === abort) lock.current = false; if (!abort.signal.aborted) setBusy(false) }
   }

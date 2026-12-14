@@ -1,3 +1,4 @@
+import { appendRecordedNoticeRows } from '../api/recordedNoticePagination.ts'
 import { useEffect, useRef, useState } from 'react'
 import type { createOrderingClient } from '../api/orderingClient.ts'
 import type { CashHistoryDetail } from '../api/cashHistoryContracts.ts'
@@ -25,8 +26,8 @@ function Attempts({ subject, transfer, proof, job, selected, read }: AttemptProp
     try {
       const result = await read(subject, transfer, proof, job, selected, { cursor }, abort.signal); if (!alive.current || abort.signal.aborted) return
       if (result.kind !== 'ok') throw new Error(); const next = parseCashTransferCopyAttempts(result.value, subject, transfer, proof, job, selected, { cursor })
-      if (seen.current.has(cursor) || next.history.nextCursor === cursor || next.history.totalCount !== page.history.totalCount || next.history.items.some(item => page.history.items.some(old => old.printAttemptId === item.printAttemptId))) throw new Error()
-      seen.current.add(cursor); setState({ owner: read, page: { ...next, history: { ...next.history, items: [...page.history.items, ...next.history.items] } }, error: false })
+      const items = appendRecordedNoticeRows(page.history, next.history, cursor, seen.current, item => [item.printAttemptId])
+      seen.current.add(cursor); setState({ owner: read, page: { ...next, history: { ...next.history, items } }, error: false })
     } catch { if (!abort.signal.aborted) setState(old => old?.owner === read ? { ...old, error: true } : old) }
     finally { if (pending.current === abort) lock.current = false; if (!abort.signal.aborted) setBusy(false) }
   }
@@ -51,8 +52,8 @@ function Source({ subject, transfer, proof, job, read, attempts }: Props) {
     try {
       const result = await read(subject, transfer, proof, job, { cursor }, abort.signal); if (!alive.current || abort.signal.aborted) return
       if (result.kind !== 'ok') throw new Error(); const next = parseCashTransferCopies(result.value, subject, transfer, proof, job, { cursor })
-      if (seen.current.has(cursor) || next.nextCursor === cursor || next.totalCount !== page.totalCount || next.items.some(item => page.items.some(old => old.reprintPrintJobId === item.reprintPrintJobId || old.commandRequestId === item.commandRequestId))) throw new Error()
-      seen.current.add(cursor); setState({ owner: read, page: { ...next, items: [...page.items, ...next.items] }, error: false })
+      const items = appendRecordedNoticeRows(page, next, cursor, seen.current, item => [item.commandRequestId, item.reprintPrintJobId])
+      seen.current.add(cursor); setState({ owner: read, page: { ...next, items }, error: false })
     } catch { if (!abort.signal.aborted) setState(old => old?.owner === read ? { ...old, error: true } : old) }
     finally { if (pending.current === abort) lock.current = false; if (!abort.signal.aborted) setBusy(false) }
   }

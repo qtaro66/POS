@@ -79,3 +79,12 @@ it('drops late attempts when the parent evidence is refreshed', async () => {
   const read = vi.fn().mockImplementationOnce(async () => { await hold; const v = attemptsPage(); v.history.items = [{ ...attempt(), printAttemptId: 'OLD-ATTEMPT' }]; return { kind: 'ok', value: v } }).mockImplementation(client.cancelledTransferPrintAttempts)
   render(<CancelledTransferPrint subject={s} transfer={t} read={client.cancelledTransferPrint} attempts={read} />); fireEvent.click(screen.getByRole('button', { name: 'อ่านหลักฐานใบแจ้งย้าย' })); fireEvent.click(await screen.findByRole('button', { name: 'อ่านประวัติการส่งงานนี้' })); await waitFor(() => expect(read).toHaveBeenCalledOnce()); fireEvent.click(screen.getByRole('button', { name: 'อ่านหลักฐานใบแจ้งย้าย' })); fireEvent.click(await screen.findByRole('button', { name: 'อ่านประวัติการส่งงานนี้' })); await screen.findByText(/ไม่ทราบผล ห้ามส่งซ้ำเอง · ATTEMPT-1/); await act(async () => { release(); await hold }); expect(screen.queryByText(/OLD-ATTEMPT/)).toBeNull()
 })
+
+it.each(['truncated', 'spuriousMore'] as const)('preserves original attempts after a %s continuation', async fault => {
+ const s = subject(), t = transfer(), { client } = harness(), first = attemptsPage(), last = attemptsPage(), total = fault === 'truncated' ? 22 : 40
+ first.history = { ...first.history, totalCount: total, items: Array.from({ length: 20 }, (_, i) => attempt(i + 1)), nextCursor: 'NEXT' }
+ last.history = { ...last.history, totalCount: total, items: fault === 'truncated' ? [attempt(21)] : Array.from({ length: 20 }, (_, i) => attempt(i + 21)), nextCursor: fault === 'truncated' ? null : 'AFTER' }
+ const read = vi.fn().mockResolvedValueOnce({ kind: 'ok', value: first }).mockResolvedValueOnce({ kind: 'ok', value: last })
+ const { container } = render(<CancelledTransferPrint subject={s} transfer={t} read={client.cancelledTransferPrint} attempts={read} />)
+ fireEvent.click(screen.getByRole('button', { name: 'อ่านหลักฐานใบแจ้งย้าย' })); fireEvent.click(await screen.findByRole('button', { name: 'อ่านประวัติการส่งงานนี้' })); await screen.findByRole('button', { name: 'อ่านประวัติการส่งใบแจ้งย้ายเพิ่มเติม' }); fireEvent.click(screen.getByRole('button', { name: 'อ่านประวัติการส่งใบแจ้งย้ายเพิ่มเติม' })); await screen.findByRole('alert'); expect(container.querySelectorAll('.cash-transfer-attempts > li')).toHaveLength(20); expect(screen.getByRole('button', { name: 'อ่านประวัติการส่งใบแจ้งย้ายเพิ่มเติม' }).hasAttribute('disabled')).toBe(true)
+})

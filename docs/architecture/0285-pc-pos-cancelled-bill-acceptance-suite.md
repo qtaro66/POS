@@ -104,3 +104,9 @@ Antigravity's GitHub responsibilities or any approval required by D21.3.
 
 Architecture0286 extends the original six-source manifest1 (60 cases) with DraftPrices.
 Current manifest2 has seven sources and71 cases; an older report does not certify it.
+
+The protocol/provenance/atomic-report engine is now shared through
+`native-history-acceptance.cjs` with the movement-history suite (architecture0296).
+This suite keeps its71-case manifest, CancelledBillAcceptance identity, version2,
+CLI and evidence meanings. Source-specific prefixes remain mandatory; any second
+native result record, including another family, invalidates that case.
