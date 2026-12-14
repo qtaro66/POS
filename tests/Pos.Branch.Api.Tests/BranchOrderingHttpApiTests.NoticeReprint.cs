@@ -125,7 +125,7 @@ public sealed partial class BranchOrderingHttpApiTests
     [Fact]
     public async Task Notice_copy_migration_from_44_preserves_originals_and_is_idempotent()
     {
-        await using var fixture = await Fixture.CreateAsync(); var original = await SetupUnknownNotice(fixture);
+        await using var fixture = await Fixture.CreateAsync(keepWalAlive: false); var original = await SetupUnknownNotice(fixture);
         await fixture.Execute("DROP TABLE transfer_notice_reprint_audit; DROP TABLE transfer_notice_reprints; PRAGMA user_version=44;");
         Assert.False(SqliteBranchOrderingReadinessProbe.IsReady(fixture.Path));
         await new SqliteTableSessionCommandStore(fixture.Path).InitializeAsync(); await new SqliteTableSessionCommandStore(fixture.Path).InitializeAsync();

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Routing;
@@ -25,7 +26,7 @@ public sealed partial class BranchOrderingHttpApiTests
         {
             // This host binds the real route definitions only. It never owns a test DB,
             // runtime, permission cache or PIN validator. Resolving one here is a bug.
-            var builder = WebApplication.CreateBuilder();
+            var builder = CreateFixtureBuilder();
             builder.Logging.ClearProviders();
             builder.Services.AddSingleton<BranchOrderingRuntime>(_ => throw TemplateServiceResolution());
             builder.Services.AddSingleton<BranchEmployeePinAuthenticationService>(_ => throw TemplateServiceResolution());
@@ -56,5 +57,20 @@ public sealed partial class BranchOrderingHttpApiTests
 
         private static InvalidOperationException TemplateServiceResolution() =>
             new("Endpoint templates must resolve business services from the current request, never the template host.");
+
+        private static WebApplicationBuilder CreateFixtureBuilder()
+        {
+            // In-process requests need real routing/DI, not ambient JSON files,
+            // file watchers, development secrets, logging sinks or a listening server.
+            var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions
+            {
+                ApplicationName = typeof(BranchOrderingHttpApiTests).Assembly.GetName().Name,
+                EnvironmentName = "Test",
+                ContentRootPath = AppContext.BaseDirectory
+            });
+            builder.WebHost.UseKestrelCore();
+            builder.Services.AddRouting();
+            return builder;
+        }
     }
 }

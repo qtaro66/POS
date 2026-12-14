@@ -92,4 +92,59 @@ public sealed partial class BranchOrderingHttpApiTests
         Assert.Equal(503, (await DrawerQueue(second, DrawerRequest())).Status); Assert.Equal(1, secondPins.Calls);
         Assert.Equal("2:2:2:2", await DrawerCounts(first)); Assert.Equal("1:1:1:1", await DrawerCounts(second));
     }
+
+    [Fact]
+    public async Task Fixture_private_routes_honor_disabled_configuration_before_first_binding_and_later_reload()
+    {
+        var pins = new ReprintPins();
+        await using var fixture = await Fixture.CreateAsync(pinValidator: pins, enableManualDrawerQueue: true);
+        await ConfigureDrawer(fixture);
+        fixture.ConfigureManualDrawerQueue("false");
+        Assert.Equal(503, (await DrawerQueue(fixture, DrawerRequest())).Status);
+        Assert.Equal(0, pins.Calls);
+        Assert.Equal("0:0:0:0", await DrawerCounts(fixture));
+        fixture.ConfigureManualDrawerQueue("true");
+        Assert.Equal(200, (await DrawerQueue(fixture, DrawerRequest())).Status);
+        Assert.Equal(1, pins.Calls);
+        fixture.ConfigureManualDrawerQueue("false");
+        Assert.Equal(503, (await DrawerQueue(fixture, DrawerRequest())).Status);
+        Assert.Equal(1, pins.Calls);
+        Assert.Equal("1:1:1:1", await DrawerCounts(fixture));
+    }
+
+    [Fact]
+    public async Task Fixture_wal_lifetimes_keep_full_commits_and_private_database_state()
+    {
+        await using var first = await Fixture.CreateAsync(); await using var second = await Fixture.CreateAsync();
+        foreach (var fixture in new[] { first, second })
+        {
+            Assert.Equal("wal", await fixture.Scalar("PRAGMA journal_mode;"));
+            Assert.Equal("2", await fixture.Scalar("PRAGMA synchronous;"));
+            Assert.Equal("1000", await fixture.Scalar("PRAGMA wal_autocheckpoint;"));
+        }
+        Assert.Equal(200, (await first.Call("OpenBranchTable", Open("WAL-OPEN", "SESSION-1", "A01"))).Status);
+        Assert.True(File.Exists(first.Path + "-wal"));
+        Assert.Equal("1", await first.Scalar("SELECT COUNT(*) FROM table_sessions;"));
+        Assert.Equal("0", await second.Scalar("SELECT COUNT(*) FROM table_sessions;"));
+        await first.CloseDatabaseLifetimeAsync();
+        Assert.Equal("1", await first.Scalar("SELECT COUNT(*) FROM table_sessions;"));
+        Assert.Equal("0", await second.Scalar("SELECT COUNT(*) FROM table_sessions;"));
+    }
+
+    [Fact]
+    public async Task Fixture_cancelled_transfer_evidence_survives_closing_every_connection_and_reinitialization()
+    {
+        await using var fixture = await Fixture.CreateAsync(); var s = await CancelledCopiesSetup(fixture, true, count: 2, attempts: 2);
+        var before = await PrintHistoryFingerprint(fixture);
+        await fixture.CloseDatabaseLifetimeAsync();
+        await new Pos.Branch.Infrastructure.Sqlite.SqliteTableSessionCommandStore(fixture.Path).InitializeAsync();
+        foreach (var route in new[] { CancelPrint, CancelAttempts, CancelCopies, CancelCopyAttempts })
+        {
+            var result = await fixture.Call(route, commandRequestId: s.Root, transferRequestId: s.Transfer, printJobId: s.Job, copyPrintJobId: s.Copy, principal: HistoryViewer());
+            Assert.Equal(200, result.Status); Assert.Equal(s.Root, result.Body.GetProperty("commandRequestId").GetString());
+        }
+        Assert.Equal(before, await PrintHistoryFingerprint(fixture));
+        Assert.Equal("wal", await fixture.Scalar("PRAGMA journal_mode;"));
+        Assert.Equal("2", await fixture.Scalar("PRAGMA synchronous;"));
+    }
 }

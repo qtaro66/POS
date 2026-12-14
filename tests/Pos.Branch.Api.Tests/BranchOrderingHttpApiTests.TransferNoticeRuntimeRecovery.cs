@@ -298,6 +298,8 @@ public sealed partial class BranchOrderingHttpApiTests
     private static ServiceCollection RecoveryServices(Fixture fixture, IPrintPayloadRenderer renderer, IPrintTransportAdapter adapter,
         TimeProvider clock, string[] printers, IPrinterConditionProbe? probe = null)
     {
+        // Startup validators intentionally inspect the checkpointed database immutably.
+        fixture.CloseDatabaseLifetime();
         var configuration = NoticeRuntimeConfiguration(fixture.Path, true);
         for (var i = 0; i < printers.Length; i++) configuration[$"PrintSpoolPolling:PrinterIds:{i}"] = printers[i];
         configuration["PrintSpoolPolling:LeaseDuration"] = "00:05:00";

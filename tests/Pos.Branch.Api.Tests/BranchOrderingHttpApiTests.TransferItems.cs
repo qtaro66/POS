@@ -202,7 +202,7 @@ public sealed partial class BranchOrderingHttpApiTests
     [Fact]
     public async Task Transfer_items_migration_45_is_additive_and_idempotent_and_new_readiness_fails_closed()
     {
-        await using var fixture = await Fixture.CreateAsync(); _ = await TransferSetup(fixture);
+        await using var fixture = await Fixture.CreateAsync(keepWalAlive: false); _ = await TransferSetup(fixture);
         await fixture.Execute("DROP TABLE transfer_items_lines; DROP TABLE transfer_items_commands; ALTER TABLE order_lines DROP COLUMN transferred_quantity; PRAGMA user_version=45;");
         Assert.False(SqliteBranchOrderingReadinessProbe.IsReady(fixture.Path));
         var store = new SqliteTableSessionCommandStore(fixture.Path); await store.InitializeAsync(); await store.InitializeAsync();

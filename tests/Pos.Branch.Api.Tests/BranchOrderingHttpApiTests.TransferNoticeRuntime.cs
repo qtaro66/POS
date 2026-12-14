@@ -35,7 +35,7 @@ public sealed partial class BranchOrderingHttpApiTests
     [InlineData(true)]
     public async Task Notice_runtime_composes_one_safe_lane_and_only_opt_in_drains_notices(bool enabled)
     {
-        await using var fixture = await Fixture.CreateAsync();
+        await using var fixture = await Fixture.CreateAsync(keepWalAlive: false);
         await CaptureRuntimeNotices(fixture); await SeedRuntimePrinter(fixture);
         var renderer = new RuntimeNoticeRenderer(); var adapter = new RuntimeNoticeAdapter();
         var configuration = NoticeRuntimeConfiguration(fixture.Path, enabled);
@@ -59,7 +59,7 @@ public sealed partial class BranchOrderingHttpApiTests
     [Fact]
     public async Task Notice_runtime_hosted_lane_finishes_both_durable_jobs_with_fake_transport()
     {
-        await using var fixture = await Fixture.CreateAsync();
+        await using var fixture = await Fixture.CreateAsync(keepWalAlive: false);
         await CaptureRuntimeNotices(fixture); await SeedRuntimePrinter(fixture);
         var adapter = new RuntimeNoticeAdapter();
         var services = NoticeRuntimeServices(NoticeRuntimeConfiguration(fixture.Path, true), new RuntimeNoticeRenderer(), adapter);
@@ -87,7 +87,7 @@ public sealed partial class BranchOrderingHttpApiTests
     [InlineData("transfer_notice_attempts")]
     public async Task Notice_runtime_requires_complete_notice_schema_without_repair_or_transport(string table)
     {
-        await using var fixture = await Fixture.CreateAsync();
+        await using var fixture = await Fixture.CreateAsync(keepWalAlive: false);
         await fixture.Execute($"DROP TABLE {table};");
         var adapter = new RuntimeNoticeAdapter();
         using var provider = NoticeRuntimeServices(NoticeRuntimeConfiguration(fixture.Path, true), new RuntimeNoticeRenderer(), adapter).BuildServiceProvider();
@@ -102,7 +102,7 @@ public sealed partial class BranchOrderingHttpApiTests
     [InlineData(true, "Unknown")]
     public async Task Notice_runtime_terminal_transport_failure_is_not_automatically_requeued(bool afterByte, string status)
     {
-        await using var fixture = await Fixture.CreateAsync();
+        await using var fixture = await Fixture.CreateAsync(keepWalAlive: false);
         await CaptureRuntimeNotices(fixture); await SeedRuntimePrinter(fixture);
         var adapter = new RuntimeNoticeAdapter { FailSecondSend = true, FailAfterByte = afterByte };
         using var provider = NoticeRuntimeServices(NoticeRuntimeConfiguration(fixture.Path, true), new RuntimeNoticeRenderer(), adapter).BuildServiceProvider();
@@ -122,7 +122,7 @@ public sealed partial class BranchOrderingHttpApiTests
     [InlineData("different")]
     public async Task Notice_runtime_rejects_different_or_incomplete_ordering_database_configuration(string path)
     {
-        await using var fixture = await Fixture.CreateAsync();
+        await using var fixture = await Fixture.CreateAsync(keepWalAlive: false);
         var configuration = NoticeRuntimeConfiguration(fixture.Path, true);
         configuration["BranchOrdering:DatabasePath"] = path == "different" ? fixture.Path + ".other" : path;
         using var provider = NoticeRuntimeServices(configuration, new RuntimeNoticeRenderer(), new RuntimeNoticeAdapter()).BuildServiceProvider();
@@ -147,7 +147,7 @@ public sealed partial class BranchOrderingHttpApiTests
     [Fact]
     public async Task Notice_runtime_omitted_flag_stays_disabled_when_configuration_is_changed_after_registration()
     {
-        await using var fixture = await Fixture.CreateAsync();
+        await using var fixture = await Fixture.CreateAsync(keepWalAlive: false);
         var configuration = NoticeRuntimeConfiguration(fixture.Path, false);
         configuration["PrintSpoolPolling:TransferNoticesEnabled"] = null;
         var services = NoticeRuntimeServices(configuration, new RuntimeNoticeRenderer(), new RuntimeNoticeAdapter());

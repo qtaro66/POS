@@ -236,6 +236,7 @@ public sealed partial class BranchOrderingHttpApiTests
     {
         private readonly string _directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "pos-ordering-api", Guid.NewGuid().ToString("N"));
         private WebApplication _app = null!;
+        private SqliteConnection? _databaseLifetime;
         private Lazy<Endpoint[]> _endpoints = null!;
         private Lazy<Endpoint[]> _privateEndpoints = null!;
         public string Path => System.IO.Path.Combine(_directory, "branch.db");
@@ -243,10 +244,10 @@ public sealed partial class BranchOrderingHttpApiTests
 
         public static async Task<Fixture> CreateAsync(bool cancellationEnabled = false,
             Pos.Application.Security.IBranchEmployeePinValidator? pinValidator = null, bool enableManualDrawerQueue = false,
-            bool includePermissionCache = true, bool? noticeRuntimeEnabled = null)
+            bool includePermissionCache = true, bool? noticeRuntimeEnabled = null, bool keepWalAlive = true)
         {
             var fixture = new Fixture();
-            try { await fixture.InitializeAsync(cancellationEnabled, pinValidator, enableManualDrawerQueue, includePermissionCache, noticeRuntimeEnabled); return fixture; }
+            try { await fixture.InitializeAsync(cancellationEnabled, pinValidator, enableManualDrawerQueue, includePermissionCache, noticeRuntimeEnabled, keepWalAlive); return fixture; }
             catch { await fixture.DisposeAsync(); throw; }
         }
 
@@ -288,13 +289,27 @@ public sealed partial class BranchOrderingHttpApiTests
         }
 
         private async Task InitializeAsync(bool cancellationEnabled, Pos.Application.Security.IBranchEmployeePinValidator? pinValidator, bool enableManualDrawerQueue,
-            bool includePermissionCache, bool? noticeRuntimeEnabled)
+            bool includePermissionCache, bool? noticeRuntimeEnabled, bool keepWalAlive)
         {
             Directory.CreateDirectory(_directory);
             await File.WriteAllBytesAsync(Path, await DatabaseImage.Value);
+            // Keep this fixture's WAL open between independent production connections.
+            // No transaction is held; FULL commits and automatic checkpoints stay enabled.
+            if (keepWalAlive)
+            {
+                _databaseLifetime = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = Path, Mode = SqliteOpenMode.ReadWrite, Pooling = false, ForeignKeys = true }.ToString());
+                await _databaseLifetime.OpenAsync();
+                // sqlite3_open alone does not attach the pager to the WAL. Finish one
+                // read so this idle connection actually retains its lifetime.
+                using (var attach = _databaseLifetime.CreateCommand())
+                {
+                    attach.CommandText = "SELECT COUNT(*) FROM sqlite_schema;";
+                    await attach.ExecuteScalarAsync();
+                }
+            }
             _configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["BranchOrdering:EnableCashSaleTest"] = "true", ["BranchOrdering:Enabled"] = "true", ["BranchOrdering:EnableCancellationConfirmation"] = cancellationEnabled.ToString(), ["BranchOrdering:EnableMobileCancellationRequests"] = cancellationEnabled.ToString() }).Build();
             _configuration["BranchOrdering:EnableManualDrawerQueue"] = enableManualDrawerQueue.ToString();
-            var builder = WebApplication.CreateBuilder();
+            var builder = CreateFixtureBuilder();
             builder.Configuration["BranchOrdering:UntrackedCancellationItems:BRANCH-01:0"] = "ITEM-1";
             builder.Services.AddSingleton(new BranchOrderingRuntime(Path, TimeProvider.System));
             if (noticeRuntimeEnabled.HasValue) builder.Services.AddSingleton(new Pos.Branch.Api.Printing.TransferNoticeRuntimeState(noticeRuntimeEnabled.Value));
@@ -304,10 +319,15 @@ public sealed partial class BranchOrderingHttpApiTests
             await permissions.ApplyAsync(snapshot, CancellationToken.None);
             if (includePermissionCache) { builder.Services.AddSingleton(permissions); }
             _app = builder.Build();
-            _app.MapBranchOrderingIfEnabled(_configuration);
             // Only immutable route binding is shared. Every request uses this fixture's private services.
             var shape = new EndpointShape(cancellationEnabled, enableManualDrawerQueue, includePermissionCache, noticeRuntimeEnabled.HasValue);
-            _privateEndpoints = new(() => ((IEndpointRouteBuilder)_app).DataSources.SelectMany(source => source.Endpoints).ToArray());
+            _privateEndpoints = new(() =>
+            {
+                // Materialize private routes only for the configuration-capturing
+                // drawer handler/filter. Stateless calls use the real template routes.
+                _app.MapBranchOrderingIfEnabled(_configuration);
+                return ((IEndpointRouteBuilder)_app).DataSources.SelectMany(source => source.Endpoints).ToArray();
+            });
             _endpoints = new(() => EndpointTemplates.GetOrAdd(shape, static key => new(() => CompileEndpointTemplate(key))).Value.Endpoints);
         }
 
@@ -378,11 +398,24 @@ public sealed partial class BranchOrderingHttpApiTests
 
         public async ValueTask DisposeAsync()
         {
-            if (_app is not null) { await _app.DisposeAsync(); }
+            try { if (_app is not null) { await _app.DisposeAsync(); } }
+            finally { await CloseDatabaseLifetimeAsync(); }
             var resolved = System.IO.Path.GetFullPath(_directory);
             var root = System.IO.Path.GetFullPath(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "pos-ordering-api")) + System.IO.Path.DirectorySeparatorChar;
             if (!resolved.StartsWith(root, StringComparison.OrdinalIgnoreCase)) { throw new InvalidOperationException("Unsafe fixture path."); }
             if (Directory.Exists(resolved)) { Directory.Delete(resolved, true); }
+        }
+
+        public void CloseDatabaseLifetime()
+        {
+            var connection = _databaseLifetime; _databaseLifetime = null;
+            connection?.Dispose();
+        }
+
+        public ValueTask CloseDatabaseLifetimeAsync()
+        {
+            CloseDatabaseLifetime();
+            return ValueTask.CompletedTask;
         }
     }
 

@@ -138,7 +138,7 @@ public sealed partial class BranchOrderingHttpApiTests
     [Fact]
     public async Task Draft_price_schema48_upgrade_is_additive_idempotent_and_does_not_reprice_existing_lines()
     {
-        await using var fixture = await Fixture.CreateAsync(); await DraftPriceSetup(fixture);
+        await using var fixture = await Fixture.CreateAsync(keepWalAlive: false); await DraftPriceSetup(fixture);
         Assert.Equal(200, (await fixture.Call("SubmitBranchOrder", Submit("BEFORE-DRAFT-UPGRADE"))).Status);
         await fixture.Execute("DROP TABLE draft_price_authorizations; DROP TABLE draft_price_consumptions; PRAGMA user_version=48;");
         Assert.False(SqliteBranchOrderingReadinessProbe.IsReady(fixture.Path));

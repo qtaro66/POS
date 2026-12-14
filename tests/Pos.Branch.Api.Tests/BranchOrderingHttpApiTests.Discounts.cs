@@ -208,7 +208,7 @@ public sealed partial class BranchOrderingHttpApiTests
     [Fact]
     public async Task Discount_migration_46_is_additive_idempotent_and_readiness_requires_new_columns()
     {
-        await using var fixture = await Fixture.CreateAsync(); _ = await DiscountSetup(fixture);
+        await using var fixture = await Fixture.CreateAsync(keepWalAlive: false); _ = await DiscountSetup(fixture);
         await fixture.Execute("DROP TABLE discount_commands; PRAGMA user_version=46;"); Assert.False(SqliteBranchOrderingReadinessProbe.IsReady(fixture.Path));
         var store = new SqliteTableSessionCommandStore(fixture.Path); await store.InitializeAsync(); await store.InitializeAsync();
         Assert.Equal("50", await fixture.Scalar("PRAGMA user_version;")); Assert.Equal("1", await fixture.Scalar("SELECT COUNT(*) FROM order_lines;")); Assert.True(SqliteBranchOrderingReadinessProbe.IsReady(fixture.Path));

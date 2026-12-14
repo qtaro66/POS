@@ -58,7 +58,7 @@ public sealed partial class BranchOrderingHttpApiTests
     public async Task Drawer_history_publication_missing_or_corrupt_metadata_is_unavailable_without_mutation(string fault)
     {
         var pins = new ReprintPins();
-        await using var fixture = await Fixture.CreateAsync(pinValidator: pins, enableManualDrawerQueue: true);
+        await using var fixture = await Fixture.CreateAsync(pinValidator: pins, enableManualDrawerQueue: true, keepWalAlive: false);
         await ConfigureDrawer(fixture);
         Assert.Equal(200, (await DrawerQueue(fixture, DrawerRequest())).Status);
         await fixture.Execute(fault switch
