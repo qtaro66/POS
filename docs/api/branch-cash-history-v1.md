@@ -19,6 +19,9 @@ no body, return Cache-Control: no-store and use the authenticated Branch only.
 | tableSessionId | Optional canonical recorded session identifier, at most 256 characters |
 | tableId | Optional exact original table identity captured in the bill, at most 256 characters |
 | orderBatchId | Optional exact captured order-batch identity, at most 256 characters |
+| employeeId | Optional exact original cashier ID, at most256 characters |
+| storeSessionId | Optional exact captured store-session ID, at most256 characters |
+| shiftId | Optional exact captured shift ID, at most256 characters |
 | paymentMethod | All (default) or Cash |
 | status | All (default) or Completed |
 | limit | 1..50, default 20 |
@@ -42,7 +45,7 @@ Branch-default day, and retired/failed reads cannot restore an older summary.
 
 ## Applied criteria evidence
 
-New pages add criteria with exactly eight properties:
+Pages always return the following eight base criteria properties:
 
 | Property | Value |
 | --- | --- |
@@ -130,3 +133,29 @@ outbox events, receipt jobs or lifecycle records.
 
 D21.3 approval applies to these new read contracts. Full D18.8 coverage, other
 payment methods and authorized receipt/kitchen reprinting remain separate work.
+
+## Optional captured cashier/store/shift criteria
+
+A supplied employeeId, storeSessionId or shiftId is also included as a string in
+criteria. Absent optional properties are omitted, retaining the old eight-field
+criteria shape and old fourteen-field v2 cursor bytes/continuations. No new schema
+version or migration is needed. Null is not a supplied query value; unknown, empty,
+padded, oversized, control-bearing and duplicate values fail400.
+
+The three filters are exact ordinal, case-sensitive comparisons against the
+original captured CashSaleResult. They combine with every existing filter and are
+pinned in the cursor along with the effective Branch day and high-water mark.
+Changing or removing any filter requires a new search. A genuine no-match returns
+200/empty, never a wider query. Current staff names/status, current store or current
+shift never substitute for the saved attribution. Bound SQL parameters select the
+result; selected/lookahead records still undergo retained result/job/payment/bill
+snapshot validation and captured criterion membership checks in one transaction.
+
+Client transport snapshots all three requested strings before awaiting the read,
+requires exact criteria evidence even for empty filtered pages and independently
+checks each captured item's employee/store/shift. Missing or contradictory evidence
+from an older Branch is unavailable; no unfiltered fallback. UI shows applied
+original references, submits only on Search, keeps them on Refresh/More, and clears
+them to Branch-default-day mode. No PIN, staff lookup, audit/write, payment, print or
+drawer command is added. D21.3 approval is required before merging these optional
+public API additions. See architecture0299 for acceptance and evidence limits.

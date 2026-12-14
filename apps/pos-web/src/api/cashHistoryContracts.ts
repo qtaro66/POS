@@ -2,7 +2,7 @@ import { isClosingReportDate } from './closingReportWorkspaceContracts.ts'
 import { isUtcTimestamp } from './printAttentionContracts.ts'
 import type { StoreBillTotals } from './storeLifecycleContracts.ts'
 
-export interface CashHistoryQuery { businessDate?: string; receiptNumber?: string; tableSessionId?: string; tableId?: string; orderBatchId?: string; paymentMethod?: 'All' | 'Cash'; status?: 'All' | 'Completed'; limit?: number; cursor?: string }
+export interface CashHistoryQuery { employeeId?: string; storeSessionId?: string; shiftId?: string; businessDate?: string; receiptNumber?: string; tableSessionId?: string; tableId?: string; orderBatchId?: string; paymentMethod?: 'All' | 'Cash'; status?: 'All' | 'Completed'; limit?: number; cursor?: string }
 export interface CashHistoryItem {
   requestId: string; tableSessionId: string; receiptNumber: string; businessDate: string; storeSessionId: string; shiftId: string
   employeeId: string; deviceId: string; capturedAt: string; paymentMethod: 'Cash'; status: 'Completed'
@@ -10,6 +10,7 @@ export interface CashHistoryItem {
   tableId?: string | null; orderBatchIds?: string[] | null
 }
 export interface CashHistoryCriteria {
+  employeeId?: string; storeSessionId?: string; shiftId?: string
   businessDate: string | null; receiptNumber: string | null; tableSessionId: string | null; tableId: string | null; orderBatchId: string | null
   paymentMethod: 'All' | 'Cash'; status: 'All' | 'Completed'; limit: number
 }
@@ -28,11 +29,12 @@ const amount = (value: unknown): value is number => typeof value === 'number' &&
 const equalAmount = (left: number, right: number) => Math.abs(left - right) <= 0.0000001
 function invalid(): never { throw new Error('Invalid cash history response.') }
 export function validateCashHistoryQuery(query: CashHistoryQuery): void {
-  if (!object(query) || Object.keys(query).some(key => !['businessDate', 'receiptNumber', 'tableSessionId', 'tableId', 'orderBatchId', 'paymentMethod', 'status', 'limit', 'cursor'].includes(key)) ||
+  if (!object(query) || Object.keys(query).some(key => !['businessDate', 'receiptNumber', 'tableSessionId', 'tableId', 'orderBatchId', 'paymentMethod', 'status', 'limit', 'cursor', 'employeeId', 'storeSessionId', 'shiftId'].includes(key)) ||
     (query.businessDate !== undefined && !isClosingReportDate(query.businessDate)) ||
     (query.receiptNumber !== undefined && !text(query.receiptNumber, 128)) ||
     (query.tableSessionId !== undefined && !text(query.tableSessionId)) ||
     (query.tableId !== undefined && !text(query.tableId)) || (query.orderBatchId !== undefined && !text(query.orderBatchId)) ||
+    (['employeeId', 'storeSessionId', 'shiftId'] as const).some(key => query[key] !== undefined && !text(query[key])) ||
     (query.paymentMethod !== undefined && query.paymentMethod !== 'All' && query.paymentMethod !== 'Cash') ||
     (query.status !== undefined && query.status !== 'All' && query.status !== 'Completed') ||
     (query.limit !== undefined && (typeof query.limit !== 'number' || !Number.isSafeInteger(query.limit) || query.limit < 1 || query.limit > 50)) ||
@@ -67,17 +69,20 @@ export function parseCashHistoryPage(value: unknown, branchId: string, query: Ca
     (value.nextCursor !== null && value.items.length === 0)) invalid()
   const expected: CashHistoryCriteria = { businessDate: query.businessDate ?? null, receiptNumber: query.receiptNumber ?? null,
     tableSessionId: query.tableSessionId ?? null, tableId: query.tableId ?? null, orderBatchId: query.orderBatchId ?? null,
-    paymentMethod: query.paymentMethod ?? 'All', status: query.status ?? 'All', limit: query.limit ?? 20 }
+    paymentMethod: query.paymentMethod ?? 'All', status: query.status ?? 'All', limit: query.limit ?? 20,
+    ...Object.fromEntries((['employeeId', 'storeSessionId', 'shiftId'] as const).filter(key => query[key] !== undefined).map(key => [key, query[key]])) }
   const hasCriteria = Object.prototype.hasOwnProperty.call(value, 'criteria')
   const filtered = expected.businessDate !== null || expected.receiptNumber !== null || expected.tableSessionId !== null ||
-    expected.tableId !== null || expected.orderBatchId !== null || expected.paymentMethod !== 'All' || expected.status !== 'All'
+    expected.employeeId !== undefined || expected.storeSessionId !== undefined || expected.shiftId !== undefined || expected.tableId !== null || expected.orderBatchId !== null || expected.paymentMethod !== 'All' || expected.status !== 'All'
   if (hasCriteria) {
     const actual = value.criteria
-    if (!object(actual) || Object.keys(actual).length !== 8 ||
+    if (!object(actual) || Object.keys(actual).length !== Object.keys(expected).length ||
       (Object.keys(expected) as (keyof CashHistoryCriteria)[]).some(key => !Object.prototype.hasOwnProperty.call(actual, key) || actual[key] !== expected[key])) invalid()
   } else if (filtered) invalid()
   const items = value.items.map(parseCashHistoryItem)
   if (new Set(items.map(item => item.requestId)).size !== items.length || items.some(item => item.businessDate !== value.businessDate ||
+    (query.employeeId !== undefined && item.employeeId !== query.employeeId) ||
+    (query.storeSessionId !== undefined && item.storeSessionId !== query.storeSessionId) || (query.shiftId !== undefined && item.shiftId !== query.shiftId) ||
     (query.receiptNumber !== undefined && !item.receiptNumber.includes(query.receiptNumber)) ||
     (query.tableSessionId !== undefined && item.tableSessionId !== query.tableSessionId) ||
     (query.tableId !== undefined && item.tableId !== query.tableId) || (query.orderBatchId !== undefined && !item.orderBatchIds?.includes(query.orderBatchId)))) invalid()

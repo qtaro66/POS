@@ -6,7 +6,7 @@ import { cashItem, cashPage } from './cashHistoryTestFixtures.ts'
 const session = { serviceOrigin: 'https://branch.example', branchId: 'branch', deviceId: 'device', employeeId: 'employee',
   deviceCredential: 'synthetic-device', employeeSessionToken: 'synthetic-session' }
 const response = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
-it.each([null, [], 'query', 1, { employeeId: 'other' }, { branchId: 'other' }, { receipt: 'TEST' }, { limit: null }])('rejects malformed or unknown history query %j without transport', async query => {
+it.each([null, [], 'query', 1, { unknownEmployeeFilter: 'other' }, { branchId: 'other' }, { receipt: 'TEST' }, { limit: null }])('rejects malformed or unknown history query %j without transport', async query => {
   expect(() => validateCashHistoryQuery(query as CashHistoryQuery)).toThrow()
   const fetch = vi.fn(async () => response(cashPage()))
   expect((await createOrderingClient(session, { fetch }).cashHistory(query as CashHistoryQuery)).kind).toBe('unavailable')
