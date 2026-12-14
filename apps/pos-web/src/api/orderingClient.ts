@@ -1,3 +1,4 @@
+import { parseCashTransferCopies, parseCashTransferCopyAttempts, parseCashTransferCopyItem, validateCashTransferCopyQuery, type CashTransferCopiesPage, type CashTransferCopyAttempts, type CashTransferCopyItem, type CashTransferCopyQuery } from './cashTransferCopyContracts.ts'
 import { parseCashTransferPrint, parseCashTransferPrintAttempts, validateCashTransferPrintReference, validateCashTransferPrintQuery, type CashTransferPrintEvidence, type CashTransferPrintAttempts, type CashTransferPrintQuery } from './cashTransferPrintContracts.ts'
 import type { CashTransferItem } from './cashTransferContracts.ts'
 import { validateCashTransferQuery, parseCashTransfers, type CashTransferQuery, type CashTransferPage } from './cashTransferContracts.ts'
@@ -932,6 +933,22 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
       const result = await request('/transaction-history/cash-sales/' + encodeURIComponent(subject.transaction.requestId) + '/transfers/' + encodeURIComponent(transfer.transferRequestId) + '/print-jobs/' + encodeURIComponent(job) + '/attempts?' + parameters, 'GET', undefined, signal)
       if ('reason' in result) return { kind: 'unavailable', reason: result.reason }; if (result.status === 404) return { kind: 'notFound' }; if (result.status !== 200) return { kind: 'unavailable', reason: 'http', httpStatus: result.status }
       try { return { kind: 'ok', value: parseCashTransferPrintAttempts(result.body, subject, transfer, proof, job, query) } } catch { return { kind: 'unavailable', reason: 'protocol' } }
+    },
+    async cashTransferCopies(value: CashHistoryDetail, transfer: CashTransferItem, proof: CashTransferPrintEvidence, job: string, query: CashTransferCopyQuery = {}, signal?: AbortSignal): Promise<QueryResult<CashTransferCopiesPage>> {
+      let subject: CashHistoryDetail, parent: CashTransferPrintEvidence
+      try { subject = parseCashHistoryDetail(value, session.branchId, value.transaction.requestId); parent = parseCashTransferPrint(proof, subject, transfer); if (!parent.jobs.some(j => j.printJobId === job)) throw new Error(); validateCashTransferCopyQuery(query) } catch { return { kind: 'unavailable', reason: 'protocol' } }
+      const parameters = new URLSearchParams({ limit: String(query.limit ?? 20) }); if (query.cursor !== undefined) parameters.set('cursor', query.cursor)
+      const result = await request('/transaction-history/cash-sales/' + encodeURIComponent(subject.transaction.requestId) + '/transfers/' + encodeURIComponent(transfer.transferRequestId) + '/print-jobs/' + encodeURIComponent(job) + '/copies?' + parameters, 'GET', undefined, signal)
+      if ('reason' in result) return { kind: 'unavailable', reason: result.reason }; if (result.status === 404) return { kind: 'notFound' }; if (result.status !== 200) return { kind: 'unavailable', reason: 'http', httpStatus: result.status }
+      try { return { kind: 'ok', value: parseCashTransferCopies(result.body, subject, transfer, parent, job, query) } } catch { return { kind: 'unavailable', reason: 'protocol' } }
+    },
+    async cashTransferCopyAttempts(value: CashHistoryDetail, transfer: CashTransferItem, proof: CashTransferPrintEvidence, job: string, selected: CashTransferCopyItem, query: CashTransferCopyQuery = {}, signal?: AbortSignal): Promise<QueryResult<CashTransferCopyAttempts>> {
+      let subject: CashHistoryDetail, parent: CashTransferPrintEvidence, copy: CashTransferCopyItem
+      try { subject = parseCashHistoryDetail(value, session.branchId, value.transaction.requestId); parent = parseCashTransferPrint(proof, subject, transfer); const original = parent.jobs.find(j => j.printJobId === job); if (!original) throw new Error(); copy = parseCashTransferCopyItem(selected, original); validateCashTransferCopyQuery(query) } catch { return { kind: 'unavailable', reason: 'protocol' } }
+      const parameters = new URLSearchParams({ limit: String(query.limit ?? 20) }); if (query.cursor !== undefined) parameters.set('cursor', query.cursor)
+      const result = await request('/transaction-history/cash-sales/' + encodeURIComponent(subject.transaction.requestId) + '/transfers/' + encodeURIComponent(transfer.transferRequestId) + '/print-jobs/' + encodeURIComponent(job) + '/copies/' + encodeURIComponent(copy.reprintPrintJobId) + '/attempts?' + parameters, 'GET', undefined, signal)
+      if ('reason' in result) return { kind: 'unavailable', reason: result.reason }; if (result.status === 404) return { kind: 'notFound' }; if (result.status !== 200) return { kind: 'unavailable', reason: 'http', httpStatus: result.status }
+      try { return { kind: 'ok', value: parseCashTransferCopyAttempts(result.body, subject, transfer, parent, job, copy, query) } } catch { return { kind: 'unavailable', reason: 'protocol' } }
     },
     async cashHistoryDetail(requestId: string, signal?: AbortSignal): Promise<QueryResult<CashHistoryDetail>> {
       if (!isCashHistoryId(requestId)) return { kind: 'unavailable', reason: 'protocol' }

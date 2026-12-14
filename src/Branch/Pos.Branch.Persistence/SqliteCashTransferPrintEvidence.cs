@@ -126,9 +126,18 @@ public sealed partial class SqliteTableSessionCommandStore
         await using var connection = CancelledHistoryConnection(); await connection.OpenAsync(token); await using var transaction = connection.BeginTransaction(deferred: true);
         var proof = await ReadCashTransferPrintProof(connection, transaction, branch, cash, transfer, now, token); if (proof is null) return null;
         var inspection = proof.Jobs.SingleOrDefault(item => item.PrintJobId == job); if (inspection is null) return null;
+        var scope = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new[] { "CashTransferPrintAttempts", branch, cash, proof.TableSessionId, proof.PaymentRequestId, transfer, job }))));
+        var history = await ReadCashNoticeAttemptsPage(connection, transaction, branch, transfer, proof, inspection, scope, limit, value, token);
+        return new(1, branch, now.ToUniversalTime(), cash, proof.TableSessionId, proof.PaymentRequestId, proof.PaymentPendingVersion, transfer, history);
+    }
+
+    private static async Task<BranchTransferNoticeAttemptsPage> ReadCashNoticeAttemptsPage(SqliteConnection connection, SqliteTransaction transaction,
+        string branch, string transfer, CashTransferPrintEvidence proof, BranchTransferNoticeInspection inspection, string scope,
+        int limit, string? value, CancellationToken token)
+    {
+        var job = inspection.PrintJobId;
         SqliteCommand Query(string sql) { var command = TransferItemsPlan.Command(connection, transaction, sql, branch); command.Parameters.AddWithValue("$job", job); return command; }
         using var schema = Query("PRAGMA schema_version;"); var cookie = Convert.ToInt32(await schema.ExecuteScalarAsync(token), CultureInfo.InvariantCulture);
-        var scope = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new[] { "CashTransferPrintAttempts", branch, cash, proof.TableSessionId, proof.PaymentRequestId, transfer, job }))));
         using var maximum = Query("SELECT COALESCE(MAX(rowid),0) FROM transfer_notice_attempts WHERE print_job_id=$job;"); var currentHigh = Convert.ToInt64(await maximum.ExecuteScalarAsync(token), CultureInfo.InvariantCulture);
         var cursor = value is null ? null : value.Length is > 0 and <= 4096 && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') ? DecodeNoticeAttemptsCursor(value) : throw new ArgumentException("Invalid notice history cursor.");
         if (cursor is not null)
@@ -147,7 +156,6 @@ public sealed partial class SqliteTableSessionCommandStore
         }
         string? next = null;
         if (rows.Count > limit) { rows.RemoveAt(rows.Count - 1); next = EncodeNoticeAttemptsCursor(new(1, scope, limit, cookie, high, rows[^1].Row)); }
-        return new(1, branch, now.ToUniversalTime(), cash, proof.TableSessionId, proof.PaymentRequestId, proof.PaymentPendingVersion, transfer,
-            new(1, transfer, proof.TransferEventId, inspection.TableSessionId, job, inspection.TargetStationId, total, rows.Select(row => row.Attempt).ToArray(), next));
+        return new(1, transfer, proof.TransferEventId, inspection.TableSessionId, job, inspection.TargetStationId, total, rows.Select(row => row.Attempt).ToArray(), next);
     }
 }

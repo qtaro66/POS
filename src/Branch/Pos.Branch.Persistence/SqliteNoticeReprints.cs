@@ -21,7 +21,14 @@ internal static class NoticeReprintRecords
         string path, string branch, string? request, string? job, CancellationToken token)
     {
         await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
-        await connection.OpenAsync(token); using var query = connection.CreateCommand();
+        await connection.OpenAsync(token);
+        return await ReadAsync(connection, null, branch, request, job, token);
+    }
+
+    internal static async Task<(NoticeReprintCommand Command, BranchTransferNoticeReprintReceipt Receipt)?> ReadAsync(
+        SqliteConnection connection, SqliteTransaction? transaction, string branch, string? request, string? job, CancellationToken token)
+    {
+        using var query = connection.CreateCommand(); query.Transaction = transaction;
         query.CommandText = """
             SELECT r.command_json,r.receipt_json,r.request_id,r.move_request_id,r.original_print_job_id,r.reprint_print_job_id,
                 r.device_id,r.employee_id,r.reason,r.created_at,r.printer_inspected,r.duplicate_risk_accepted,

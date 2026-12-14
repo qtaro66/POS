@@ -86,6 +86,10 @@ public static class BranchOrderingEndpoints
             .WithMetadata(new RequestSizeLimitAttribute(0)).WithName("GetCashHistoryDetail");
         group.MapGet("/transaction-history/cash-sales/{requestId}/events", CashHistoryEndpoints.EventsAsync)
             .WithMetadata(new RequestSizeLimitAttribute(0)).WithName("GetCashHistoryEvents");
+        group.MapGet("/transaction-history/cash-sales/{requestId}/transfers/{commandRequestId}/print-jobs/{printJobId}/copies", CashHistoryEndpoints.TransferCopiesAsync)
+            .WithMetadata(new RequestSizeLimitAttribute(0)).Produces<Pos.Branch.Infrastructure.Sqlite.CashTransferCopiesPage>().WithName("GetCashTransferCopies");
+        group.MapGet("/transaction-history/cash-sales/{requestId}/transfers/{commandRequestId}/print-jobs/{printJobId}/copies/{copyPrintJobId}/attempts", CashHistoryEndpoints.TransferCopyAttemptsAsync)
+            .WithMetadata(new RequestSizeLimitAttribute(0)).Produces<Pos.Branch.Infrastructure.Sqlite.CashTransferCopyAttempts>().WithName("GetCashTransferCopyAttempts");
         group.MapGet("/transaction-history/cash-sales/{requestId}/transfers/{commandRequestId}/print-evidence", CashHistoryEndpoints.TransferPrintAsync)
             .WithMetadata(new RequestSizeLimitAttribute(0)).Produces<Pos.Branch.Infrastructure.Sqlite.CashTransferPrintEvidence>().WithName("GetCashTransferPrintEvidence");
         group.MapGet("/transaction-history/cash-sales/{requestId}/transfers/{commandRequestId}/print-jobs/{printJobId}/attempts", CashHistoryEndpoints.TransferPrintAttemptsAsync)

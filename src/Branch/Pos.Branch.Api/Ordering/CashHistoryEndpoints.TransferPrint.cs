@@ -30,7 +30,7 @@ public static partial class CashHistoryEndpoints
             var values = context.Request.Query;
             if (values.Any(pair => pair.Key is not ("limit" or "cursor") || pair.Value.Count != 1 || string.IsNullOrEmpty(pair.Value[0]))) throw new ArgumentException();
             string? Read(string key) => values.TryGetValue(key, out var value) ? value[0] : null;
-            var limit = 10; if (Read("limit") is string text && !int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out limit)) throw new ArgumentException();
+            var limit = 20; if (Read("limit") is string text && !int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out limit)) throw new ArgumentException();
             var page = await runtime.TableCommands.ReadCashTransferPrintAttemptsAsync(identity!.BranchId, requestId, commandRequestId, printJobId, runtime.Time.GetUtcNow(), limit, Read("cursor"), token);
             return page is null ? TypedResults.NotFound(new { error = "CashHistoryNotFound" }) : TypedResults.Ok(page);
         }
