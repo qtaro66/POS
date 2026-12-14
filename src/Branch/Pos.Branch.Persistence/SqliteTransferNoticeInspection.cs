@@ -13,7 +13,14 @@ public sealed partial class SqliteTableSessionCommandStore
         await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
         { DataSource = _connections.DatabasePath, Mode = SqliteOpenMode.ReadOnly, Pooling = false, DefaultTimeout = 5 }.ToString());
         await connection.OpenAsync(token);
+        return await ReadNoticeInspectionAsync(connection, null, branchId, requestId, printJobId, token);
+    }
+
+    private static async Task<BranchTransferNoticeInspection?> ReadNoticeInspectionAsync(SqliteConnection connection, SqliteTransaction? transaction,
+        string branchId, string requestId, string printJobId, CancellationToken token)
+    {
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             SELECT e.transfer_event_id,e.table_session_id,o.target_station_id,o.status,
                 (SELECT COUNT(*) FROM transfer_notice_attempts total WHERE total.print_job_id=o.print_job_id),
