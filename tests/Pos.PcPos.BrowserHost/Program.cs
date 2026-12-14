@@ -102,6 +102,11 @@ try
         if (reprintHistoryFixture) { await KitchenReprintHistoryFixture.SeedAsync(database, branch, SecondEmployee, Employee); }
         if (noticeCopyFixture) { await TransferNoticeBrowserFixture.SeedProfileAsync(database, branch); }
         if (cancelledEventFixture) { await CancelledBillEventFixture.SeedAsync(database, branch, Employee, SecondEmployee, Environment.GetEnvironmentVariable("POS_BROWSER_CANCELLED_EVENT_PAGING_FIXTURE") == "1", Environment.GetEnvironmentVariable("POS_BROWSER_CANCELLED_ORDER_PAGING_FIXTURE") == "1" ? 23 : Environment.GetEnvironmentVariable("POS_BROWSER_CANCELLED_ORDER_EMPTY_FIXTURE") == "1" ? 0 : 1); }
+        if (Environment.GetEnvironmentVariable("POS_BROWSER_TABLE_CHANGE_HISTORY_CASE") is string tableChangeCase)
+        {
+            if (!cancelBillFixture) throw new InvalidOperationException("Table change history fixture requires isolated cancellation mode.");
+            await TableChangeHistoryFixture.SeedAsync(database, branch, Employee, SecondEmployee, tableChangeCase);
+        }
         if (Environment.GetEnvironmentVariable("POS_BROWSER_CASH_TRANSFER_FIXTURE") == "1") { if (!priceOverrideFixture) throw new InvalidOperationException("Cash transfer fixture requires price mode."); await CashTransferFixture.SeedAsync(database, branch, Employee, SecondEmployee, Environment.GetEnvironmentVariable("POS_BROWSER_CASH_TRANSFER_CASE") ?? "Outgoing"); }
         if (Environment.GetEnvironmentVariable("POS_BROWSER_CASH_TRANSFER_COPY_CASE") is string copyMode)
         {

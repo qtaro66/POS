@@ -84,6 +84,10 @@ public static class BranchOrderingEndpoints
             .WithMetadata(new RequestSizeLimitAttribute(0)).Produces<Pos.Branch.Infrastructure.Sqlite.CancelledBillPrintAttempts>().WithName("GetCancelledBillHistoryPrintAttempts");
         group.MapGet("/transaction-history/cash-sales/{requestId}", CashHistoryEndpoints.DetailAsync)
             .WithMetadata(new RequestSizeLimitAttribute(0)).WithName("GetCashHistoryDetail");
+        group.MapGet("/transaction-history/cash-sales/{requestId}/table-changes", TableChangeHistoryEndpoints.Cash)
+            .WithMetadata(new RequestSizeLimitAttribute(0)).Produces<Pos.Branch.Infrastructure.Sqlite.TableChangeHistoryPage>().WithName("GetCashTableChanges");
+        group.MapGet("/transaction-history/cancelled-bills/{commandRequestId}/table-changes", TableChangeHistoryEndpoints.Cancelled)
+            .WithMetadata(new RequestSizeLimitAttribute(0)).Produces<Pos.Branch.Infrastructure.Sqlite.TableChangeHistoryPage>().WithName("GetCancelledTableChanges");
         group.MapGet("/transaction-history/cash-sales/{requestId}/events", CashHistoryEndpoints.EventsAsync)
             .WithMetadata(new RequestSizeLimitAttribute(0)).WithName("GetCashHistoryEvents");
         group.MapGet("/transaction-history/cancelled-bills/{commandRequestId}/transfers/{transferRequestId}/print-evidence", CancelledBillHistoryEndpoints.TransferPrint)
