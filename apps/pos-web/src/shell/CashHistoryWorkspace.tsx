@@ -115,6 +115,7 @@ function Results({ port, query }: { port: Port; query: CashHistoryQuery }) {
         <dl className="store-attribution">{([
           ['เลขใบเสร็จ', query.receiptNumber ?? 'ไม่จำกัด'], ['รหัสรอบโต๊ะ', query.tableSessionId ?? 'ไม่จำกัด'],
           ['รหัสโต๊ะ ณ คิดเงิน', query.tableId ?? 'ไม่จำกัด'], ['รหัสชุดออเดอร์เดิม', query.orderBatchId ?? 'ไม่จำกัด'],
+          ['รหัสพนักงานที่รับเงินเดิม', query.employeeId ?? 'ไม่จำกัด'], ['รหัสรอบร้านเดิม', query.storeSessionId ?? 'ไม่จำกัด'], ['รหัสกะเดิม', query.shiftId ?? 'ไม่จำกัด'],
           ['ช่องทางชำระ', query.paymentMethod === 'Cash' ? 'เงินสด' : 'ทั้งหมดที่รองรับ'],
           ['สถานะธุรกรรม', query.status === 'Completed' ? 'ชำระสำเร็จ' : 'ทั้งหมดที่รองรับ'],
         ] as const).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
@@ -133,13 +134,15 @@ function Results({ port, query }: { port: Port; query: CashHistoryQuery }) {
 }
 function Workspace({ port }: { port: Port }) {
   const [day, setDay] = useState(''), [receipt, setReceipt] = useState(''), [table, setTable] = useState('')
+  const [employee, setEmployee] = useState(''), [store, setStore] = useState(''), [shift, setShift] = useState('')
   const [recordedTable, setRecordedTable] = useState(''), [batch, setBatch] = useState('')
   const [method, setMethod] = useState<'All' | 'Cash'>('All'), [status, setStatus] = useState<'All' | 'Completed'>('All')
   const [query, setQuery] = useState<CashHistoryQuery>({ limit: 20 }), [revision, setRevision] = useState(0)
   const draft: CashHistoryQuery = { limit: 20, paymentMethod: method, status,
     ...(day ? { businessDate: day } : {}), ...(receipt.trim() ? { receiptNumber: receipt.trim() } : {}), ...(table.trim() ? { tableSessionId: table.trim() } : {}),
+    ...(employee.trim() ? { employeeId: employee.trim() } : {}), ...(store.trim() ? { storeSessionId: store.trim() } : {}), ...(shift.trim() ? { shiftId: shift.trim() } : {}),
     ...(recordedTable.trim() ? { tableId: recordedTable.trim() } : {}), ...(batch.trim() ? { orderBatchId: batch.trim() } : {}) }
-  const dirty = (['businessDate', 'receiptNumber', 'tableSessionId', 'tableId', 'orderBatchId', 'paymentMethod', 'status'] as const)
+  const dirty = (['businessDate', 'receiptNumber', 'tableSessionId', 'tableId', 'orderBatchId', 'employeeId', 'storeSessionId', 'shiftId', 'paymentMethod', 'status'] as const)
     .some(key => (draft[key] ?? (key === 'paymentMethod' || key === 'status' ? 'All' : '')) !==
       (query[key] ?? (key === 'paymentMethod' || key === 'status' ? 'All' : '')))
   function apply(event: FormEvent) {
@@ -155,9 +158,12 @@ function Workspace({ port }: { port: Port }) {
       <label>รหัสรอบโต๊ะ<input value={table} onChange={event => setTable(event.target.value)} /></label>
       <label>รหัสโต๊ะ ณ คิดเงิน<input value={recordedTable} maxLength={256} onChange={event => setRecordedTable(event.target.value)} /></label>
       <label>รหัสชุดออเดอร์เดิม<input value={batch} maxLength={256} onChange={event => setBatch(event.target.value)} /></label>
+      <label>รหัสพนักงานที่รับเงินเดิม<input value={employee} maxLength={256} onChange={event => setEmployee(event.target.value)} /></label>
+      <label>รหัสรอบร้านเดิม<input value={store} maxLength={256} onChange={event => setStore(event.target.value)} /></label>
+      <label>รหัสกะเดิม<input value={shift} maxLength={256} onChange={event => setShift(event.target.value)} /></label>
       <label>ช่องทางชำระ<select value={method} onChange={event => setMethod(event.target.value as 'All' | 'Cash')}><option value="All">ทั้งหมดที่รองรับ</option><option value="Cash">เงินสด</option></select></label>
       <label>สถานะธุรกรรม<select value={status} onChange={event => setStatus(event.target.value as 'All' | 'Completed')}><option value="All">ทั้งหมดที่รองรับ</option><option value="Completed">ชำระสำเร็จ</option></select></label>
-      <button type="submit">ค้นหาธุรกรรม</button><button type="button" onClick={() => { setDay(''); setReceipt(''); setTable(''); setRecordedTable(''); setBatch(''); setMethod('All'); setStatus('All'); setQuery({ limit: 20 }); setRevision(value => value + 1) }}>ล้างตัวกรองธุรกรรม</button>
+      <button type="submit">ค้นหาธุรกรรม</button><button type="button" onClick={() => { setEmployee(''); setStore(''); setShift(''); setDay(''); setReceipt(''); setTable(''); setRecordedTable(''); setBatch(''); setMethod('All'); setStatus('All'); setQuery({ limit: 20 }); setRevision(value => value + 1) }}>ล้างตัวกรองธุรกรรม</button>
     </form>
     {dirty && <p role="status">ยังไม่ได้ใช้ตัวกรองที่แก้ไข กดค้นหาธุรกรรมเพื่อเปลี่ยนผลลัพธ์ การอ่านประวัติใหม่ยังใช้เงื่อนไขเดิม</p>}
     <Results key={JSON.stringify(query) + ':' + revision} port={port} query={query} />

@@ -102,6 +102,8 @@ try
         if (reprintHistoryFixture) { await KitchenReprintHistoryFixture.SeedAsync(database, branch, SecondEmployee, Employee); }
         if (noticeCopyFixture) { await TransferNoticeBrowserFixture.SeedProfileAsync(database, branch); }
         if (cancelledEventFixture) { await CancelledBillEventFixture.SeedAsync(database, branch, Employee, SecondEmployee, Environment.GetEnvironmentVariable("POS_BROWSER_CANCELLED_EVENT_PAGING_FIXTURE") == "1", Environment.GetEnvironmentVariable("POS_BROWSER_CANCELLED_ORDER_PAGING_FIXTURE") == "1" ? 23 : Environment.GetEnvironmentVariable("POS_BROWSER_CANCELLED_ORDER_EMPTY_FIXTURE") == "1" ? 0 : 1); }
+        if (Environment.GetEnvironmentVariable("POS_BROWSER_CASH_SHIFT_SEARCH_CASE") is string cashShiftCase)
+        { await CashShiftSearchFixture.SeedAsync(database, branch, cashShiftCase); }
         if (Environment.GetEnvironmentVariable("POS_BROWSER_CANCELLED_AUDIT_SEARCH_CASE") is string auditCase)
         {
             if (!cancelBillFixture) throw new InvalidOperationException("Audit search fixture requires isolated cancellation mode.");
@@ -180,7 +182,7 @@ try
         await permissions.ApplyAsync(content, CancellationToken.None);
     }
     builder.Services.AddSingleton(permissions);
-    if (persistent && !historyFixture && !noticeCopyFixture)
+    if (persistent && !historyFixture && !noticeCopyFixture && Environment.GetEnvironmentVariable("POS_BROWSER_CASH_SHIFT_SEARCH_CASE") is null)
     {
         const string delivery = "BranchCloudOutboxDelivery:";
         builder.Configuration[delivery + "Enabled"] = "true";

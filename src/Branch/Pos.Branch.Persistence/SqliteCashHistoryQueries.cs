@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Data.Sqlite;
 
 namespace Pos.Branch.Infrastructure.Sqlite;
@@ -18,7 +19,10 @@ internal sealed partial class SqliteTableSessionCommandTransaction
 {
     private sealed record CashHistoryCursor(int Version, string BranchId, long SchemaCookie, string? RequestedBusinessDate,
         string BusinessDate, string? ReceiptNumber, string? TableSessionId, string PaymentMethod, string Status,
-        int Limit, long HighWater, long Before, string? TableId, string? OrderBatchId);
+        int Limit, long HighWater, long Before, string? TableId, string? OrderBatchId,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? EmployeeId = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StoreSessionId = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ShiftId = null);
     private const string CashHistoryColumns = "sale.rowid,sale.request_id,sale.table_session_id,sale.result_json,job.receipt_number,job.queued_at,sale.bill_snapshot_json";
     private const string CashHistoryJoin = "cash_sales sale LEFT JOIN simulated_cash_receipt_jobs job ON job.branch_id=sale.branch_id AND job.request_id=sale.request_id";
 
@@ -32,6 +36,7 @@ internal sealed partial class SqliteTableSessionCommandTransaction
         if (query.TableSessionId is not null) { ValidateReportId(query.TableSessionId); }
         if (query.TableId is not null) { ValidateReportId(query.TableId); }
         if (query.OrderBatchId is not null) { ValidateReportId(query.OrderBatchId); }
+        foreach (var id in new[] { query.EmployeeId, query.StoreSessionId, query.ShiftId }) if (id is not null) ValidateReportId(id);
         if (query.ReceiptNumber is not null)
         {
             ValidateReportId(query.ReceiptNumber);
@@ -62,6 +67,9 @@ internal sealed partial class SqliteTableSessionCommandTransaction
             SELECT {CashHistoryColumns} FROM {CashHistoryJoin}
             WHERE sale.branch_id=$branch AND sale.rowid<=$high AND ($before IS NULL OR sale.rowid<$before)
                 AND json_extract(sale.result_json,'$.BusinessDate')=$day
+                AND ($employee IS NULL OR json_extract(sale.result_json,'$.EmployeeId')=$employee)
+                AND ($store IS NULL OR json_extract(sale.result_json,'$.StoreSessionId')=$store)
+                AND ($shift IS NULL OR json_extract(sale.result_json,'$.ShiftId')=$shift)
                 AND ($receipt IS NULL OR instr(json_extract(sale.result_json,'$.ReceiptNumber'),$receipt)>0)
                 AND ($session IS NULL OR sale.table_session_id=$session)
                 AND ($table IS NULL OR json_extract(sale.bill_snapshot_json,'$.tableId')=$table)
@@ -75,12 +83,18 @@ internal sealed partial class SqliteTableSessionCommandTransaction
         read.Parameters.AddWithValue("$session", (object?)query.TableSessionId ?? DBNull.Value); read.Parameters.AddWithValue("$limit", query.Limit + 1);
         read.Parameters.AddWithValue("$table", (object?)query.TableId ?? DBNull.Value);
         read.Parameters.AddWithValue("$batch", (object?)query.OrderBatchId ?? DBNull.Value);
+        read.Parameters.AddWithValue("$employee", (object?)query.EmployeeId ?? DBNull.Value);
+        read.Parameters.AddWithValue("$store", (object?)query.StoreSessionId ?? DBNull.Value);
+        read.Parameters.AddWithValue("$shift", (object?)query.ShiftId ?? DBNull.Value);
         var rows = new List<(long Sequence, CashHistoryItem Item)>();
         await using (var reader = await read.ExecuteReaderAsync(token))
         {
             while (await reader.ReadAsync(token))
             {
                 var captured = ReadCashHistorySnapshot(reader.GetString(6), branchId, ReadCashHistoryItem(reader));
+                if (query.EmployeeId is not null && captured.Item.EmployeeId != query.EmployeeId ||
+                    query.StoreSessionId is not null && captured.Item.StoreSessionId != query.StoreSessionId ||
+                    query.ShiftId is not null && captured.Item.ShiftId != query.ShiftId) throw new InvalidDataException("Contradictory cash history criteria.");
                 rows.Add((reader.GetInt64(0), captured.Item));
             }
         }
@@ -89,11 +103,11 @@ internal sealed partial class SqliteTableSessionCommandTransaction
         {
             rows.RemoveAt(rows.Count - 1);
             next = EncodeCashHistoryCursor(new(2, branchId, schemaCookie, query.BusinessDate, date, query.ReceiptNumber,
-                query.TableSessionId, query.PaymentMethod, query.Status, query.Limit, highWater, rows[^1].Sequence, query.TableId, query.OrderBatchId));
+                query.TableSessionId, query.PaymentMethod, query.Status, query.Limit, highWater, rows[^1].Sequence, query.TableId, query.OrderBatchId, query.EmployeeId, query.StoreSessionId, query.ShiftId));
         }
         return new(1, branchId, now, date, rows.Select(row => row.Item).ToArray(), next,
             new(query.BusinessDate, query.ReceiptNumber, query.TableSessionId, query.TableId, query.OrderBatchId,
-                query.PaymentMethod, query.Status, query.Limit));
+                query.PaymentMethod, query.Status, query.Limit, query.EmployeeId, query.StoreSessionId, query.ShiftId));
     }
 
     internal async Task<CashHistoryDetail?> ReadCashHistoryDetailAsync(string branchId, string requestId,
@@ -162,6 +176,13 @@ internal sealed partial class SqliteTableSessionCommandTransaction
             var bytes = Convert.FromBase64String(normalized.PadRight((normalized.Length + 3) / 4 * 4, '='));
             using var document = JsonDocument.Parse(bytes);
             var names = new HashSet<string>(["Version", "BranchId", "SchemaCookie", "RequestedBusinessDate", "BusinessDate", "ReceiptNumber", "TableSessionId", "PaymentMethod", "Status", "Limit", "HighWater", "Before", "TableId", "OrderBatchId"], StringComparer.Ordinal);
+            if (document.RootElement.ValueKind != JsonValueKind.Object) throw new ArgumentException("Invalid cash history cursor.");
+            foreach (var field in new[] { "EmployeeId", "StoreSessionId", "ShiftId" })
+                if (document.RootElement.TryGetProperty(field, out var property))
+                {
+                    if (property.ValueKind != JsonValueKind.String) throw new ArgumentException("Invalid cash history cursor.");
+                    names.Add(field);
+                }
             if (document.RootElement.ValueKind != JsonValueKind.Object || document.RootElement.EnumerateObject().Count() != names.Count ||
                 document.RootElement.EnumerateObject().Select(property => property.Name).Distinct(StringComparer.Ordinal).Count() != names.Count ||
                 document.RootElement.EnumerateObject().Any(property => !names.Contains(property.Name)))
@@ -171,6 +192,7 @@ internal sealed partial class SqliteTableSessionCommandTransaction
             if (cursor.Version != 2 || cursor.BranchId != branch || cursor.SchemaCookie != schemaCookie || cursor.RequestedBusinessDate != query.BusinessDate ||
                 cursor.ReceiptNumber != query.ReceiptNumber || cursor.TableSessionId != query.TableSessionId || cursor.PaymentMethod != query.PaymentMethod ||
                 cursor.TableId != query.TableId || cursor.OrderBatchId != query.OrderBatchId ||
+                cursor.EmployeeId != query.EmployeeId || cursor.StoreSessionId != query.StoreSessionId || cursor.ShiftId != query.ShiftId ||
                 cursor.Status != query.Status || cursor.Limit != query.Limit || cursor.Before <= 0 || cursor.HighWater < cursor.Before ||
                 (query.BusinessDate is not null && cursor.BusinessDate != query.BusinessDate))
             { throw new ArgumentException("Cash history cursor does not match the query."); }
