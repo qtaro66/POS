@@ -92,6 +92,14 @@ public static class BranchOrderingEndpoints
             .WithMetadata(new RequestSizeLimitAttribute(0)).Produces<Pos.Branch.Infrastructure.Sqlite.TableChangePrintEvidence>().WithName("GetCancelledTableChangePrint");
         group.MapGet("/transaction-history/cancelled-bills/{commandRequestId}/table-changes/{changeRequestId}/print-jobs/{printJobId}/attempts", TableChangeHistoryEndpoints.CancelledAttempts)
             .WithMetadata(new RequestSizeLimitAttribute(0)).Produces<Pos.Branch.Infrastructure.Sqlite.TableChangePrintAttempts>().WithName("GetCancelledTableChangeAttempts");
+        group.MapGet("/transaction-history/cash-sales/{requestId}/table-changes/{changeRequestId}/print-jobs/{printJobId}/copies", TableChangeHistoryEndpoints.CashCopies)
+            .WithMetadata(new RequestSizeLimitAttribute(0)).Produces<Pos.Branch.Infrastructure.Sqlite.TableChangeCopiesPage>().WithName("GetCashTableChangeCopies");
+        group.MapGet("/transaction-history/cash-sales/{requestId}/table-changes/{changeRequestId}/print-jobs/{printJobId}/copies/{copyPrintJobId}/attempts", TableChangeHistoryEndpoints.CashCopyAttempts)
+            .WithMetadata(new RequestSizeLimitAttribute(0)).Produces<Pos.Branch.Infrastructure.Sqlite.TableChangeCopyAttempts>().WithName("GetCashTableChangeCopyAttempts");
+        group.MapGet("/transaction-history/cancelled-bills/{commandRequestId}/table-changes/{changeRequestId}/print-jobs/{printJobId}/copies", TableChangeHistoryEndpoints.CancelledCopies)
+            .WithMetadata(new RequestSizeLimitAttribute(0)).Produces<Pos.Branch.Infrastructure.Sqlite.TableChangeCopiesPage>().WithName("GetCancelledTableChangeCopies");
+        group.MapGet("/transaction-history/cancelled-bills/{commandRequestId}/table-changes/{changeRequestId}/print-jobs/{printJobId}/copies/{copyPrintJobId}/attempts", TableChangeHistoryEndpoints.CancelledCopyAttempts)
+            .WithMetadata(new RequestSizeLimitAttribute(0)).Produces<Pos.Branch.Infrastructure.Sqlite.TableChangeCopyAttempts>().WithName("GetCancelledTableChangeCopyAttempts");
         group.MapGet("/transaction-history/cash-sales/{requestId}/table-changes", TableChangeHistoryEndpoints.Cash)
             .WithMetadata(new RequestSizeLimitAttribute(0)).Produces<Pos.Branch.Infrastructure.Sqlite.TableChangeHistoryPage>().WithName("GetCashTableChanges");
         group.MapGet("/transaction-history/cancelled-bills/{commandRequestId}/table-changes", TableChangeHistoryEndpoints.Cancelled)

@@ -1,10 +1,11 @@
+import { TableChangeCopies } from './TableChangeCopies.tsx'
 import { useEffect, useRef, useState } from 'react'
 import type { createOrderingClient } from '../api/orderingClient.ts'
 import type { TableChangeSubject, TableChangeItem } from '../api/tableChangeHistoryContracts.ts'
 import { parseTableChangePrint, parseTableChangePrintAttempts, type TableChangePrintEvidence, type TableChangePrintAttempts } from '../api/tableChangePrintContracts.ts'
 
 type Client = ReturnType<typeof createOrderingClient>
-type Props = { subject: TableChangeSubject; transfer: TableChangeItem; read: Client['tableChangePrint']; attempts: Client['tableChangePrintAttempts'] }
+type Props = { subject: TableChangeSubject; transfer: TableChangeItem; read: Client['tableChangePrint']; attempts: Client['tableChangePrintAttempts']; copies?: Client['tableChangeCopies']; copyAttempts?: Client['tableChangeCopyAttempts'] }
 const labels = { PrintQueued: 'รอส่งพิมพ์', Connecting: 'กำลังเชื่อมต่อ', Dispatching: 'เริ่มส่งแล้ว', PrintDispatched: 'ส่งงานแล้ว ยังไม่ยืนยันใบพิมพ์', Failed: 'ส่งไม่สำเร็จ', Unknown: 'ไม่ทราบผล ห้ามส่งซ้ำเอง', Completed: 'งานเสร็จตามสถานะที่บันทึก' }
 function Attempts({ subject, transfer, read, proof, job }: { subject: TableChangeSubject; transfer: TableChangeItem; read: Props['attempts']; proof: TableChangePrintEvidence; job: string }) {
   const [state, setState] = useState<{ owner: typeof read; page: TableChangePrintAttempts | null; error: boolean } | null>(null), [busy, setBusy] = useState(true)
@@ -32,7 +33,7 @@ function JobAttempts(props: { subject: TableChangeSubject; transfer: TableChange
   const [revision, setRevision] = useState(0)
   return <section aria-label={`ประวัติการส่งงาน ${props.job}`}><button type="button" onClick={() => setRevision(n => n + 1)}>อ่านประวัติการส่งงานนี้</button>{revision > 0 && <Attempts key={JSON.stringify([props.subject, props.transfer, props.proof, props.job, revision])} {...props} />}</section>
 }
-function Source({ subject, transfer, read, attempts }: Props) {
+function Source({ subject, transfer, read, attempts, copies, copyAttempts }: Props) {
   const [state, setState] = useState<{ owner: typeof read; proof: TableChangePrintEvidence | null } | null>(null)
   useEffect(() => {
     const abort = new AbortController()
@@ -40,7 +41,7 @@ function Source({ subject, transfer, read, attempts }: Props) {
     return () => abort.abort()
   }, [subject, transfer, read])
   const current = state?.owner === read ? state : null
-  return !current ? <p role="status">กำลังอ่านหลักฐานใบแจ้งย้ายโต๊ะ</p> : !current.proof ? <p role="alert">ยังอ่านหลักฐานใบแจ้งย้ายโต๊ะไม่ได้ กรุณาอ่านใหม่</p> : <><p>Transfer {current.proof.transferEventId}</p><p>อ่านจากสาขา ณ {current.proof.asOf}</p><ul className="cash-transfer-print-jobs">{current.proof.jobs.map(job => <li key={job.printJobId}><p>{job.targetStationId === null ? 'แคชเชียร์' : job.targetStationId} · {labels[job.status]}</p><p>งาน {job.printJobId} · บันทึกความพยายาม {job.attemptCount} ครั้ง</p>{job.latestAttempt && <p>ความพยายามล่าสุด {labels[job.latestAttempt.status]} · {job.latestAttempt.startedAt}</p>}<JobAttempts subject={subject} transfer={transfer} read={attempts} proof={current.proof!} job={job.printJobId} /></li>)}</ul></>
+  return !current ? <p role="status">กำลังอ่านหลักฐานใบแจ้งย้ายโต๊ะ</p> : !current.proof ? <p role="alert">ยังอ่านหลักฐานใบแจ้งย้ายโต๊ะไม่ได้ กรุณาอ่านใหม่</p> : <><p>Transfer {current.proof.transferEventId}</p><p>อ่านจากสาขา ณ {current.proof.asOf}</p><ul className="cash-transfer-print-jobs">{current.proof.jobs.map(job => <li key={job.printJobId}><p>{job.targetStationId === null ? 'แคชเชียร์' : job.targetStationId} · {labels[job.status]}</p><p>งาน {job.printJobId} · บันทึกความพยายาม {job.attemptCount} ครั้ง</p>{job.latestAttempt && <p>ความพยายามล่าสุด {labels[job.latestAttempt.status]} · {job.latestAttempt.startedAt}</p>}<JobAttempts subject={subject} transfer={transfer} read={attempts} proof={current.proof!} job={job.printJobId} />{copies && copyAttempts && <TableChangeCopies subject={subject} transfer={transfer} proof={current.proof!} job={job.printJobId} read={copies} attempts={copyAttempts} />}</li>)}</ul></>
 }
 export function TableChangePrint(props: Props) {
   const [revision, setRevision] = useState(0)

@@ -43,7 +43,9 @@ internal static class TableChangeHistoryFixture
             var payment = await commands.RequestPaymentAsync(new(Metadata("CHANGE-PAY"), state.Version)); Accepted(payment);
             _ = await store.CompleteCashSaleAsync(branch, session, "CASH-TABLE-CHANGE-HISTORY", employee, device, clock.Advance(), payment.TableVersion!.Value, 10000, default) ?? throw new InvalidOperationException();
         }
-        if (mode.Contains("Print", StringComparison.Ordinal) && !mode.EndsWith("Queued", StringComparison.Ordinal) && !mode.EndsWith("EmptySnapshot", StringComparison.Ordinal))
+        if (mode.Contains("PrintCopy", StringComparison.Ordinal))
+        { await TableChangeCopyFixture.SeedAsync(database, branch, employee, mode[(mode.IndexOf("PrintCopy", StringComparison.Ordinal) + 9)..]); }
+        else if (mode.Contains("Print", StringComparison.Ordinal) && !mode.EndsWith("Queued", StringComparison.Ordinal) && !mode.EndsWith("EmptySnapshot", StringComparison.Ordinal))
         { await CashTransferPrintFixture.SeedAsync(database, branch, mode.EndsWith("Paging", StringComparison.Ordinal) || mode.EndsWith("LateAttempts", StringComparison.Ordinal) ? 21 : 1); }
         if (mode.EndsWith("Reuse", StringComparison.Ordinal))
         {
