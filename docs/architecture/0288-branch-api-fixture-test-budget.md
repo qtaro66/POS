@@ -154,8 +154,13 @@ Cold-start/schema-readiness and raw-file immutability HTTP fixtures opt out of t
 connection. The notice-recovery service composition helper closes it before
 running the real immutable startup validators. These validators require a
 checkpointed database; that check and all original assertions remain intact.
-Other requests keep the idle connection only until this explicit boundary or
-fixture disposal. No readiness failure is swallowed or converted to success.
+After validation, RecoveryProvider materializes the real IOptions value while
+the database is still cold, then resumes the lifetime only for fixtures that
+allow it. This keeps worker operations from tearing down WAL after every commit.
+Every subsequent notice runtime configuration closes it again before startup;
+fixtures that opted out are never reopened. The persisted-evidence test also
+asserts that the worker left a live WAL before closing every connection. No
+readiness failure is swallowed or converted to success.
 
 Existing schema/data/authentication/PIN/permission/runtime/configuration
 isolation tests remain. New functional checks exercise disabled configuration

@@ -237,6 +237,7 @@ public sealed partial class BranchOrderingHttpApiTests
         private readonly string _directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "pos-ordering-api", Guid.NewGuid().ToString("N"));
         private WebApplication _app = null!;
         private SqliteConnection? _databaseLifetime;
+        private bool _keepWalAlive;
         private Lazy<Endpoint[]> _endpoints = null!;
         private Lazy<Endpoint[]> _privateEndpoints = null!;
         public string Path => System.IO.Path.Combine(_directory, "branch.db");
@@ -295,18 +296,8 @@ public sealed partial class BranchOrderingHttpApiTests
             await File.WriteAllBytesAsync(Path, await DatabaseImage.Value);
             // Keep this fixture's WAL open between independent production connections.
             // No transaction is held; FULL commits and automatic checkpoints stay enabled.
-            if (keepWalAlive)
-            {
-                _databaseLifetime = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = Path, Mode = SqliteOpenMode.ReadWrite, Pooling = false, ForeignKeys = true }.ToString());
-                await _databaseLifetime.OpenAsync();
-                // sqlite3_open alone does not attach the pager to the WAL. Finish one
-                // read so this idle connection actually retains its lifetime.
-                using (var attach = _databaseLifetime.CreateCommand())
-                {
-                    attach.CommandText = "SELECT COUNT(*) FROM sqlite_schema;";
-                    await attach.ExecuteScalarAsync();
-                }
-            }
+            _keepWalAlive = keepWalAlive;
+            OpenDatabaseLifetime();
             _configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["BranchOrdering:EnableCashSaleTest"] = "true", ["BranchOrdering:Enabled"] = "true", ["BranchOrdering:EnableCancellationConfirmation"] = cancellationEnabled.ToString(), ["BranchOrdering:EnableMobileCancellationRequests"] = cancellationEnabled.ToString() }).Build();
             _configuration["BranchOrdering:EnableManualDrawerQueue"] = enableManualDrawerQueue.ToString();
             var builder = CreateFixtureBuilder();
@@ -404,6 +395,18 @@ public sealed partial class BranchOrderingHttpApiTests
             var root = System.IO.Path.GetFullPath(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "pos-ordering-api")) + System.IO.Path.DirectorySeparatorChar;
             if (!resolved.StartsWith(root, StringComparison.OrdinalIgnoreCase)) { throw new InvalidOperationException("Unsafe fixture path."); }
             if (Directory.Exists(resolved)) { Directory.Delete(resolved, true); }
+        }
+
+        public void OpenDatabaseLifetime()
+        {
+            if (!_keepWalAlive || _databaseLifetime is not null) return;
+            _databaseLifetime = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = Path, Mode = SqliteOpenMode.ReadWrite, Pooling = false, ForeignKeys = true }.ToString());
+            _databaseLifetime.Open();
+            // sqlite3_open alone does not attach the pager to the WAL. Complete
+            // one read without retaining a transaction before commands continue.
+            using var attach = _databaseLifetime.CreateCommand();
+            attach.CommandText = "SELECT COUNT(*) FROM sqlite_schema;";
+            attach.ExecuteScalar();
         }
 
         public void CloseDatabaseLifetime()

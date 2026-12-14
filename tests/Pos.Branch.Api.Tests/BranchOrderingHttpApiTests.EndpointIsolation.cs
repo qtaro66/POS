@@ -135,6 +135,7 @@ public sealed partial class BranchOrderingHttpApiTests
     public async Task Fixture_cancelled_transfer_evidence_survives_closing_every_connection_and_reinitialization()
     {
         await using var fixture = await Fixture.CreateAsync(); var s = await CancelledCopiesSetup(fixture, true, count: 2, attempts: 2);
+        Assert.True(File.Exists(fixture.Path + "-wal"));
         var before = await PrintHistoryFingerprint(fixture);
         await fixture.CloseDatabaseLifetimeAsync();
         await new Pos.Branch.Infrastructure.Sqlite.SqliteTableSessionCommandStore(fixture.Path).InitializeAsync();
