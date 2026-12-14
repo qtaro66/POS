@@ -84,6 +84,14 @@ public static class BranchOrderingEndpoints
             .WithMetadata(new RequestSizeLimitAttribute(0)).Produces<Pos.Branch.Infrastructure.Sqlite.CancelledBillPrintAttempts>().WithName("GetCancelledBillHistoryPrintAttempts");
         group.MapGet("/transaction-history/cash-sales/{requestId}", CashHistoryEndpoints.DetailAsync)
             .WithMetadata(new RequestSizeLimitAttribute(0)).WithName("GetCashHistoryDetail");
+        group.MapGet("/transaction-history/cash-sales/{requestId}/table-changes/{changeRequestId}/print-evidence", TableChangeHistoryEndpoints.CashPrint)
+            .WithMetadata(new RequestSizeLimitAttribute(0)).Produces<Pos.Branch.Infrastructure.Sqlite.TableChangePrintEvidence>().WithName("GetCashTableChangePrint");
+        group.MapGet("/transaction-history/cash-sales/{requestId}/table-changes/{changeRequestId}/print-jobs/{printJobId}/attempts", TableChangeHistoryEndpoints.CashAttempts)
+            .WithMetadata(new RequestSizeLimitAttribute(0)).Produces<Pos.Branch.Infrastructure.Sqlite.TableChangePrintAttempts>().WithName("GetCashTableChangeAttempts");
+        group.MapGet("/transaction-history/cancelled-bills/{commandRequestId}/table-changes/{changeRequestId}/print-evidence", TableChangeHistoryEndpoints.CancelledPrint)
+            .WithMetadata(new RequestSizeLimitAttribute(0)).Produces<Pos.Branch.Infrastructure.Sqlite.TableChangePrintEvidence>().WithName("GetCancelledTableChangePrint");
+        group.MapGet("/transaction-history/cancelled-bills/{commandRequestId}/table-changes/{changeRequestId}/print-jobs/{printJobId}/attempts", TableChangeHistoryEndpoints.CancelledAttempts)
+            .WithMetadata(new RequestSizeLimitAttribute(0)).Produces<Pos.Branch.Infrastructure.Sqlite.TableChangePrintAttempts>().WithName("GetCancelledTableChangeAttempts");
         group.MapGet("/transaction-history/cash-sales/{requestId}/table-changes", TableChangeHistoryEndpoints.Cash)
             .WithMetadata(new RequestSizeLimitAttribute(0)).Produces<Pos.Branch.Infrastructure.Sqlite.TableChangeHistoryPage>().WithName("GetCashTableChanges");
         group.MapGet("/transaction-history/cancelled-bills/{commandRequestId}/table-changes", TableChangeHistoryEndpoints.Cancelled)

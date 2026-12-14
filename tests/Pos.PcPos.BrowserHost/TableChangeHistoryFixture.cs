@@ -12,7 +12,7 @@ internal static class TableChangeHistoryFixture
     public static async Task SeedAsync(string database, string branch, string employee, string approver, string mode)
     {
         const string session = "CHANGE-HISTORY-SESSION", device = "CHANGE-HISTORY-DEVICE", order = "CHANGE-ORDER";
-        var cancelled = mode.StartsWith("Cancelled", StringComparison.Ordinal); var count = mode.EndsWith("Empty", StringComparison.Ordinal) ? 0 : mode.EndsWith("Paging", StringComparison.Ordinal) || mode == "LatePage" ? 11 : 1;
+        var cancelled = mode.StartsWith("Cancelled", StringComparison.Ordinal); var count = mode.Contains("Print", StringComparison.Ordinal) ? 1 : mode.EndsWith("Empty", StringComparison.Ordinal) ? 0 : mode.EndsWith("Paging", StringComparison.Ordinal) || mode == "LatePage" ? 11 : 1;
         var emptySnapshot = mode.EndsWith("EmptySnapshot", StringComparison.Ordinal); var store = new SqliteTableSessionCommandStore(database); var clock = new Clock(); var commands = new TableSessionCommandService(store, clock);
         BranchCommandMetadata Metadata(string id, string subject = session) => new(id, branch, device, employee, TableSessionId.From(subject), clock.Advance());
         static void Accepted(BranchCommandReceipt r) { if (r.Outcome != BranchCommandOutcome.BranchAccepted) throw new InvalidOperationException("Synthetic table change rejected."); }
@@ -43,6 +43,8 @@ internal static class TableChangeHistoryFixture
             var payment = await commands.RequestPaymentAsync(new(Metadata("CHANGE-PAY"), state.Version)); Accepted(payment);
             _ = await store.CompleteCashSaleAsync(branch, session, "CASH-TABLE-CHANGE-HISTORY", employee, device, clock.Advance(), payment.TableVersion!.Value, 10000, default) ?? throw new InvalidOperationException();
         }
+        if (mode.Contains("Print", StringComparison.Ordinal) && !mode.EndsWith("Queued", StringComparison.Ordinal) && !mode.EndsWith("EmptySnapshot", StringComparison.Ordinal))
+        { await CashTransferPrintFixture.SeedAsync(database, branch, mode.EndsWith("Paging", StringComparison.Ordinal) || mode.EndsWith("LateAttempts", StringComparison.Ordinal) ? 21 : 1); }
         if (mode.EndsWith("Reuse", StringComparison.Ordinal))
         {
             Accepted(await commands.OpenTableAsync(new(Metadata("CHANGE-REUSE", "CHANGE-REPLACEMENT"), TableId.From("A02"))));

@@ -330,7 +330,7 @@ public sealed partial class BranchOrderingHttpApiTests
         public async Task<(int Status, JsonElement Body, string CacheControl)> Call(string name, object? body = null,
             string? routeValue = null, ClaimsPrincipal? principal = null, bool https = true, bool unknownLength = false, string? query = null, string? shiftId = null,
             string? snapshotId = null, string? printJobId = null, string? orderLineId = null,
-            string? commandRequestId = null, string? rawJson = null, string? draftLineId = null, string? copyPrintJobId = null, string? transferRequestId = null)
+            string? commandRequestId = null, string? rawJson = null, string? draftLineId = null, string? copyPrintJobId = null, string? transferRequestId = null, string? changeRequestId = null)
         {
             // This handler/filter closes over mutable configuration: bind it privately.
             var endpoint = (name == QueueDrawer ? _privateEndpoints : _endpoints).Value
@@ -350,6 +350,7 @@ public sealed partial class BranchOrderingHttpApiTests
             context.Request.RouteValues["printJobId"] = printJobId;
             context.Request.RouteValues["copyPrintJobId"] = copyPrintJobId;
             context.Request.RouteValues["transferRequestId"] = transferRequestId;
+            context.Request.RouteValues["changeRequestId"] = changeRequestId;
             context.Request.RouteValues["orderLineId"] = orderLineId;
             context.Request.RouteValues["commandRequestId"] = commandRequestId ?? routeValue;
             context.Request.RouteValues["draftLineId"] = draftLineId;
