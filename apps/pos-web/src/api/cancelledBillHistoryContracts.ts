@@ -1,10 +1,11 @@
+import { isClosingReportDate } from './closingReportWorkspaceContracts.ts'
 import { parseCancelBillReceipt, validateCancelBillCommand, type CancelBillReceipt } from './cancelBillContracts.ts'
 import { isTransferNoticeIdentifier } from './transferNoticeContracts.ts'
 import { isNoticeCopyCommandId } from './noticeReprintContracts.ts'
 import { isUtcTimestamp } from './printAttentionContracts.ts'
 import type { NoticeCopyScope } from '../ordering/noticeReprintJournal.ts'
 
-export interface CancelledBillCriteria { readonly tableId: string | null; readonly tableSessionId: string | null; readonly commandRequestId: string | null; readonly limit: number }
+export interface CancelledBillCriteria { readonly tableId: string | null; readonly tableSessionId: string | null; readonly commandRequestId: string | null; readonly limit: number; readonly businessDate?: string }
 export interface CancelledBillPage { readonly schemaVersion: 1; readonly branchId: string; readonly criteria: CancelledBillCriteria; readonly items: readonly CancelBillReceipt[]; readonly nextCursor: string | null; readonly observedAt: string }
 export interface CancelledBillLine { readonly orderLineId: string; readonly sellableItemId: string; readonly displayName: string; readonly originalQuantity: number; readonly activeQuantity: 0; readonly status: 'Active' | 'Cancelled'; readonly unitPrice: number; readonly masterUnitPrice: number; readonly fulfillmentType: 'DineIn' | 'Takeaway'; readonly comment: string | null }
 export interface CancelledBillDetail { readonly schemaVersion: 1; readonly branchId: string; readonly receipt: CancelBillReceipt; readonly lines: readonly CancelledBillLine[]; readonly observedAt: string }
@@ -13,22 +14,31 @@ function requireValue(value: unknown): asserts value { if (!value) throw new Err
 const exact = (value: Record<string, unknown>, fields: string[]) => Object.keys(value).length === fields.length && fields.every(key => Object.hasOwn(value, key))
 export const isCancelledBillCursor = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 2048 && /^[A-Za-z0-9_-]+$/.test(value)
 export function normalizeCancelledBillCriteria(value: Partial<CancelledBillCriteria> = {}): CancelledBillCriteria {
-  requireValue(object(value) && Object.keys(value).every(key => ['tableId', 'tableSessionId', 'commandRequestId', 'limit'].includes(key)))
+  requireValue(object(value) && Object.keys(value).every(key => ['tableId', 'tableSessionId', 'commandRequestId', 'limit', 'businessDate'].includes(key)))
   const tableId = value.tableId ?? null, tableSessionId = value.tableSessionId ?? null, commandRequestId = value.commandRequestId ?? null, limit = value.limit ?? 20
   requireValue((tableId === null || isTransferNoticeIdentifier(tableId)) && (tableSessionId === null || isTransferNoticeIdentifier(tableSessionId)) && (commandRequestId === null || isNoticeCopyCommandId(commandRequestId)) && Number.isSafeInteger(limit) && limit >= 1 && limit <= 50)
-  return Object.freeze({ tableId, tableSessionId, commandRequestId, limit })
+  requireValue(value.businessDate === undefined || value.businessDate === 'Today' || isClosingReportDate(value.businessDate))
+  return Object.freeze({ tableId, tableSessionId, commandRequestId, limit, ...(value.businessDate === undefined ? {} : { businessDate: value.businessDate }) })
 }
 function receipt(value: unknown, scope: NoticeCopyScope) {
   requireValue(object(value) && isTransferNoticeIdentifier(value.deviceId) && isTransferNoticeIdentifier(value.requesterEmployeeId))
   return parseCancelBillReceipt(value, { ...scope, deviceId: value.deviceId, employeeId: value.requesterEmployeeId }, validateCancelBillCommand(value.command))
 }
+const cancelledDateFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit', day: '2-digit' })
+export function cancelledBillBusinessDate(value: string): string {
+  requireValue(isUtcTimestamp(value))
+  const parts = cancelledDateFormatter.formatToParts(new Date(value))
+  const part = (name: string) => parts.find(p => p.type === name)!.value
+  return part('year').padStart(4, '0') + '-' + part('month') + '-' + part('day')
+}
 export function parseCancelledBillPage(value: unknown, scope: NoticeCopyScope, selected: CancelledBillCriteria): CancelledBillPage {
   const criteria = normalizeCancelledBillCriteria(selected)
-  requireValue(object(value) && exact(value, ['schemaVersion', 'branchId', 'criteria', 'items', 'nextCursor', 'observedAt']) && value.schemaVersion === 1 && value.branchId === scope.branchId && object(value.criteria) && exact(value.criteria, ['tableId', 'tableSessionId', 'commandRequestId', 'limit']) && JSON.stringify(normalizeCancelledBillCriteria(value.criteria)) === JSON.stringify(criteria) && Array.isArray(value.items) && value.items.length <= criteria.limit && isUtcTimestamp(value.observedAt) && (value.nextCursor === null || isCancelledBillCursor(value.nextCursor)))
+  requireValue(object(value) && exact(value, ['schemaVersion', 'branchId', 'criteria', 'items', 'nextCursor', 'observedAt']) && value.schemaVersion === 1 && value.branchId === scope.branchId && object(value.criteria) && exact(value.criteria, ['tableId', 'tableSessionId', 'commandRequestId', 'limit', ...(Object.hasOwn(value.criteria, 'businessDate') ? ['businessDate'] : [])]) && JSON.stringify(normalizeCancelledBillCriteria(value.criteria)) === JSON.stringify(criteria.businessDate === 'Today' && typeof value.observedAt === 'string' ? { ...criteria, businessDate: cancelledBillBusinessDate(value.observedAt) } : criteria) && Array.isArray(value.items) && value.items.length <= criteria.limit && isUtcTimestamp(value.observedAt) && (value.nextCursor === null || isCancelledBillCursor(value.nextCursor)))
+  const resolved = normalizeCancelledBillCriteria(value.criteria)
   const items = value.items.map(item => receipt(item, scope)), ids = new Set<string>()
-  for (const item of items) { requireValue(!ids.has(item.command.commandRequestId) && (criteria.tableId === null || item.tableId === criteria.tableId) && (criteria.tableSessionId === null || item.command.tableSessionId === criteria.tableSessionId) && (criteria.commandRequestId === null || item.command.commandRequestId === criteria.commandRequestId)); ids.add(item.command.commandRequestId) }
+  for (const item of items) { requireValue((resolved.businessDate === undefined || cancelledBillBusinessDate(item.committedAt) === resolved.businessDate) && !ids.has(item.command.commandRequestId) && (criteria.tableId === null || item.tableId === criteria.tableId) && (criteria.tableSessionId === null || item.command.tableSessionId === criteria.tableSessionId) && (criteria.commandRequestId === null || item.command.commandRequestId === criteria.commandRequestId)); ids.add(item.command.commandRequestId) }
   requireValue(value.nextCursor === null || items.length === criteria.limit)
-  return Object.freeze({ schemaVersion: 1, branchId: scope.branchId, criteria, items: Object.freeze(items), nextCursor: value.nextCursor, observedAt: value.observedAt })
+  return Object.freeze({ schemaVersion: 1, branchId: scope.branchId, criteria: resolved, items: Object.freeze(items), nextCursor: value.nextCursor, observedAt: value.observedAt })
 }
 export function parseCancelledBillDetail(value: unknown, scope: NoticeCopyScope, id: string): CancelledBillDetail {
   requireValue(isNoticeCopyCommandId(id) && object(value) && exact(value, ['schemaVersion', 'branchId', 'receipt', 'lines', 'observedAt']) && value.schemaVersion === 1 && value.branchId === scope.branchId && isUtcTimestamp(value.observedAt) && Array.isArray(value.lines))

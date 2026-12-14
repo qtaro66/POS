@@ -10,19 +10,39 @@ namespace Pos.Branch.Infrastructure.Sqlite;
 public sealed partial class SqliteTableSessionCommandStore
 {
     private sealed record CancelledHistoryCursor(string BranchId, string Key, long HighWater, long Before, string AnchorId);
+    private static bool CancelledHistoryDate(string? value) => value is null or "Today" || value.Length == 10 && DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
+    private static (DateTimeOffset Start, DateTimeOffset End) CancelledHistoryBounds(string value)
+    {
+        var day = DateOnly.ParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture); var zone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Bangkok");
+        var start = new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(day.ToDateTime(TimeOnly.MinValue), zone));
+        var last = day.ToDateTime(TimeOnly.MaxValue); var end = new DateTimeOffset(last, zone.GetUtcOffset(last)).ToUniversalTime().AddTicks(1);
+        return (start, end);
+    }
     public static void ValidateCancelledBillCriteria(BranchCancelledBillCriteria query)
     {
         static bool Id(string? value) => value is null || !string.IsNullOrWhiteSpace(value) && value.Length <= 128 && value == value.Trim() && !value.Any(char.IsControl);
-        if (query.Limit is < 1 or > 50 || !Id(query.TableId) || !Id(query.TableSessionId) || query.CommandRequestId is not null && (!Guid.TryParseExact(query.CommandRequestId, "D", out var id) || id.ToString("D") != query.CommandRequestId)) throw new ArgumentException("Invalid cancelled bill history criteria.");
+        if (!CancelledHistoryDate(query.BusinessDate) || query.Limit is < 1 or > 50 || !Id(query.TableId) || !Id(query.TableSessionId) || query.CommandRequestId is not null && (!Guid.TryParseExact(query.CommandRequestId, "D", out var id) || id.ToString("D") != query.CommandRequestId)) throw new ArgumentException("Invalid cancelled bill history criteria.");
     }
     public async Task<BranchCancelledBillPage> ReadCancelledBillsAsync(string branch, BranchCancelledBillCriteria criteria, string? cursor, DateTimeOffset now, CancellationToken token = default)
     {
         ValidateCancelledBillCriteria(criteria);
+        if (criteria.BusinessDate == "Today")
+        {
+            if (cursor is not null) throw new ArgumentException("Pin the resolved business date before continuing.");
+            criteria = criteria with { BusinessDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(now, "Asia/Bangkok").DateTime).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) };
+        }
+        var bounds = criteria.BusinessDate is null ? ((DateTimeOffset Start, DateTimeOffset End)?)null : CancelledHistoryBounds(criteria.BusinessDate);
+
         var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(criteria))));
         var saved = DecodeCancelledHistoryCursor(cursor);
         if (saved is not null && (saved.BranchId != branch || saved.Key != key || saved.Before <= 0 || saved.Before > saved.HighWater || !Guid.TryParseExact(saved.AnchorId, "D", out var anchorId) || anchorId.ToString("D") != saved.AnchorId)) throw new ArgumentException("Invalid cancelled bill history cursor.");
         await using var connection = CancelledHistoryConnection(); await connection.OpenAsync(token); await using var transaction = connection.BeginTransaction(deferred: true);
-        SqliteCommand Query(string sql) => TransferItemsPlan.Command(connection, transaction, sql, branch);
+        SqliteCommand Query(string sql)
+        {
+            var q = TransferItemsPlan.Command(connection, transaction, sql, branch);
+            q.Parameters.AddWithValue("$start", bounds is null ? DBNull.Value : bounds.Value.Start.ToString("O", CultureInfo.InvariantCulture));
+            q.Parameters.AddWithValue("$end", bounds is null ? DBNull.Value : bounds.Value.End.ToString("O", CultureInfo.InvariantCulture)); return q;
+        }
         long high;
         if (saved is not null)
         {
@@ -41,6 +61,7 @@ public sealed partial class SqliteTableSessionCommandStore
             WHERE branch_id=$branch AND rowid<=$high AND ($before IS NULL OR rowid<$before)
               AND ($table IS NULL OR json_extract(receipt_json,'$.TableId')=$table)
               AND ($session IS NULL OR table_session_id=$session) AND ($id IS NULL OR request_id=$id)
+              AND ($start IS NULL OR created_at >= $start AND created_at < $end)
             ORDER BY rowid DESC LIMIT $limit;
             """))
         {
@@ -52,7 +73,7 @@ public sealed partial class SqliteTableSessionCommandStore
         foreach (var row in rows)
         {
             var receipt = await ReadCancelBillRecordAsync(connection, transaction, branch, row.Device, row.Requester, row.Id, token) ?? throw new InvalidDataException("Missing cancelled bill evidence.");
-            if (criteria.TableId is not null && receipt.TableId != criteria.TableId || criteria.TableSessionId is not null && receipt.Command.TableSessionId != criteria.TableSessionId || criteria.CommandRequestId is not null && receipt.Command.CommandRequestId != criteria.CommandRequestId) throw new InvalidDataException("Contradictory cancelled bill history criteria.");
+            if (criteria.TableId is not null && receipt.TableId != criteria.TableId || criteria.TableSessionId is not null && receipt.Command.TableSessionId != criteria.TableSessionId || criteria.CommandRequestId is not null && receipt.Command.CommandRequestId != criteria.CommandRequestId || bounds is not null && (receipt.CommittedAt < bounds.Value.Start || receipt.CommittedAt >= bounds.Value.End)) throw new InvalidDataException("Contradictory cancelled bill history criteria.");
             receipts.Add(receipt);
         }
         string? next = null;

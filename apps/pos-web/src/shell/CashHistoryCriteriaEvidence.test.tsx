@@ -9,7 +9,7 @@ const scope = { serviceOrigin: 'https://branch.example', branchId: 'branch', emp
 const response = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
 const client = (fetch: (url: string, init?: RequestInit) => Promise<Response>) => createOrderingClient(scope, { fetch: async (url, init) =>
   new URL(String(url)).pathname.endsWith('/transaction-history/cancelled-bills')
-    ? response({ schemaVersion: 1, branchId: scope.branchId, criteria: { tableId: null, tableSessionId: null, commandRequestId: null, limit: 20 }, items: [], nextCursor: null, observedAt: '2026-12-07T00:00:00Z' })
+    ? response({ schemaVersion: 1, branchId: scope.branchId, criteria: { tableId: null, tableSessionId: null, commandRequestId: null, limit: 20, ...(new URL(String(url)).searchParams.has('businessDate') ? { businessDate: new URL(String(url)).searchParams.get('businessDate') === 'Today' ? '2026-12-07' : new URL(String(url)).searchParams.get('businessDate')! } : {}) }, items: [], nextCursor: null, observedAt: '2026-12-07T00:00:00Z' })
     : fetch(String(url), init) })
 it('shows validated evidence for an empty filtered result through the actual client', async () => {
   const fetch = vi.fn(async (url: string) => {
