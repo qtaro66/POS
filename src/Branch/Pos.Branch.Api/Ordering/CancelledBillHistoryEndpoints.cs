@@ -9,7 +9,7 @@ using Pos.Contracts.Ordering;
 
 namespace Pos.Branch.Api.Ordering;
 
-public static class CancelledBillHistoryEndpoints
+public static partial class CancelledBillHistoryEndpoints
 {
     public static async Task<IResult> DraftPrices(ClaimsPrincipal principal, string commandRequestId, BranchOrderingRuntime runtime, HttpContext context, CancellationToken token)
     {

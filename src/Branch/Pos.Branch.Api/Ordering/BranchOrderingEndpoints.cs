@@ -86,6 +86,14 @@ public static class BranchOrderingEndpoints
             .WithMetadata(new RequestSizeLimitAttribute(0)).WithName("GetCashHistoryDetail");
         group.MapGet("/transaction-history/cash-sales/{requestId}/events", CashHistoryEndpoints.EventsAsync)
             .WithMetadata(new RequestSizeLimitAttribute(0)).WithName("GetCashHistoryEvents");
+        group.MapGet("/transaction-history/cancelled-bills/{commandRequestId}/transfers/{transferRequestId}/print-evidence", CancelledBillHistoryEndpoints.TransferPrint)
+            .WithMetadata(new RequestSizeLimitAttribute(0)).Produces<Pos.Branch.Infrastructure.Sqlite.CancelledTransferPrintEvidence>().WithName("GetCancelledTransferPrint");
+        group.MapGet("/transaction-history/cancelled-bills/{commandRequestId}/transfers/{transferRequestId}/print-jobs/{printJobId}/attempts", CancelledBillHistoryEndpoints.TransferAttempts)
+            .WithMetadata(new RequestSizeLimitAttribute(0)).Produces<Pos.Branch.Infrastructure.Sqlite.CancelledTransferPrintAttempts>().WithName("GetCancelledTransferAttempts");
+        group.MapGet("/transaction-history/cancelled-bills/{commandRequestId}/transfers/{transferRequestId}/print-jobs/{printJobId}/copies", CancelledBillHistoryEndpoints.TransferCopies)
+            .WithMetadata(new RequestSizeLimitAttribute(0)).Produces<Pos.Branch.Infrastructure.Sqlite.CancelledTransferCopiesPage>().WithName("GetCancelledTransferCopies");
+        group.MapGet("/transaction-history/cancelled-bills/{commandRequestId}/transfers/{transferRequestId}/print-jobs/{printJobId}/copies/{copyPrintJobId}/attempts", CancelledBillHistoryEndpoints.TransferCopyAttempts)
+            .WithMetadata(new RequestSizeLimitAttribute(0)).Produces<Pos.Branch.Infrastructure.Sqlite.CancelledTransferCopyAttempts>().WithName("GetCancelledTransferCopyAttempts");
         group.MapGet("/transaction-history/cash-sales/{requestId}/transfers/{commandRequestId}/print-jobs/{printJobId}/copies", CashHistoryEndpoints.TransferCopiesAsync)
             .WithMetadata(new RequestSizeLimitAttribute(0)).Produces<Pos.Branch.Infrastructure.Sqlite.CashTransferCopiesPage>().WithName("GetCashTransferCopies");
         group.MapGet("/transaction-history/cash-sales/{requestId}/transfers/{commandRequestId}/print-jobs/{printJobId}/copies/{copyPrintJobId}/attempts", CashHistoryEndpoints.TransferCopyAttemptsAsync)
