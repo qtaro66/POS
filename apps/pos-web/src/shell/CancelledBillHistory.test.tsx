@@ -30,9 +30,9 @@ function harness() {
       return json({ schemaVersion: 1, branchId: 'BRANCH', asOf: '2026-12-07T02:00:00Z', commandRequestId, tableSessionId: 'SESSION-' + n, source: url.searchParams.get('source'), events: [], nextCursor: null })
     }
     if (url.pathname.endsWith('/cancelled-bills')) {
-      const criteria = normalizeCancelledBillCriteria({ tableId: url.searchParams.get('tableId'), tableSessionId: url.searchParams.get('tableSessionId'), commandRequestId: url.searchParams.get('commandRequestId'), limit: Number(url.searchParams.get('limit')) })
+      const criteria = normalizeCancelledBillCriteria({ tableId: url.searchParams.get('tableId'), tableSessionId: url.searchParams.get('tableSessionId'), commandRequestId: url.searchParams.get('commandRequestId'), limit: Number(url.searchParams.get('limit')), ...(url.searchParams.has('businessDate') ? { businessDate: url.searchParams.get('businessDate') === 'Today' ? '2026-12-07' : url.searchParams.get('businessDate')! } : {}) })
       const items = state.pages ? url.searchParams.has('cursor') ? [receipt(state.mode === 'duplicate' ? 1 : 21)] : Array.from({ length: 20 }, (_, n) => receipt(n + 1)) : criteria.tableId && criteria.tableId !== 'A01' ? [] : [receipt()]
-      return json({ ...page(items, criteria, state.pages && !url.searchParams.has('cursor') ? 'NEXT' : null), ...(state.mode === 'foreign' ? { branchId: 'OTHER' } : {}), ...(state.mode === 'mismatch' ? { criteria: { ...criteria, tableId: 'OTHER' } } : {}) })
+      return json({ ...page(items, criteria, state.pages && !url.searchParams.has('cursor') ? 'NEXT' : null), ...(state.mode === 'midnight' && url.searchParams.has('cursor') ? { observedAt: '2026-12-08T02:00:00Z' } : {}), ...(state.mode === 'dateMismatch' && url.searchParams.has('cursor') ? { criteria: { ...criteria, businessDate: '2026-12-08' } } : {}), ...(state.mode === 'foreign' ? { branchId: 'OTHER' } : {}), ...(state.mode === 'mismatch' ? { criteria: { ...criteria, tableId: 'OTHER' } } : {}) })
     }
     const n = Number(url.pathname.split('/').at(-1)!.split('-').at(-1)); return json({ ...detail(n), ...(state.mode === 'wrongDetail' ? { receipt: { ...receipt(n), approverEmployeeId: 'CHANGED' } } : {}) })
   } })
@@ -77,4 +77,35 @@ it('ignores late list results after switching owner and does not leak old detail
 it('ignores a closed detail request arriving late', async () => {
   const h = harness(); let resolve!: (value: Awaited<ReturnType<typeof h.client.cancelledBillDetail>>) => void; const pending = new Promise<Awaited<ReturnType<typeof h.client.cancelledBillDetail>>>(done => { resolve = done }); vi.spyOn(h.client, 'cancelledBillDetail').mockImplementation(() => pending)
   render(<CancelledBillHistory port={h.client} scopeKey="one" />); fireEvent.click(await screen.findByRole('button', { name: 'ดูบิลยกเลิก ' + id() })); fireEvent.click(await screen.findByRole('button', { name: 'ปิดรายละเอียดบิลยกเลิก' })); await act(async () => { resolve(parseCancelledBillDetail(detail(), scope, id())); await pending }); expect(screen.queryByRole('region', { name: 'รายละเอียดบิลยกเลิก' })).toBeNull()
+})
+
+it('resolves Today from Branch time, omits legacy date criteria and rejects unpinned Today continuation before transport', async () => {
+ const h = harness(), result = await h.client.cancelledBills({ businessDate: 'Today' }); expect(result.criteria.businessDate).toBe('2026-12-07'); expect(h.calls[0].url.searchParams.get('businessDate')).toBe('Today')
+ expect((await h.client.cancelledBills()).criteria.businessDate).toBeUndefined(); expect(h.calls[1].url.searchParams.has('businessDate')).toBe(false)
+ await expect(h.client.cancelledBills({ businessDate: 'Today' }, 'NEXT')).rejects.toThrow(); expect(h.calls).toHaveLength(2)
+})
+it('validates calendar dates and returned captured timestamps against the exact Bangkok day', () => {
+ const criteria = normalizeCancelledBillCriteria({ businessDate: '2026-11-13' }), good = { ...receipt(), committedAt: '2026-11-12T17:00:00Z' }
+ expect(parseCancelledBillPage(page([good], criteria), scope, criteria).items).toHaveLength(1)
+ for (const time of ['2026-11-12T16:59:59.9999999Z', '2026-11-13T17:00:00Z']) expect(() => parseCancelledBillPage(page([{ ...good, committedAt: time }], criteria), scope, criteria)).toThrow()
+ for (const businessDate of ['', 'today', '2026-02-30', '2026-1-01']) expect(() => normalizeCancelledBillCriteria({ businessDate })).toThrow()
+ expect(() => parseCancelledBillPage(page([], criteria), scope, normalizeCancelledBillCriteria({ businessDate: 'Today' }))).toThrow()
+})
+it('defaults UI to Today, applies All and exact-date filters explicitly, and clears back to Branch Today', async () => {
+ const h = harness(); render(<CancelledBillHistory port={h.client} scopeKey="date" />); await screen.findByText('วันธุรกิจที่ใช้: 2026-12-07 · เวลาสาขา Asia/Bangkok'); expect(h.calls[0].url.searchParams.get('businessDate')).toBe('Today')
+ fireEvent.change(screen.getByLabelText('ช่วงวันของบิลยกเลิก'), { target: { value: 'All' } }); expect(h.calls).toHaveLength(1); fireEvent.click(screen.getByRole('button', { name: 'ค้นหาบิลยกเลิก' })); await screen.findByText('วันธุรกิจที่ใช้: ทุกวัน · เวลาสาขา Asia/Bangkok'); expect(h.calls.at(-1)!.url.searchParams.has('businessDate')).toBe(false)
+ fireEvent.change(screen.getByLabelText('ช่วงวันของบิลยกเลิก'), { target: { value: 'Date' } }); fireEvent.change(screen.getByLabelText('วันธุรกิจบิลยกเลิก'), { target: { value: '2026-12-07' } }); fireEvent.click(screen.getByRole('button', { name: 'ค้นหาบิลยกเลิก' })); await screen.findByText('วันธุรกิจที่ใช้: 2026-12-07 · เวลาสาขา Asia/Bangkok'); expect(h.calls.at(-1)!.url.searchParams.get('businessDate')).toBe('2026-12-07')
+ fireEvent.click(screen.getByRole('button', { name: 'ล้างตัวกรองบิลยกเลิก' })); await screen.findByText('วันธุรกิจที่ใช้: 2026-12-07 · เวลาสาขา Asia/Bangkok'); expect(h.calls.at(-1)!.url.searchParams.get('businessDate')).toBe('Today')
+})
+it.each(['midnight', 'dateMismatch'])('pins resolved date and handles %s continuation without broadening or replacing prior rows', async mode => {
+ const h = harness(); h.state.pages = true; h.state.mode = mode; render(<CancelledBillHistory port={h.client} scopeKey="pin" />); fireEvent.click(await screen.findByRole('button', { name: 'อ่านบิลยกเลิกหน้าถัดไป' })); expect(h.calls.at(-1)!.url.searchParams.get('businessDate')).toBe('2026-12-07')
+ if (mode === 'midnight') { await screen.findByRole('button', { name: 'ดูบิลยกเลิก ' + id(21) }); expect(screen.getAllByRole('button', { name: /^ดูบิลยกเลิก / })).toHaveLength(21) }
+ else { await screen.findByText('อ่านหน้าถัดไปไม่ได้ คงผลเดิมไว้ กรุณาอ่านประวัติใหม่'); expect(screen.getAllByRole('button', { name: /^ดูบิลยกเลิก / })).toHaveLength(20) }
+})
+it('rejects an empty specific date locally and retains the previous applied result', async () => {
+ const h = harness(); render(<CancelledBillHistory port={h.client} scopeKey="invalid-date" />); await screen.findByRole('button', { name: 'ดูบิลยกเลิก ' + id() }); fireEvent.change(screen.getByLabelText('ช่วงวันของบิลยกเลิก'), { target: { value: 'Date' } }); fireEvent.click(screen.getByRole('button', { name: 'ค้นหาบิลยกเลิก' })); await screen.findByText('ตรวจวันธุรกิจ รหัสโต๊ะ รอบโต๊ะ หรือคำขอยกเลิกก่อนค้นหา'); expect(h.calls).toHaveLength(1)
+})
+it('discards a delayed Today list after an All-date query replaces it', async () => {
+ const h = harness(); let release!: () => void; const hold = new Promise<void>(resolve => { release = resolve }), read = vi.fn().mockImplementationOnce(async () => { await hold; return page([receipt()], normalizeCancelledBillCriteria({ businessDate: '2026-12-07' })) }).mockResolvedValue(page([receipt(2)]))
+ render(<CancelledBillHistory port={{ ...h.client, cancelledBills: read }} scopeKey="late-date" />); fireEvent.change(screen.getByLabelText('ช่วงวันของบิลยกเลิก'), { target: { value: 'All' } }); fireEvent.click(screen.getByRole('button', { name: 'ค้นหาบิลยกเลิก' })); await screen.findByRole('button', { name: 'ดูบิลยกเลิก ' + id(2) }); await act(async () => { release(); await hold }); expect(screen.queryByRole('button', { name: 'ดูบิลยกเลิก ' + id() })).toBeNull()
 })
