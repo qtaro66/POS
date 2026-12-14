@@ -14,7 +14,7 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
   const response = await route.fetch(), v = await response.json()
   if (result.Case === 'MalformedDate') v.criteria.businessDate = '2000-01-01'
   else if (url.searchParams.has('cursor')) v.observedAt = new Date(Date.parse(v.observedAt) + 86400000).toISOString()
-  await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(v) })
+  await route.fulfill({ response, status: 200, contentType: 'application/json', body: JSON.stringify(v) })
  })
  let release = () => {}, observed, delivered
  if (['LateRead', 'LatePage'].includes(result.Case)) {
@@ -22,7 +22,7 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
   await page.route('**' + path + '?*', async route => {
    if (held || result.Case === 'LatePage' && !new URL(route.request().url()).searchParams.has('cursor')) return route.continue()
    held = true; const response = await route.fetch(), v = await response.json(); saw(); await hold
-   try { await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(v) }) } catch { /* Replacing the date query cancels the old result. */ } finally { done() }
+   try { await route.fulfill({ response, status: 200, contentType: 'application/json', body: JSON.stringify(v) }) } catch { /* Replacing the date query cancels the old result. */ } finally { done() }
   })
  }
  result.Phase = 'history'; const before = fingerprint(), writeCount = writes.length
