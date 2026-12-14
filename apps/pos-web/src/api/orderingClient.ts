@@ -1,3 +1,4 @@
+import { parseTableChangeHistory, tableChangeReference, validateTableChangeQuery, type TableChangeSubject, type TableChangeQuery, type TableChangePage } from './tableChangeHistoryContracts.ts'
 import { parseCancelledTransferCopies, parseCancelledTransferCopyAttempts, parseCancelledTransferCopyItem, validateCancelledTransferCopyQuery, type CancelledTransferCopiesPage, type CancelledTransferCopyAttempts, type CancelledTransferCopyItem, type CancelledTransferCopyQuery } from './cancelledTransferCopyContracts.ts'
 import { parseCancelledTransferPrint, parseCancelledTransferPrintAttempts, validateCancelledTransferPrintReference, validateCancelledTransferPrintQuery, type CancelledTransferPrintEvidence, type CancelledTransferPrintAttempts, type CancelledTransferPrintQuery } from './cancelledTransferPrintContracts.ts'
 import type { CancelledTransferItem } from './cancelledBillTransferContracts.ts'
@@ -481,6 +482,19 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
       const result = await request('/transaction-history/cancelled-bills/' + encodeURIComponent(subject.receipt.command.commandRequestId) + '/transfers/' + encodeURIComponent(transfer.transferRequestId) + '/print-jobs/' + encodeURIComponent(job) + '/copies/' + encodeURIComponent(copy.reprintPrintJobId) + '/attempts?' + parameters, 'GET', undefined, signal)
       if ('reason' in result) return { kind: 'unavailable', reason: result.reason }; if (result.status === 404) return { kind: 'notFound' }; if (result.status !== 200) return { kind: 'unavailable', reason: 'http', httpStatus: result.status }
       try { return { kind: 'ok', value: parseCancelledTransferCopyAttempts(result.body, subject, transfer, parent, job, copy, query) } } catch { return { kind: 'unavailable', reason: 'protocol' } }
+    },
+    async tableChangeHistory(value: TableChangeSubject, query: TableChangeQuery = {}, signal?: AbortSignal): Promise<QueryResult<TableChangePage>> {
+      let subject: TableChangeSubject
+      try {
+        if (value.kind === 'CashSale') subject = { kind: 'CashSale', detail: parseCashHistoryDetail(value.detail, session.branchId, value.detail.transaction.requestId) }
+        else if (value.kind === 'CancelledBill') subject = { kind: 'CancelledBill', detail: parseCancelledBillDetail(value.detail, { ...scope, employeeId: identity.employeeId }, value.detail.receipt.command.commandRequestId) }
+        else throw new Error()
+        tableChangeReference(subject); validateTableChangeQuery(query)
+      } catch { return { kind: 'unavailable', reason: 'protocol' } }
+      const root = tableChangeReference(subject), parameters = new URLSearchParams({ limit: String(query.limit ?? 10) }); if (query.cursor !== undefined) parameters.set('cursor', query.cursor)
+      const result = await request('/transaction-history/' + (subject.kind === 'CashSale' ? 'cash-sales/' : 'cancelled-bills/') + encodeURIComponent(root.requestId) + '/table-changes?' + parameters, 'GET', undefined, signal)
+      if ('reason' in result) return { kind: 'unavailable', reason: result.reason }; if (result.status === 404) return { kind: 'notFound' }; if (result.status !== 200) return { kind: 'unavailable', reason: 'http', httpStatus: result.status }
+      try { return { kind: 'ok', value: parseTableChangeHistory(result.body, subject, query) } } catch { return { kind: 'unavailable', reason: 'protocol' } }
     },
     async cancelledBillTransfers(value: CancelledBillDetail, query: CancelledBillTransferQuery = {}, signal?: AbortSignal): Promise<QueryResult<CancelledTransferPage>> {
       let subject: CancelledBillDetail
