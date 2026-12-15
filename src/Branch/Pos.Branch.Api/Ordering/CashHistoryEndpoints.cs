@@ -73,7 +73,7 @@ public static partial class CashHistoryEndpoints
 
     private static CashHistoryQuery ReadQuery(IQueryCollection values)
     {
-        var allowed = new HashSet<string>(["businessDate", "receiptNumber", "tableSessionId", "paymentMethod", "status", "limit", "cursor", "tableId", "orderBatchId", "employeeId", "storeSessionId", "shiftId"], StringComparer.Ordinal);
+        var allowed = new HashSet<string>(["businessDate", "receiptNumber", "tableSessionId", "paymentMethod", "status", "limit", "cursor", "tableId", "orderBatchId", "employeeId", "storeSessionId", "shiftId", "allDates"], StringComparer.Ordinal);
         if (values.Any(pair => !allowed.Contains(pair.Key) || pair.Value.Count != 1 || string.IsNullOrEmpty(pair.Value[0])))
         {
             throw new ArgumentException("Invalid cash history query.");
@@ -87,7 +87,8 @@ public static partial class CashHistoryEndpoints
         var method = Optional("paymentMethod") ?? "All";
         var status = Optional("status") ?? "All";
         var limit = 20;
-        if ((date is not null && !DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)) ||
+        if ((Optional("allDates") is not null and not "true") || (Optional("allDates") == "true" && date is not null) ||
+            (date is not null && !DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)) ||
             (receipt is not null && (string.IsNullOrWhiteSpace(receipt) || receipt != receipt.Trim() || receipt.Length > 128 || receipt.Any(char.IsControl))) ||
             (session is not null && !Identifier(session)) || (table is not null && !Identifier(table)) ||
             new[] { Optional("employeeId"), Optional("storeSessionId"), Optional("shiftId") }.Any(id => id is not null && !Identifier(id)) ||
@@ -97,7 +98,7 @@ public static partial class CashHistoryEndpoints
         {
             throw new ArgumentException("Invalid cash history query.");
         }
-        return new(date, receipt, session, method, status, limit, Optional("cursor"), table, batch, Optional("employeeId"), Optional("storeSessionId"), Optional("shiftId"));
+        return new(date, receipt, session, method, status, limit, Optional("cursor"), table, batch, Optional("employeeId"), Optional("storeSessionId"), Optional("shiftId"), Optional("allDates") == "true");
     }
 
     private static CashHistoryEventQuery ReadEventQuery(IQueryCollection values)

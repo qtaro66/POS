@@ -22,7 +22,8 @@ internal sealed partial class SqliteTableSessionCommandTransaction
         int Limit, long HighWater, long Before, string? TableId, string? OrderBatchId,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? EmployeeId = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StoreSessionId = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ShiftId = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ShiftId = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool AllDates = false);
     private const string CashHistoryColumns = "sale.rowid,sale.request_id,sale.table_session_id,sale.result_json,job.receipt_number,job.queued_at,sale.bill_snapshot_json";
     private const string CashHistoryJoin = "cash_sales sale LEFT JOIN simulated_cash_receipt_jobs job ON job.branch_id=sale.branch_id AND job.request_id=sale.request_id";
 
@@ -32,6 +33,7 @@ internal sealed partial class SqliteTableSessionCommandTransaction
         ValidateReportId(branchId); RequireClosingReportUtc(now); ArgumentNullException.ThrowIfNull(query);
         if (query.Limit is < 1 or > 50 || query.PaymentMethod is not ("All" or "Cash") || query.Status is not ("All" or "Completed"))
         { throw new ArgumentException("Invalid cash history query."); }
+        if (query.AllDates && query.BusinessDate is not null) throw new ArgumentException("All-date and exact-date scope conflict.");
         if (query.BusinessDate is not null) { ValidateCashHistoryDate(query.BusinessDate); }
         if (query.TableSessionId is not null) { ValidateReportId(query.TableSessionId); }
         if (query.TableId is not null) { ValidateReportId(query.TableId); }
@@ -66,7 +68,7 @@ internal sealed partial class SqliteTableSessionCommandTransaction
         using var read = CreateCommand($"""
             SELECT {CashHistoryColumns} FROM {CashHistoryJoin}
             WHERE sale.branch_id=$branch AND sale.rowid<=$high AND ($before IS NULL OR sale.rowid<$before)
-                AND json_extract(sale.result_json,'$.BusinessDate')=$day
+                AND ($allDates=1 OR json_extract(sale.result_json,'$.BusinessDate')=$day)
                 AND ($employee IS NULL OR json_extract(sale.result_json,'$.EmployeeId')=$employee)
                 AND ($store IS NULL OR json_extract(sale.result_json,'$.StoreSessionId')=$store)
                 AND ($shift IS NULL OR json_extract(sale.result_json,'$.ShiftId')=$shift)
@@ -79,6 +81,7 @@ internal sealed partial class SqliteTableSessionCommandTransaction
             """);
         read.Parameters.AddWithValue("$branch", branchId); read.Parameters.AddWithValue("$high", highWater);
         read.Parameters.AddWithValue("$before", (object?)cursor?.Before ?? DBNull.Value); read.Parameters.AddWithValue("$day", date);
+        read.Parameters.AddWithValue("$allDates", query.AllDates ? 1 : 0);
         read.Parameters.AddWithValue("$receipt", (object?)query.ReceiptNumber ?? DBNull.Value);
         read.Parameters.AddWithValue("$session", (object?)query.TableSessionId ?? DBNull.Value); read.Parameters.AddWithValue("$limit", query.Limit + 1);
         read.Parameters.AddWithValue("$table", (object?)query.TableId ?? DBNull.Value);
@@ -103,11 +106,11 @@ internal sealed partial class SqliteTableSessionCommandTransaction
         {
             rows.RemoveAt(rows.Count - 1);
             next = EncodeCashHistoryCursor(new(2, branchId, schemaCookie, query.BusinessDate, date, query.ReceiptNumber,
-                query.TableSessionId, query.PaymentMethod, query.Status, query.Limit, highWater, rows[^1].Sequence, query.TableId, query.OrderBatchId, query.EmployeeId, query.StoreSessionId, query.ShiftId));
+                query.TableSessionId, query.PaymentMethod, query.Status, query.Limit, highWater, rows[^1].Sequence, query.TableId, query.OrderBatchId, query.EmployeeId, query.StoreSessionId, query.ShiftId, query.AllDates));
         }
         return new(1, branchId, now, date, rows.Select(row => row.Item).ToArray(), next,
             new(query.BusinessDate, query.ReceiptNumber, query.TableSessionId, query.TableId, query.OrderBatchId,
-                query.PaymentMethod, query.Status, query.Limit, query.EmployeeId, query.StoreSessionId, query.ShiftId));
+                query.PaymentMethod, query.Status, query.Limit, query.EmployeeId, query.StoreSessionId, query.ShiftId, query.AllDates));
     }
 
     internal async Task<CashHistoryDetail?> ReadCashHistoryDetailAsync(string branchId, string requestId,
@@ -183,6 +186,11 @@ internal sealed partial class SqliteTableSessionCommandTransaction
                     if (property.ValueKind != JsonValueKind.String) throw new ArgumentException("Invalid cash history cursor.");
                     names.Add(field);
                 }
+            if (document.RootElement.TryGetProperty("AllDates", out var allDates))
+            {
+                if (allDates.ValueKind != JsonValueKind.True) throw new ArgumentException("Invalid cash history cursor.");
+                names.Add("AllDates");
+            }
             if (document.RootElement.ValueKind != JsonValueKind.Object || document.RootElement.EnumerateObject().Count() != names.Count ||
                 document.RootElement.EnumerateObject().Select(property => property.Name).Distinct(StringComparer.Ordinal).Count() != names.Count ||
                 document.RootElement.EnumerateObject().Any(property => !names.Contains(property.Name)))
@@ -193,7 +201,7 @@ internal sealed partial class SqliteTableSessionCommandTransaction
                 cursor.ReceiptNumber != query.ReceiptNumber || cursor.TableSessionId != query.TableSessionId || cursor.PaymentMethod != query.PaymentMethod ||
                 cursor.TableId != query.TableId || cursor.OrderBatchId != query.OrderBatchId ||
                 cursor.EmployeeId != query.EmployeeId || cursor.StoreSessionId != query.StoreSessionId || cursor.ShiftId != query.ShiftId ||
-                cursor.Status != query.Status || cursor.Limit != query.Limit || cursor.Before <= 0 || cursor.HighWater < cursor.Before ||
+                cursor.AllDates != query.AllDates || cursor.Status != query.Status || cursor.Limit != query.Limit || cursor.Before <= 0 || cursor.HighWater < cursor.Before ||
                 (query.BusinessDate is not null && cursor.BusinessDate != query.BusinessDate))
             { throw new ArgumentException("Cash history cursor does not match the query."); }
             return cursor;
