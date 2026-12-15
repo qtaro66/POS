@@ -7,7 +7,9 @@ Authenticated PC only, HTTPS/no-store, zero body. Branch derives from claims. Sa
 staff need no extra PIN/CancelBill permission; owner-only command recovery stays private.
 The finalization is validated before its exact Branch/session snapshots are inspected.
 
-List query keys: limit (default20,1..50), cursor (canonical base64url,1..4096). Detail
+List query keys: limit (default20,1..50), cursor (canonical base64url,1..4096),
+optional exact orderBatchId/orderLineId/productionStationId (canonical, max256,
+case-sensitive, nonempty/trimmed/control-free). These filters combine. Detail
 accepts no query keys. Unknown, duplicate, empty, malformed or mismatching criteria
 fail400. The finalization ID is canonical lowercase UUID-D. Snapshot IDs are trimmed,
 nonempty, maximum1024 and contain no control characters; encode them in the path.
@@ -39,3 +41,32 @@ receipts, outbox or print jobs. Schema50 and permissions remain unchanged.
 
 See architecture0281 for client race guards, synthetic hardware-free coverage and
 D21.3 explicit approval before merge.
+
+## Original-order search criteria
+
+When any new filter is supplied the list additionally returns criteria with exactly
+orderBatchId, orderLineId, productionStationId (strings or null) and limit. Empty
+filtered results include the same evidence. Unfiltered lists omit criteria, retaining
+old seven-field envelopes and v1 nine-field cursor bytes. New nonnull filter fields
+append to the cursor and are omitted otherwise. Changing or removing any filter
+requires a fresh search; a filtered cursor cannot continue an unfiltered query.
+
+Selection uses the original snapshot's batch/station columns and hash-validated
+line membership in the immutable cancellation evidence. Every scanned line-filter
+candidate is proved before membership is considered; matching selected/lookahead
+records retain complete snapshot/quantity/parent proof in one read-only transaction.
+No current catalog, table/session reuse, staff roster or production station state
+reconstructs data. A valid absent match is200/empty; corrupt relevant/scanned proof
+is503 without partial data. Detail/print-evidence/attempt and transfer query
+contracts remain unchanged; order filters cannot be silently dropped there.
+
+The client snapshots supported primitive query fields before awaiting transport,
+including cursor/limit, for both cancelled and cash original-order list reads.
+Unknown/malformed fields fail before transport. Filtered cancelled pages require
+exact scope evidence and captured item membership; missing old-server evidence
+fails closed with no broader retry. UI applies edited fields only on Search, keeps
+applied scope on Refresh/More, clears to the original unfiltered subject and retires
+old list/detail/continuation results when query or subject/owner changes. No extra
+PIN, audit/write, cancellation/reprint/refund or hardware operation is added.
+D21.3 explicit approval is required before merging optional public criteria/cursor
+additions. See architecture0302 for evidence and compatibility limits.

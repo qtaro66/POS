@@ -1,8 +1,9 @@
+// Preserve paging-only scope; original-order filters cannot be dropped on these reads.
 import { isProductionSnapshotId } from './cashHistoryProductionContracts.ts'
 import { isCashHistoryId } from './cashHistoryContracts.ts'
 import { isNoticeCopyCommandId } from './noticeReprintContracts.ts'
 import { isUtcTimestamp } from './printAttentionContracts.ts'
-import { validateCancelledBillOrderQuery, type CancelledBillOrderQuery } from './cancelledBillOrderContracts.ts'
+import { validateCancelledBillPagingQuery as validateCancelledBillOrderQuery, type CancelledBillPagingQuery as CancelledBillOrderQuery } from './cancelledBillOrderContracts.ts'
 import type { CashHistoryDetail } from './cashHistoryContracts.ts'
 export type CashTransferQuery = CancelledBillOrderQuery
 export interface CashTransferOption { optionId: string; displayName: string; quantityPerItem: number }

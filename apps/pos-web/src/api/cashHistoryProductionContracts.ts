@@ -14,8 +14,14 @@ export const isProductionSnapshotId = (v: unknown): v is string => typeof v === 
 const text = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max && !Array.from(v).some(c => { const n = c.charCodeAt(0); return (n < 32 || n >= 127 && n <= 159) && !['\r', '\n', '\t'].includes(c) })
 function invalid(): never { throw new Error('Invalid original production snapshot.') }
 export function validateCashHistoryProductionQuery(q: CashHistoryProductionQuery) {
+  if (!object(q) || Object.keys(q).some(key => !['orderBatchId', 'orderLineId', 'productionStationId', 'limit', 'cursor'].includes(key))) invalid()
   for (const key of ['orderBatchId', 'orderLineId', 'productionStationId'] as const) if (q[key] !== undefined && !isCashHistoryId(q[key])) invalid()
   if (q.limit !== undefined && (!positive(q.limit) || q.limit > 50) || q.cursor !== undefined && !cursor(q.cursor)) invalid()
+}
+export function captureCashHistoryProductionQuery(query: CashHistoryProductionQuery): Readonly<CashHistoryProductionQuery> {
+  validateCashHistoryProductionQuery(query)
+  const value = { orderBatchId: query.orderBatchId, orderLineId: query.orderLineId, productionStationId: query.productionStationId, limit: query.limit, cursor: query.cursor }
+  validateCashHistoryProductionQuery(value); return Object.freeze(value)
 }
 function subject(v: unknown, branchId: string, requestId: string, session?: string): Subject {
   if (!object(v) || v.schemaVersion !== 1 || v.branchId !== branchId || v.cashRequestId !== requestId || !isCashHistoryId(v.tableSessionId) || session !== undefined && v.tableSessionId !== session || !isUtcTimestamp(v.asOf)) invalid()

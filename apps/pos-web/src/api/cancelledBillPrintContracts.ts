@@ -1,5 +1,6 @@
+// Preserve paging-only scope; original-order filters cannot be dropped on these reads.
 import { parseCashHistoryPrintEvidence, parseCashHistoryPrintAttempts, samePrintJobIdentity, type CashHistoryPrintEvidence, type CashHistoryPrintAttemptsPage, type CashHistoryPrintJob } from './cashHistoryPrintContracts.ts'
-import { validateCancelledBillOrderQuery, parseCancelledBillOrderDetail, type CancelledBillOrderQuery, type CancelledBillOrderDetail } from './cancelledBillOrderContracts.ts'
+import { validateCancelledBillPagingQuery as validateCancelledBillOrderQuery, parseCancelledBillOrderDetail, type CancelledBillPagingQuery as CancelledBillOrderQuery, type CancelledBillOrderDetail } from './cancelledBillOrderContracts.ts'
 import type { CancelledBillDetail } from './cancelledBillHistoryContracts.ts'
 export type CancelledBillPrintEvidence = Readonly<Omit<CashHistoryPrintEvidence, 'cashRequestId'>> & { readonly commandRequestId: string }
 export type CancelledBillPrintAttempts = Readonly<Omit<CashHistoryPrintAttemptsPage, 'cashRequestId'>> & { readonly commandRequestId: string }
