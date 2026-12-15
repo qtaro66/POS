@@ -47,7 +47,7 @@ try {
                 try {
                     if ($document.RootElement.ValueKind -ne [Text.Json.JsonValueKind]::Object) { throw 'Invalid runner evidence.' }
                     $names = @($document.RootElement.EnumerateObject() | ForEach-Object Name)
-                    $expected = @('Case', 'State', 'EdgeVersion', 'Phase', 'Assertions', 'ReadOnly')
+                    $expected = @('Case', 'State', 'EdgeVersion', 'Phase', 'Assertions', 'CashHistoryPagingInvariantsPreserved', 'HardwareFree')
                     if ($names.Count -ne $expected.Count -or @($names | Select-Object -Unique).Count -ne $expected.Count -or
                         @($names | Where-Object { $_ -cnotin $expected }).Count) { throw 'Invalid runner fields.' }
                 } finally { $document.Dispose() }
@@ -55,9 +55,9 @@ try {
                 if ($raw.Case -cne $case -or $raw.State -cnotin @('Passed', 'Failed') -or
                     $raw.Phase -isnot [string] -or $raw.Phase -cnotmatch '^[A-Za-z][A-Za-z0-9._-]{0,63}$' -or
                     $raw.Assertions -isnot [long] -or $raw.Assertions -lt 0 -or $raw.Assertions -gt [int]::MaxValue -or
-                    $raw.ReadOnly -isnot [bool]) { throw 'Invalid runner types.' }
+                    $raw.CashHistoryPagingInvariantsPreserved -isnot [bool] -or $raw.HardwareFree -isnot [bool]) { throw 'Invalid runner types.' }
                 $passed = $run.ExitCode -eq 0 -and $raw.State -ceq 'Passed' -and $raw.Phase -ceq 'completed' -and
-                    $raw.Assertions -gt 0 -and $raw.ReadOnly -and
+                    $raw.Assertions -gt 0 -and $raw.CashHistoryPagingInvariantsPreserved -and $raw.HardwareFree -and
                     $raw.EdgeVersion -is [string] -and $raw.EdgeVersion -cmatch '^[1-9][0-9]{0,3}\.[0-9]{1,10}\.[0-9]{1,10}\.[0-9]{1,10}$'
                 $value = [ordered]@{ Case = $case; State = $(if ($passed) { 'Passed' } else { 'Failed' }); Phase = $raw.Phase;
                     Assertions = $raw.Assertions; EdgeVersion = $(if ($passed) { $raw.EdgeVersion } else { $null });

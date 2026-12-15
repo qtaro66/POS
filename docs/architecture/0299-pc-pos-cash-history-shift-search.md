@@ -58,3 +58,6 @@ Searching validates selected/lookahead saved data, not a global database audit.
 Hardware acceptance remains deferred. Back Office/Stock remain outside this scope.
 Antigravity owns push/PR/checks and explicit D21.3 approval before merging public
 contract additions. Local Windows PASS does not imply new remote CI results.
+
+The complete42-case search milestone is available through the
+[unified cash-history acceptance](0301-pc-pos-cash-history-unified-acceptance.md).
