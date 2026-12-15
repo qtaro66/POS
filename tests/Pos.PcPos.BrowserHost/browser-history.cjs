@@ -28,7 +28,7 @@ async function bounded(promise, phase, milliseconds = 30000) {
 }
 
 async function run(dist, caseName) {
-  const result = { Case: caseName, State: 'Failed', EdgeVersion: null, ReadOnly: false, Phase: 'arguments', Assertions: 0 }
+  const result = { Case: caseName, State: 'Failed', EdgeVersion: null, CashHistoryInvariantsPreserved: false, HardwareFree: false, Phase: 'arguments', Assertions: 0 }
   const fixtureId = randomUUID().replaceAll('-', '')
   const directory = join(tmpdir(), 'pc-pos-browser-' + fixtureId)
   const databasePath = join(directory, 'branch.db')
@@ -384,7 +384,7 @@ async function run(dist, caseName) {
       equal(badCache.length, 0, 'history responses use no-store')
       equal(external.length, 0, 'browser fixture remains loopback only')
       equal(pageErrors.length, 0, 'no uncaught browser errors')
-      result.ReadOnly = true; result.State = 'Passed'; result.Phase = 'completed'
+      result.CashHistoryInvariantsPreserved = true; result.HardwareFree = true; result.State = 'Passed'; result.Phase = 'completed'
     }
     await Promise.race([execute(), new Promise((_, reject) => { watchdog = setTimeout(() => reject(new Error('case timeout')), 180000) })])
   } catch {

@@ -59,3 +59,6 @@ No migration/schema/dependency, Back Office/Stock, extra PIN/audit/write, device
 adapter or physical hardware action. Selected/lookahead retained validation is not
 a global database audit or new cryptographic provenance. Antigravity owns push/PR/
 checks and explicit D21.3 approval before merge; local PASS is not remote CI evidence.
+
+The complete42-case search milestone is available through the
+[unified cash-history acceptance](0301-pc-pos-cash-history-unified-acceptance.md).

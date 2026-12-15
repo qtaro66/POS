@@ -15,8 +15,8 @@ function Reject([scriptblock]$Action) {
     try { & $Action | Out-Null } catch { $rejected = $true }
     if (-not $rejected) { throw 'Self-test expected rejection.' }
 }
-function Evidence([string]$Case = 'Flow', [string]$State = 'Passed', $Version = '143.0.3650.139', [bool]$ReadOnly = $true, [int]$Assertions = 12) {
-    return 'HISTORY_RESULT_JSON: ' + (@{ Case = $Case; State = $State; EdgeVersion = $Version; ReadOnly = $ReadOnly; Assertions = $Assertions; Phase = 'Complete' } | ConvertTo-Json -Compress)
+function Evidence([string]$Case = 'Flow', [string]$State = 'Passed', $Version = '143.0.3650.139', [bool]$ReadOnly = $true, [int]$Assertions = 12, [bool]$HardwareFree = $true) {
+    return 'HISTORY_RESULT_JSON: ' + (@{ Case = $Case; State = $State; EdgeVersion = $Version; CashHistoryInvariantsPreserved = $ReadOnly; HardwareFree = $HardwareFree; Assertions = $Assertions; Phase = 'completed' } | ConvertTo-Json -Compress)
 }
 $root = Join-Path ([IO.Path]::GetTempPath()) ('pc-pos-history-wrapper-' + [guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($root)
@@ -36,12 +36,15 @@ try {
     Check 'missing browser version cannot pass' { Equal 1 (ConvertTo-HistoryCaseResult Flow 0 @((Evidence -Version $null)) 1).ExitCode }
     Check 'unknown browser cannot pass' { Equal 1 (ConvertTo-HistoryCaseResult Flow 0 @((Evidence -Version 'unknown')) 1).ExitCode }
     Check 'missing read fingerprint cannot pass' { Equal 1 (ConvertTo-HistoryCaseResult Flow 0 @((Evidence -ReadOnly $false)) 1).ExitCode }
+    Check 'hardware-free declaration required' { Equal 1 (ConvertTo-HistoryCaseResult Flow 0 @((Evidence -HardwareFree $false)) 1).ExitCode }
+    Check 'unfinished phase cannot pass' { Equal 1 (ConvertTo-HistoryCaseResult Flow 0 @((Evidence).Replace('completed', 'Running')) 1).ExitCode }
+    Check 'old raw six-field protocol cannot pass' { Equal 1 (ConvertTo-HistoryCaseResult Flow 0 @('HISTORY_RESULT_JSON: {"Case":"Flow","State":"Passed","EdgeVersion":"143.0.1.2","ReadOnly":true,"Assertions":12,"Phase":"completed"}') 1).ExitCode }
     Check 'zero assertions cannot pass' { Equal 1 (ConvertTo-HistoryCaseResult Flow 0 @((Evidence -Assertions 0)) 1).ExitCode }
     Check 'wrong case cannot pass' { Equal 1 (ConvertTo-HistoryCaseResult Flow 0 @((Evidence -Case 'Reload')) 1).ExitCode }
     Check 'failure result cannot pass' { Equal 1 (ConvertTo-HistoryCaseResult Flow 0 @((Evidence -State 'Failed')) 1).ExitCode }
     Check 'two evidence lines cannot pass' { Equal 1 (ConvertTo-HistoryCaseResult Flow 0 @((Evidence), (Evidence)) 1).ExitCode }
     Check 'duplicate JSON fields cannot pass' {
-        $line = 'HISTORY_RESULT_JSON: {"Case":"Flow","Case":"Flow","State":"Passed","EdgeVersion":"143.0.3650.139","ReadOnly":true,"Assertions":12,"Phase":"Complete"}'
+        $line = 'HISTORY_RESULT_JSON: {"Case":"Flow","Case":"Flow","State":"Passed","EdgeVersion":"143.0.3650.139","CashHistoryInvariantsPreserved":true,"HardwareFree":true,"Assertions":12,"Phase":"completed"}'
         Equal 1 (ConvertTo-HistoryCaseResult Flow 0 @($line) 1).ExitCode
     }
     Check 'valid pass preserves observed version' {

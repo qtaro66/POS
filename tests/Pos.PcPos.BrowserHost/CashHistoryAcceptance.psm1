@@ -54,13 +54,13 @@ function ConvertTo-HistoryCaseResult {
             try {
                 if ($document.RootElement.ValueKind -ne [Text.Json.JsonValueKind]::Object) { throw 'Invalid runner object.' }
                 $names = @($document.RootElement.EnumerateObject() | ForEach-Object Name)
-                $required = @('Case', 'State', 'EdgeVersion', 'ReadOnly', 'Phase', 'Assertions')
+                $required = @('Case', 'State', 'EdgeVersion', 'CashHistoryInvariantsPreserved', 'HardwareFree', 'Phase', 'Assertions')
                 if ($names.Count -ne $required.Count -or @($names | Select-Object -Unique).Count -ne $required.Count -or
                     @($names | Where-Object { $_ -cnotin $required }).Count -gt 0) { throw 'Invalid runner fields.' }
             } finally { $document.Dispose() }
             $raw = $evidence[0].Substring('HISTORY_RESULT_JSON: '.Length) | ConvertFrom-Json -AsHashtable -ErrorAction Stop
             if ($raw -isnot [Collections.IDictionary] -or $raw.Case -cne $Case -or
-                $raw.State -cnotin @('Passed', 'Failed') -or $raw.ReadOnly -isnot [bool] -or
+                $raw.State -cnotin @('Passed', 'Failed') -or $raw.CashHistoryInvariantsPreserved -isnot [bool] -or $raw.HardwareFree -isnot [bool] -or
                 $raw.Assertions -isnot [long] -or $raw.Assertions -lt 0 -or $raw.Assertions -gt [int]::MaxValue -or
                 $raw.Phase -isnot [string] -or $raw.Phase -cnotmatch '^[A-Za-z][A-Za-z0-9._-]{0,63}$' -or
                 ($null -ne $raw.EdgeVersion -and ($raw.EdgeVersion -isnot [string] -or $raw.EdgeVersion -cnotmatch '^[1-9][0-9]{0,3}\.[0-9]{1,10}\.[0-9]{1,10}\.[0-9]{1,10}$'))) {
@@ -69,8 +69,8 @@ function ConvertTo-HistoryCaseResult {
             $version = $raw.EdgeVersion
             $phase = $raw.Phase
             $assertions = [int]$raw.Assertions
-            $readOnly = $raw.ReadOnly
-            $valid = $ExitCode -eq 0 -and $raw.State -ceq 'Passed' -and $readOnly -and
+            $readOnly = $raw.CashHistoryInvariantsPreserved -and $raw.HardwareFree
+            $valid = $ExitCode -eq 0 -and $raw.State -ceq 'Passed' -and $raw.Phase -ceq 'completed' -and $readOnly -and
                 $null -ne $version -and $assertions -gt 0
             if ($ExitCode -eq 0 -and -not $valid) { $phase = 'RunnerProtocol' }
         } catch { $phase = 'RunnerProtocol'; $version = $null; $assertions = 0; $readOnly = $false }
@@ -123,7 +123,7 @@ function Assert-HistoryReport {
             throw 'Invalid history report case.'
         }
         if ($result.ExitCode -eq 0) {
-            if ($result.State -cne 'Passed' -or $result.RunnerExitCode -ne 0 -or -not $result.ReadOnly -or
+            if ($result.State -cne 'Passed' -or $result.Phase -cne 'completed' -or $result.RunnerExitCode -ne 0 -or -not $result.ReadOnly -or
                 $result.EdgeVersion -cnotmatch '^[1-9][0-9]{0,3}\.[0-9]{1,10}\.[0-9]{1,10}\.[0-9]{1,10}$' -or $result.Assertions -lt 1) {
                 throw 'Invalid passing history evidence.'
             }
