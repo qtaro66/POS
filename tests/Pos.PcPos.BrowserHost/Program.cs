@@ -101,7 +101,7 @@ try
         { await DrawerReadinessFixture.SeedAsync(database, branch); }
         if (reprintHistoryFixture) { await KitchenReprintHistoryFixture.SeedAsync(database, branch, SecondEmployee, Employee); }
         if (noticeCopyFixture) { await TransferNoticeBrowserFixture.SeedProfileAsync(database, branch); }
-        if (cancelledEventFixture) { await CancelledBillEventFixture.SeedAsync(database, branch, Employee, SecondEmployee, Environment.GetEnvironmentVariable("POS_BROWSER_CANCELLED_EVENT_PAGING_FIXTURE") == "1", Environment.GetEnvironmentVariable("POS_BROWSER_CANCELLED_ORDER_PAGING_FIXTURE") == "1" ? 23 : Environment.GetEnvironmentVariable("POS_BROWSER_CANCELLED_ORDER_EMPTY_FIXTURE") == "1" ? 0 : 1); }
+        if (cancelledEventFixture) { await CancelledBillEventFixture.SeedAsync(database, branch, Employee, SecondEmployee, Environment.GetEnvironmentVariable("POS_BROWSER_CANCELLED_EVENT_PAGING_FIXTURE") == "1", Environment.GetEnvironmentVariable("POS_BROWSER_CANCELLED_ORDER_PAGING_FIXTURE") == "1" ? 23 : Environment.GetEnvironmentVariable("POS_BROWSER_CANCELLED_ORDER_EMPTY_FIXTURE") == "1" ? 0 : Environment.GetEnvironmentVariable("POS_BROWSER_CANCELLED_ORDER_SEARCH_FIXTURE") == "1" ? 3 : 1); }
         if (Environment.GetEnvironmentVariable("POS_BROWSER_CASH_DATE_SCOPE_CASE") is string cashDateCase)
         { await CashDateScopeFixture.SeedAsync(database, branch, cashDateCase); }
         if (Environment.GetEnvironmentVariable("POS_BROWSER_CASH_SHIFT_SEARCH_CASE") is string cashShiftCase)

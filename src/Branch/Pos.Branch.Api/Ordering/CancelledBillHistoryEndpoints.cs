@@ -96,7 +96,7 @@ public static partial class CancelledBillHistoryEndpoints
         try
         {
             var values = context.Request.Query;
-            if (values.Any(pair => snapshotId is not null || pair.Key is not ("limit" or "cursor") || pair.Value.Count != 1 || string.IsNullOrEmpty(pair.Value[0]))) throw new ArgumentException();
+            if (values.Any(pair => snapshotId is not null || pair.Key is not ("limit" or "cursor" or "orderBatchId" or "orderLineId" or "productionStationId") || pair.Value.Count != 1 || string.IsNullOrEmpty(pair.Value[0]))) throw new ArgumentException();
             string? Read(string key) => values.TryGetValue(key, out var value) ? value[0] : null;
             var limit = 20; if (Read("limit") is string text && !int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out limit)) throw new ArgumentException();
             if (snapshotId is not null)
@@ -104,7 +104,7 @@ public static partial class CancelledBillHistoryEndpoints
                 var detail = await runtime.TableCommands.ReadCancelledBillOrderAsync(identity.BranchId, commandRequestId, snapshotId, runtime.Time.GetUtcNow(), token);
                 return detail is null ? Error(404, "CancelledBillHistoryNotFound") : TypedResults.Ok(detail);
             }
-            var page = await runtime.TableCommands.ReadCancelledBillOrdersAsync(identity.BranchId, commandRequestId, runtime.Time.GetUtcNow(), limit, Read("cursor"), token);
+            var page = await runtime.TableCommands.ReadCancelledBillOrdersAsync(identity.BranchId, commandRequestId, runtime.Time.GetUtcNow(), limit, Read("cursor"), token, new(Read("orderBatchId"), Read("orderLineId"), Read("productionStationId")));
             return page is null ? Error(404, "CancelledBillHistoryNotFound") : TypedResults.Ok(page);
         }
         catch (ArgumentException) { return Error(400, "InvalidCancelledBillHistoryQuery"); }

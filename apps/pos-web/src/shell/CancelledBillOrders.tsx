@@ -1,26 +1,26 @@
 import { CancelledBillPrintEvidence, type CancelledBillPrintPort } from './CancelledBillPrintEvidence.tsx'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { createOrderingClient } from '../api/orderingClient.ts'
 import type { CancelledBillDetail } from '../api/cancelledBillHistoryContracts.ts'
-import { parseCancelledBillOrderPage, parseCancelledBillOrderDetail, type CancelledBillOrderPage, type CancelledBillOrderDetail } from '../api/cancelledBillOrderContracts.ts'
+import { parseCancelledBillOrderPage, parseCancelledBillOrderDetail, type CancelledBillOrderPage, type CancelledBillOrderDetail, type CancelledBillOrderQuery } from '../api/cancelledBillOrderContracts.ts'
 type Port = Pick<ReturnType<typeof createOrderingClient>, 'cancelledBillOrders' | 'cancelledBillOrderDetail'> & Partial<CancelledBillPrintPort>
-function Source({ port, subject }: { port: Port; subject: CancelledBillDetail }) {
+function Source({ port, subject, query }: { port: Port; subject: CancelledBillDetail; query: CancelledBillOrderQuery }) {
   const [owner, setOwner] = useState<Port | null>(null)
   const [page, setPage] = useState<CancelledBillOrderPage | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(true)
   const [detail, setDetail] = useState<CancelledBillOrderDetail | null>(null), [selected, setSelected] = useState<string | null>(null), [detailError, setDetailError] = useState('')
   const alive = useRef(true), lock = useRef(false), nextAbort = useRef<AbortController | null>(null), detailAbort = useRef<AbortController | null>(null), generation = useRef(0), seen = useRef(new Set<string>())
   useEffect(() => {
     alive.current = true; const abort = new AbortController()
-    void port.cancelledBillOrders(subject, {}, abort.signal).then(result => { if (abort.signal.aborted) return; if (result.kind !== 'ok') throw new Error(); setPage(parseCancelledBillOrderPage(result.value, subject, {})); setError(''); seen.current.clear(); lock.current = false; setDetail(null); setSelected(null); setOwner(port); setBusy(false) }).catch(() => { if (!abort.signal.aborted) { setPage(null); setDetail(null); setSelected(null); setError('ยังอ่านออร์เดอร์ของบิลยกเลิกไม่ได้ กรุณาอ่านใหม่'); setOwner(port); setBusy(false) } })
+    void port.cancelledBillOrders(subject, query, abort.signal).then(result => { if (abort.signal.aborted) return; if (result.kind !== 'ok') throw new Error(); setPage(parseCancelledBillOrderPage(result.value, subject, query)); setError(''); seen.current.clear(); lock.current = false; setDetail(null); setSelected(null); setOwner(port); setBusy(false) }).catch(() => { if (!abort.signal.aborted) { setPage(null); setDetail(null); setSelected(null); setError('ยังอ่านออร์เดอร์ของบิลยกเลิกไม่ได้ กรุณาอ่านใหม่'); setOwner(port); setBusy(false) } })
     return () => { alive.current = false; abort.abort(); nextAbort.current?.abort(); detailAbort.current?.abort() }
-  }, [port, subject])
+  }, [port, subject, query])
   async function more() {
     const cursor = page?.nextCursor; if (!page || !cursor || lock.current) return
     lock.current = true; setBusy(true); const abort = new AbortController(); nextAbort.current = abort
     try {
-      const result = await port.cancelledBillOrders(subject, { cursor }, abort.signal); if (!alive.current || abort.signal.aborted) return
-      if (result.kind !== 'ok') throw new Error(); const next = parseCancelledBillOrderPage(result.value, subject, {})
-      if (seen.current.has(cursor) || next.nextCursor === cursor || next.items.some(item => page.items.some(old => old.snapshotId === item.snapshotId))) throw new Error()
+      const result = await port.cancelledBillOrders(subject, { ...query, cursor }, abort.signal); if (!alive.current || abort.signal.aborted) return
+      if (result.kind !== 'ok') throw new Error(); const next = parseCancelledBillOrderPage(result.value, subject, query)
+      if (next.items.length === 0 || seen.current.has(cursor) || next.nextCursor === cursor || next.items.some(item => page.items.some(old => old.snapshotId === item.snapshotId))) throw new Error()
       seen.current.add(cursor); setPage({ ...next, items: [...page.items, ...next.items] })
     } catch { if (alive.current && !abort.signal.aborted) setError('อ่านออร์เดอร์เพิ่มเติมไม่ได้ คงผลเดิมไว้ กรุณาอ่านใหม่') }
     finally { if (nextAbort.current === abort) lock.current = false; if (alive.current && !abort.signal.aborted) setBusy(false) }
@@ -38,7 +38,13 @@ function Source({ port, subject }: { port: Port; subject: CancelledBillDetail })
     {selected && <section aria-label="รายละเอียดออร์เดอร์บิลยกเลิก">{detailError ? <p role="alert">{detailError}</p> : !detail ? <p role="status">กำลังอ่านรายละเอียดออร์เดอร์</p> : <><p>ชุด {detail.snapshot.orderBatchId} · โต๊ะตอนส่ง {detail.snapshot.tableId} · สถานีเดิม {detail.snapshot.productionStationId}</p><p>คำขอเดิม {detail.snapshot.submittedRequestId} · <time dateTime={detail.snapshot.submittedAt}>{detail.snapshot.submittedAt}</time></p><ol>{detail.lines.map(line => <li key={line.orderLineId}><strong className="cash-history-recorded-text">{line.displayName}</strong><p>จำนวนตอนส่ง {line.quantity} · ลำดับเดิม {line.lineSequence} · {line.fulfillmentType === 'DineIn' ? 'ทานที่ร้าน' : 'กลับบ้าน'}</p>{line.options.length > 0 && <ul>{line.options.map((option, index) => <li key={index} className="cash-history-recorded-text">{option.displayName} ×{option.quantityPerItem} ต่อหน่วย</li>)}</ul>}{line.comment !== null && <p className="cash-history-recorded-text">หมายเหตุเดิม: {line.comment}</p>}</li>)}</ol>{port.cancelledBillPrintEvidence && port.cancelledBillPrintAttempts && <CancelledBillPrintEvidence port={port as CancelledBillPrintPort} subject={subject} order={detail} />}</>}</section>}
   </div>
 }
-export function CancelledBillOrders({ port, subject }: { port: Port; subject: CancelledBillDetail }) {
-  const [revision, setRevision] = useState(0)
-  return <section aria-label="ออร์เดอร์ต้นฉบับของบิลยกเลิก"><h4>ออร์เดอร์ต้นฉบับที่บันทึกตอนส่ง</h4><p>อ่านอย่างเดียว เฉพาะออร์เดอร์ที่มีสถานีผลิต ตัวเลือกและหมายเหตุเป็นข้อมูลตอนส่ง จำนวนตอนส่งไม่ใช่จำนวนคงเหลือ และไม่ยืนยันว่าพิมพ์หรือผลิตสำเร็จ</p><button type="button" onClick={() => setRevision(v => v + 1)}>อ่านออร์เดอร์เดิมใหม่</button><Source key={JSON.stringify([subject, revision])} port={port} subject={subject} /></section>
+function Filters({ port, subject }: { port: Port; subject: CancelledBillDetail }) {
+  const [revision, setRevision] = useState(0), [batch, setBatch] = useState(''), [line, setLine] = useState(''), [station, setStation] = useState('')
+  const [query, setQuery] = useState<CancelledBillOrderQuery>({})
+  const draft: CancelledBillOrderQuery = { ...(batch.trim() ? { orderBatchId: batch.trim() } : {}), ...(line.trim() ? { orderLineId: line.trim() } : {}), ...(station.trim() ? { productionStationId: station.trim() } : {}) }
+  const dirty = (['orderBatchId', 'orderLineId', 'productionStationId'] as const).some(key => draft[key] !== query[key])
+  function apply(event: FormEvent) { event.preventDefault(); setQuery(draft); setRevision(v => v + 1) }
+  return <section aria-label="ออร์เดอร์ต้นฉบับของบิลยกเลิก"><h4>ออร์เดอร์ต้นฉบับที่บันทึกตอนส่ง</h4><p>อ่านอย่างเดียว เฉพาะออร์เดอร์ที่มีสถานีผลิต ตัวเลือกและหมายเหตุเป็นข้อมูลตอนส่ง จำนวนตอนส่งไม่ใช่จำนวนคงเหลือ และไม่ยืนยันว่าพิมพ์หรือผลิตสำเร็จ</p><form onSubmit={apply}><label>ชุดออร์เดอร์เดิมของบิลยกเลิก<input maxLength={256} value={batch} onChange={e => setBatch(e.target.value)} /></label><label>รหัสรายการเดิมของบิลยกเลิก<input maxLength={256} value={line} onChange={e => setLine(e.target.value)} /></label><label>สถานีผลิตเดิมของบิลยกเลิก<input maxLength={256} value={station} onChange={e => setStation(e.target.value)} /></label><button type="submit">ค้นหาออร์เดอร์บิลยกเลิก</button><button type="button" onClick={() => { setBatch(''); setLine(''); setStation(''); setQuery({}); setRevision(v => v + 1) }}>ล้างตัวกรองออร์เดอร์บิลยกเลิก</button><button type="button" onClick={() => setRevision(v => v + 1)}>อ่านออร์เดอร์เดิมใหม่</button></form>{dirty && <p role="status">ตัวกรองออร์เดอร์ยังไม่ถูกใช้ ผลลัพธ์ยังเป็นเงื่อนไขเดิม</p>}<p>เงื่อนไขออร์เดอร์ที่ใช้: ชุด {query.orderBatchId ?? 'ทั้งหมด'} · รายการ {query.orderLineId ?? 'ทั้งหมด'} · สถานี {query.productionStationId ?? 'ทั้งหมด'}</p><Source key={JSON.stringify([subject, query, revision])} port={port} subject={subject} query={query} /></section>
 }
+
+export function CancelledBillOrders(props: { port: Port; subject: CancelledBillDetail }) { return <Filters key={JSON.stringify(props.subject)} {...props} /> }
