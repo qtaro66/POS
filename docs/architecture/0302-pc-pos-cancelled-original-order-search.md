@@ -67,3 +67,8 @@ is separate/deferred. D21.3 approval is required before Antigravity merges publi
 optional query/criteria/cursor additions. Antigravity owns push/PR/checks/approved
 merge; local clean native/full verification PASS is required for READY and does not
 claim new remote CI success.
+
+The independent [complete cancelled-history acceptance suite](0303-pc-pos-cancelled-history-unified-acceptance.md)
+now includes these 14 original-order search cases with the 71 original history
+and 27 date/audit cases in one exact-clean 112-case report. Direct wrappers remain
+available for focused diagnosis.
