@@ -73,3 +73,26 @@ pwsh tools/verify.ps1 -Quiet PASS and from remote CI. The .NET720s budget and CI
 15m/30m timeouts remain unchanged. Antigravity owns push/PR/checks/approved merge;
 D21.3 explicit approval is recorded for the native evidence contract and verification
 wiring changes. Back Office/Stock and hardware acceptance remain outside this scope.
+
+## Local guard for malformed evidence fixture construction
+
+PR519 CodeQL reported js/incomplete-sanitization on a negative test that used
+a first-only opening-brace replacement to inject a duplicate JSON root key. The
+fixture now explicitly prepends that duplicate root property to serialized object
+content; it keeps the same rejection test without an escaping-like operation.
+No CodeQL suppression or product behavior change is involved.
+
+Per the repository CI-gap rule, verify.ps1 now runs native-evidence-source after
+Node installation. The focused TypeScript-AST guard checks every tracked/untracked
+nonignored native CJS source for literal first-only structural-metacharacter
+replace calls, including literal computed members and escaped string literals.
+Twelve self-tests cover the original form, doubled braces, formatting/member/escape
+variants, allowed replaceAll/global-regex/key/timestamp operations, comments/string
+data, explicit root construction and parser failure. It reuses the installed
+TypeScript workspace dependency. Ordinary known-key edits stay supported.
+
+This focused source policy supplements [the CodeQL rule](https://codeql.github.com/codeql-query-help/javascript/js-incomplete-sanitization/);
+it does not implement all CodeQL data-flow/regex/escaping checks or certify remote
+CodeQL success. Antigravity must push the correction and check required CI again.
+The original42-case native contract, old report compatibility,720s .NET budget
+and CI timeouts remain unchanged.

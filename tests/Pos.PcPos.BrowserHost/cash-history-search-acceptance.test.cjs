@@ -36,7 +36,9 @@ test('old six-field ReadOnly evidence cannot be promoted to explicit hardware-fr
 })
 test('foreign, duplicate or duplicate-key cash evidence cannot certify one case', () => {
  const e = a.plan()[0], other = a.plan(['History'])[0], good = run(e)
- for (const patch of [{ stdout: run(other).stdout }, { stderr: run(other).stdout }, { stdout: good.stdout + '\n' + good.stdout }, { stdout: good.stdout.replace('{', '{"Case":"Foreign",') }]) assert.equal(a.decode(e, { ...good, ...patch }, 1).State, 'Failed')
+ // Inject a duplicate root property explicitly; this fixture is not an escaping operation.
+ const duplicateKey = e.suite.prefix + '{"Case":"Foreign",' + JSON.stringify(evidence(e)).slice(1)
+ for (const patch of [{ stdout: run(other).stdout }, { stderr: run(other).stdout }, { stdout: good.stdout + '\n' + good.stdout }, { stdout: duplicateKey }]) assert.equal(a.decode(e, { ...good, ...patch }, 1).State, 'Failed')
 })
 test('full cash acceptance builds once and checkpoints every one of42 cases', () => {
  const { report, builds, cases, checkpoints } = fake(); assert.deepEqual(builds, ['PosFixture','BrowserHost']); assert.equal(cases.length, 42); assert.equal(report.State, 'Completed'); assert.equal(report.FullAcceptancePassed, true); assert.equal(report.Assertions, 42 * 9); assert.equal(a.assertReport(report, provenance()), report)

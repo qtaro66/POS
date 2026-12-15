@@ -17,7 +17,7 @@
       2. secret-scan      gitleaks (history + staged changes)
       3. license-headers  reuse lint (once REUSE.toml or LICENSES/ exists)
       4. dotnet-*         restore, format, build (-warnaserror), test (no hardware), vulnerable packages
-      5. node-*           install, lint, typecheck, test, build, contracts:check, audit
+      5. node-*           install, native evidence source guard, lint, typecheck, test, build, contracts:check, audit
 
     A step is SKIPPED only when the component does not exist yet (for example,
     no .sln before the backend is bootstrapped) or when it is listed in -Skip.
@@ -442,6 +442,9 @@ if (Test-Path 'package.json') {
         } else {
             Invoke-Step -Name 'node-install' -Tool 'npm' -Display 'npm ci' -Run { & $exe.npm ci }
         }
+
+        Invoke-Step -Name 'native-evidence-source' -Tool 'node' -Display 'check-native-evidence-fixtures.cjs --self-test' `
+            -Run { & $exe.node tools/check-native-evidence-fixtures.cjs --self-test }
 
         # 'contracts:check' = OpenAPI/schema compatibility check required by D21.1
         foreach ($s in 'lint', 'typecheck', 'test', 'build', 'contracts:check') {
