@@ -11,7 +11,7 @@ async function execute({page,setup,login,api,button,check,rows,fingerprint,resul
  if(['Malformed','SourceFailure','LateRead','PreviousDay','Duration','Privacy'].includes(result.Case)){
   let saw,done,first=true;seen=new Promise(r=>{saw=r});delivered=new Promise(r=>{done=r});const hold=new Promise(r=>{release=r})
   await page.route('**'+path,async route=>{
-   if(!first)return route.continue();first=false
+   if(result.Case==='LateRead'&&!first)return route.continue();first=false
    if(result.Case==='SourceFailure')return route.fulfill({status:503,headers:{'cache-control':'no-store','content-type':'application/json'},body:'{}'})
    const response=await route.fetch(),v=await response.json()
    if(result.Case==='Malformed')v.current.activeShiftId='FOREIGN'
