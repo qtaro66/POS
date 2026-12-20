@@ -7,6 +7,8 @@
 .shell-unavailable h2 { font-size: 26px; margin: 8px 0 20px; }
 .shell-unavailable p + p { margin-top: 12px; color: #586e84; }
 .ordering-main:focus-visible { outline: 3px solid #e95e13; outline-offset: -3px; }
+.current-operator { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.current-operator span { font-size: 0.85em; }
 @media (max-width: 800px) {
   .pos-sidebar { flex-wrap: wrap; }
   .pos-sidebar nav { flex: 1; flex-direction: row; flex-wrap: wrap; gap: 4px; }

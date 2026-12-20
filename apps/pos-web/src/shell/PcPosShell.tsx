@@ -14,12 +14,13 @@ const pages = [
 type PageId = typeof pages[number]['id']
 export type SystemFocusTarget = 'print-attention-title' | 'cloud-outbox-title'
 
-export function PcPosShell({ branchLabel, preview, onLock, children, sidebarStatus, systemPage, homePage, storePage, reportsPage, reportScopeKey, historyPage }: {
+export function PcPosShell({ branchLabel, preview, onLock, children, sidebarStatus, systemPage, homePage, storePage, reportsPage, reportScopeKey, historyPage, operator }: {
   branchLabel: string; preview: boolean; onLock: () => void; children: ReactNode; sidebarStatus?: ReactNode; systemPage?: ReactNode | ((openReports: (target: ReportInvestigationTarget) => void) => ReactNode); storePage?: ReactNode
   homePage?: (openTables: () => void, openSystem: (target?: SystemFocusTarget) => void, openStore: () => void) => ReactNode
   reportsPage?: (request: ReportInvestigationRequest) => ReactNode
   historyPage?: ReactNode
   reportScopeKey?: string
+  operator?: ReactNode
 }) {
   const [navigation, setNavigation] = useState<{ page: PageId; revision: number; target?: string }>({ page: 'tables', revision: 0 })
   const page = navigation.page
@@ -45,7 +46,7 @@ export function PcPosShell({ branchLabel, preview, onLock, children, sidebarStat
     setNavigation(previous => ({ page: 'reports', revision: previous.revision + 1, target: 'closing-report-workspace-title' }))
   }
   return <div className="pos-shell">
-    <header className="pos-topbar"><div><span className="brand-mark" aria-hidden="true">▣</span><strong>{branchLabel}</strong><span className="topbar-divider" /><span>PC POS</span></div>
+    <header className="pos-topbar"><div><span className="brand-mark" aria-hidden="true">▣</span><strong>{branchLabel}</strong><span className="topbar-divider" /><span>PC POS</span>{operator}</div>
       <button className="lock-button" onClick={onLock}>{s.lock}</button></header>
     {preview && <div className="preview-banner" role="note">{s.preview}</div>}
     <div className="pos-layout">
