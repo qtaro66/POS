@@ -1,4 +1,5 @@
 import { HomeStoreOverview } from './HomeStoreOverview.tsx'
+import { CurrentOperator } from './CurrentOperator.tsx'
 import { HomePaymentAttention } from './HomePaymentAttention.tsx'
 import type { HomePaymentTarget } from './homePaymentAttention.ts'
 import { HomeCashSummary } from './HomeCashSummary.tsx'
@@ -16,14 +17,15 @@ import type { FreshnessState } from './dataFreshness.ts'
 import type { SystemFocusTarget } from './PcPosShell.tsx'
 import type { OrderingReadClient } from '../ordering/readController.ts'
 
-export function HomeDashboard({ state, onRefresh, openTables, openSystem, openStore, openPayment, client, freshness, canAdjust }: {
-  state: OrderingReadState; onRefresh: () => void; openTables: (status?: FloorPlanStatus) => void; openSystem: (target?: SystemFocusTarget) => void; openStore?: () => void; openPayment?: (target: HomePaymentTarget) => void; client: OrderingReadClient; freshness: FreshnessState; canAdjust: boolean
+export function HomeDashboard({ state, onRefresh, openTables, openSystem, openStore, openPayment, client, freshness, canAdjust, preview = false }: {
+  state: OrderingReadState; onRefresh: () => void; openTables: (status?: FloorPlanStatus) => void; openSystem: (target?: SystemFocusTarget) => void; openStore?: () => void; openPayment?: (target: HomePaymentTarget) => void; client: OrderingReadClient; freshness: FreshnessState; canAdjust: boolean; preview?: boolean
 }) {
   const ready = state.tablesPhase === 'ready'
   const loading = state.tablesPhase === 'idle' || state.tablesPhase === 'loading'
   return <section className="system-status panel" aria-labelledby="home-dashboard-title">
     <header><div><p className="eyebrow">PC POS</p><h2 id="home-dashboard-title">หน้าหลัก</h2></div>
       <button className="refresh-button" onClick={onRefresh} disabled={loading}>อ่านจำนวนโต๊ะใหม่</button></header>
+    <CurrentOperator client={client} preview={preview} />
     {client.floorPlan ? <HomeFloorPlan read={client.floorPlan} observation={state.tables} openTables={openTables} /> : <><h3>สรุปโต๊ะ</h3>
     <p role="status">{ready ? 'จากรายการโต๊ะที่เปิดอยู่ล่าสุด' : loading ? 'กำลังอ่านรายการโต๊ะ' : 'อ่านรายการโต๊ะไม่ได้'}</p>
     <dl className="system-readings">

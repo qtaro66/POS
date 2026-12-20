@@ -29,6 +29,7 @@ import type { BasketSubmissionResult } from './basketSubmission.ts'
 import { browserFreshnessHost, createDataFreshness, observeDataFreshness } from '../shell/dataFreshness.ts'
 import { DataFreshnessPanel, DataFreshnessSidebar } from '../shell/DataFreshnessPanel.tsx'
 import { HomeDashboard } from '../shell/HomeDashboard.tsx'
+import { CurrentOperator } from '../shell/CurrentOperator.tsx'
 import { currentPaymentTarget } from '../shell/homePaymentAttention.ts'
 
 const money = new Intl.NumberFormat('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 20 })
@@ -134,6 +135,7 @@ export function SentOrdersWorkspace({ client, branchLabel, preview, onLock, reco
       <Totals detail={detail} compact={inSession} /></>}
   </section>
   return <PcPosShell reportScopeKey={reportScope} branchLabel={branchLabel} preview={preview} onLock={onLock}
+    operator={<CurrentOperator client={client} preview={preview} compact />}
     historyPage={canReadHistory ? <CashHistoryWorkspace key={reportScope} port={client} scopeKey={reportScope} /> : undefined}
     reportsPage={canReadReports ? investigation => <ClosingReportWorkspace key={reportScope} port={client}
       scopeKey={reportScope} refreshKey={0} investigation={investigation} /> : undefined}
@@ -148,7 +150,7 @@ export function SentOrdersWorkspace({ client, branchLabel, preview, onLock, reco
         setFloorStatus(undefined); setTableFilter(undefined); setEntry(null)
         void controller.selectSession(target.tableSessionId)
         openTables()
-      }} openSystem={openSystem} openStore={openStore} client={client} freshness={freshnessState} canAdjust={!preview} />}
+      }} openSystem={openSystem} openStore={openStore} client={client} freshness={freshnessState} canAdjust={!preview} preview={preview} />}
     systemPage={openReports => <DataFreshnessPanel state={freshnessState} onRefresh={() => { void freshness.refresh() }} printPort={client} outboxPort={client} replayPort={client} printerPort={client} drawerPort={client} readinessRead={client.branchReadiness} closingReportPort={client} onOpenReports={canReadReports ? openReports : undefined} />}>
         <header className={`page-header ${inSession && ordering ? 'entry-page-header' : ''}`}><div><p className="eyebrow">การขาย / โต๊ะ</p><h2 ref={heading} tabIndex={-1}>{inSession ? s.tableWorkspace : s.sent}</h2></div>
           <div className="page-actions">{recovery && <CommandRecoveryPanel port={recovery} />}<button className="refresh-button" onClick={() => { setFloorRefresh(version => version + 1); void controller.refresh(); void freshness.refresh() }} disabled={state.tablesPhase === 'loading'}>{s.refresh}</button></div></header>
