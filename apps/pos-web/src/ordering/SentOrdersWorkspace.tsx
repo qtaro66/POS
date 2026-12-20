@@ -1,3 +1,5 @@
+import { RegisteredFloorPlan } from '../shell/RegisteredFloorPlan.tsx'
+import type { FloorPlanStatus } from '../api/floorPlanContracts.ts'
 import { PriceOverrideWorkspace } from './PriceOverrideWorkspace.tsx'
 import { CancelBillWorkspace } from './CancelBillWorkspace.tsx'
 import { DiscountWorkspace } from './DiscountWorkspace.tsx'
@@ -99,6 +101,7 @@ export function SentOrdersWorkspace({ client, branchLabel, preview, onLock, reco
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot)
   useEffect(() => { void controller.refresh(); return controller.cancel }, [controller])
   const [floorRefresh, setFloorRefresh] = useState(0)
+  const [floorStatus, setFloorStatus] = useState<FloorPlanStatus>()
   const [tableFilter, setTableFilter] = useState<SessionStatus>()
   const visibleTables = tableFilter ? state.tables.filter(table => table.status === tableFilter) : state.tables
   const [entry, setEntry] = useState<{ owner: typeof controller; sessionId: string } | null>(null)
@@ -138,7 +141,7 @@ export function SentOrdersWorkspace({ client, branchLabel, preview, onLock, reco
         onAccepted={() => { void freshness.refresh() }} port={{ closingReports: client.closingReports, closingReportDetail: client.closingReportDetail, closingReportDelivery: client.closingReportDelivery, closingReportQueueStatus: client.closingReportQueueStatus, storeLifecycleWorkspace: client.storeLifecycleWorkspace, storeShiftClosing: client.storeShiftClosing, storeLifecycleCurrent: client.storeLifecycleCurrent, storeLifecycleCommand: client.storeLifecycleCommand, storeLifecycleRequestStatus: client.storeLifecycleRequestStatus, retireStoreLifecycleRequest: client.retireStoreLifecycleRequest }} /> : undefined}
     sidebarStatus={<DataFreshnessSidebar state={freshnessState} />}
     homePage={(openTables, openSystem) => <HomeDashboard state={state} onRefresh={() => { void controller.refresh(); void freshness.refresh() }}
-      openTables={status => { setTableFilter(status); setEntry(null); openTables() }} openSystem={openSystem} client={client} freshness={freshnessState} canAdjust={!preview} />}
+      openTables={status => { setFloorStatus(status); setTableFilter(status === 'Available' ? undefined : status); setEntry(null); openTables() }} openSystem={openSystem} client={client} freshness={freshnessState} canAdjust={!preview} />}
     systemPage={openReports => <DataFreshnessPanel state={freshnessState} onRefresh={() => { void freshness.refresh() }} printPort={client} outboxPort={client} replayPort={client} printerPort={client} drawerPort={client} readinessRead={client.branchReadiness} closingReportPort={client} onOpenReports={canReadReports ? openReports : undefined} />}>
         <header className={`page-header ${inSession && ordering ? 'entry-page-header' : ''}`}><div><p className="eyebrow">การขาย / โต๊ะ</p><h2 ref={heading} tabIndex={-1}>{inSession ? s.tableWorkspace : s.sent}</h2></div>
           <div className="page-actions">{recovery && <CommandRecoveryPanel port={recovery} />}<button className="refresh-button" onClick={() => { setFloorRefresh(version => version + 1); void controller.refresh(); void freshness.refresh() }} disabled={state.tablesPhase === 'loading'}>{s.refresh}</button></div></header>
@@ -164,6 +167,8 @@ export function SentOrdersWorkspace({ client, branchLabel, preview, onLock, reco
         {inSession && ordering ? <OrderEntryWorkspace port={ordering} sessionId={state.selectedSessionId!} sent={sentPanel} onAccepted={outcome => {
           setReceipt({ owner: client, outcome }); void controller.refresh(); void freshness.refresh()
         }} /> : <div className={inSession ? 'session-ordering-panels' : 'ordering-panels'}>
+          {!inSession && <div className="floor-plan-column">
+          {!inSession && client.floorPlan && <RegisteredFloorPlan read={client.floorPlan} observation={state.tables} status={floorStatus} onStatus={value => { setFloorStatus(value); setTableFilter(value === 'Available' ? undefined : value) }} />}
           {!inSession && <section key="tables" className="table-panel panel" aria-labelledby="table-list-heading"><header><h2 id="table-list-heading">{s.tables}{state.tablesPhase === 'ready' && ` (${visibleTables.length})`}</h2><p>{s.partialFloorPlan}</p>
             {tableFilter && <p>สถานะ: {sessionLabels[tableFilter]} <button className="refresh-button" onClick={() => setTableFilter(undefined)}>แสดงโต๊ะที่เปิดอยู่ทั้งหมด</button></p>}</header>
             {(state.tablesPhase === 'idle' || state.tablesPhase === 'loading') && <p className="empty-state" role="status">{s.loadingTables}</p>}
@@ -180,6 +185,7 @@ export function SentOrdersWorkspace({ client, branchLabel, preview, onLock, reco
             await controller.refresh()
             await controller.selectSession(sessionId)
           }} />}
+          </div>}
           {sentPanel}
           {inSession && <section key="menu" className="menu-unavailable panel" aria-labelledby="menu-placeholder-heading">
             <h2 id="menu-placeholder-heading">{s.menu}</h2><p role="status">{s.menuUnavailable}</p>

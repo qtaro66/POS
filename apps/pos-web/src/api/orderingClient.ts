@@ -1,3 +1,4 @@
+import { parseFloorPlan, type FloorPlan } from './floorPlanContracts.ts'
 import { parseTableChangeCopies, parseTableChangeCopyAttempts, parseTableChangeCopyItem, validateTableChangeCopyQuery, type TableChangeCopiesPage, type TableChangeCopyAttempts, type TableChangeCopyItem, type TableChangeCopyQuery } from './tableChangeCopyContracts.ts'
 import { parseTableChangePrint, parseTableChangePrintAttempts, validateTableChangePrintReference, validateTableChangePrintQuery, type TableChangePrintEvidence, type TableChangePrintAttempts, type TableChangePrintQuery } from './tableChangePrintContracts.ts'
 import type { TableChangeItem } from './tableChangeHistoryContracts.ts'
@@ -1180,6 +1181,12 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
         }
         return result
       } catch { return { reason: 'protocol' as const } }
+    },
+    async floorPlan(signal?: AbortSignal): Promise<QueryResult<FloorPlan>> {
+      const result = await request('/floor-plan', 'GET', undefined, signal)
+      if ('reason' in result) return { kind: 'unavailable', reason: result.reason }
+      if (result.status !== 200) return { kind: 'unavailable', reason: 'http', httpStatus: result.status }
+      try { return { kind: 'ok', value: parseFloorPlan(result.body) } } catch { return { kind: 'unavailable', reason: 'protocol' } }
     },
     async availableTables(signal?: AbortSignal) {
       const result = await request('/floor-plan', 'GET', undefined, signal)

@@ -89,6 +89,11 @@ try
 
         List<RegistryTable> fixtureTables = [new("A01", "Browser table A01", "Test zone", 1), new("A02", "Browser table A02", "Test zone", 2)];
         if (transferChainFixture) fixtureTables.Add(new("A03", "Browser table A03", "Test zone", 3));
+        if (Environment.GetEnvironmentVariable("POS_BROWSER_HOME_FLOOR_CASE") is string floorCase)
+        {
+            if (floorCase == "Empty") fixtureTables.Clear();
+            else { fixtureTables.Add(new("A03", "Browser table A03", "Other zone", 3)); fixtureTables.Add(new("A04", "Browser table A04", null, 4)); }
+        }
         await new SqliteTableRegistryStore(database).ApplyAsync(
             new TableRegistry(1, branch, "TEST", fixtureTables.ToArray()),
             CancellationToken.None);
