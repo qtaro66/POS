@@ -7,17 +7,18 @@ const fields = [
   ['completed', 'เสร็จแล้ว'], ['notApplicable', 'ไม่มีกระบวนการผลิต'],
 ] as const
 
-export function CancellationProductionForm({ entry, record, onSaved, confirming = false }: {
+export function CancellationProductionForm({ entry, record, onSaved, confirming = false, disabled = false }: {
   entry: CancellationQueueEntry
   record: NonNullable<OrderingReadClient['recordCancellationProduction' | 'confirmCancellation']>
   confirming?: boolean
   onSaved: () => void
+  disabled?: boolean
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy) return
+    if (busy || disabled) return
     const data = new FormData(event.currentTarget)
     const lines = entry.lines.map((line, index): ProductionCheck => ({
       orderLineId: line.orderLineId,
@@ -47,7 +48,7 @@ export function CancellationProductionForm({ entry, record, onSaved, confirming 
     }
   }
   return <form onSubmit={event => { void submit(event) }}>
-    {entry.lines.map((line, index) => <fieldset key={line.orderLineId} disabled={busy}>
+    {entry.lines.map((line, index) => <fieldset key={line.orderLineId} disabled={busy || disabled}>
       <legend>{line.displayName} × {line.requestedQuantity}</legend>
       {fields.map(([key, label]) => <label key={key}>{label}
         <input type="number" name={index + '-' + key} defaultValue={0} min={0}
@@ -55,6 +56,6 @@ export function CancellationProductionForm({ entry, record, onSaved, confirming 
       </label>)}
     </fieldset>)}
     {error && <p role="alert">{error}</p>}
-    <button className="refresh-button" disabled={busy}>{confirming ? 'ยืนยันการยกเลิก' : 'บันทึกผลตรวจ'}</button>
+    <button className="refresh-button" disabled={busy || disabled}>{confirming ? 'ยืนยันการยกเลิก' : 'บันทึกผลตรวจ'}</button>
   </form>
 }

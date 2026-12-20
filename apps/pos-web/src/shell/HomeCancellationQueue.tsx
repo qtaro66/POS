@@ -1,96 +1,59 @@
 import { CancellationProductionForm } from './CancellationProductionForm.tsx'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { OrderingReadClient } from '../ordering/readController.ts'
-import type { CancellationQueueEntry } from '../api/orderingClient.ts'
+import type { CancellationQueueEntry, QueryResult } from '../api/orderingClient.ts'
+import { captureCancellationQueue } from '../api/cancellationQueueContracts.ts'
 
-const labels = {
-  CancellationRequested: 'รอตรวจสอบ',
-  ProductionStatusChecking: 'กำลังตรวจสอบการผลิต',
-  StatusRecorded: 'บันทึกผลตรวจแล้ว',
+const labels={CancellationRequested:'รอตรวจสอบ',ProductionStatusChecking:'กำลังตรวจสอบการผลิต',StatusRecorded:'บันทึกผลตรวจแล้ว'}
+type Props={read:NonNullable<OrderingReadClient['cancellationQueue']>;queueInspection?:OrderingReadClient['queueCancellationInspection'];recordProduction?:OrderingReadClient['recordCancellationProduction'];rejectCancellation?:OrderingReadClient['rejectCancellation'];confirmCancellation?:OrderingReadClient['confirmCancellation'];onLock?:()=>void}
+const unavailable=()=>({kind:'unavailable' as const,reason:'protocol' as const})
+
+export function HomeCancellationQueue(props:Props){
+  const ports=[props.read,props.queueInspection,props.recordProduction,props.rejectCancellation,props.confirmCancellation]
+  const[owner,setOwner]=useState({ports,revision:0})
+  if(ports.some((port,index)=>port!==owner.ports[index]))setOwner({ports,revision:owner.revision+1})
+  return <OwnedQueue key={owner.revision} {...props}/>
 }
 
-export function HomeCancellationQueue({ read, queueInspection, recordProduction, rejectCancellation, confirmCancellation }: {
-  read: NonNullable<OrderingReadClient['cancellationQueue']>
-  confirmCancellation?: OrderingReadClient['confirmCancellation']
-  rejectCancellation?: OrderingReadClient['rejectCancellation']
-  recordProduction?: OrderingReadClient['recordCancellationProduction']
-  queueInspection?: OrderingReadClient['queueCancellationInspection']
-}) {
-  const [queue, setQueue] = useState<readonly CancellationQueueEntry[] | null>()
-  const [printing, setPrinting] = useState(false)
-  const [printMessage, setPrintMessage] = useState<string>()
-  const [refresh, setRefresh] = useState(0)
-  useEffect(() => {
-    const controller = new AbortController()
-    async function load() {
-      try {
-        const result = await read(controller.signal)
-        if (!controller.signal.aborted) setQueue(result.kind === 'ok' ? result.value : null)
-      } catch {
-        if (!controller.signal.aborted) setQueue(null)
-      }
-    }
-    void load()
-    return () => controller.abort()
-  }, [read, refresh])
-
-  async function print(id: string) {
-    if (!queueInspection || printing) return
-    setPrinting(true)
-    setPrintMessage(undefined)
-    try {
-      const result = await queueInspection(id)
-      setPrintMessage(result.kind === 'ok' ? 'เพิ่มใบตรวจสอบเข้าคิวพิมพ์แล้ว' : 'ยืนยันการเข้าคิวพิมพ์ไม่ได้')
-      setRefresh(value => value + 1)
-    } catch {
-      setPrintMessage('ยืนยันการเข้าคิวพิมพ์ไม่ได้')
-    } finally {
-      setPrinting(false)
-    }
+function OwnedQueue({read,queueInspection,recordProduction,rejectCancellation,confirmCancellation,onLock}:Props){
+  const[queue,setQueue]=useState<readonly CancellationQueueEntry[]|null>(),[busy,setBusy]=useState(false),[message,setMessage]=useState<string>(),[revision,setRevision]=useState(0)
+  const[rejection,setRejection]=useState<CancellationQueueEntry>(),dialog=useRef<HTMLDialogElement>(null)
+  const alive=useRef(true),inFlight=useRef(false),snapshot=useRef<readonly CancellationQueueEntry[]|null|undefined>(undefined)
+  useEffect(()=>{alive.current=true;return()=>{alive.current=false;snapshot.current=undefined}},[])
+  useEffect(()=>{const abort=new AbortController();void read(abort.signal).then(result=>{
+    if(abort.signal.aborted)return
+    const value=result.kind==='ok'?captureCancellationQueue(result.value):null
+    snapshot.current=value;setQueue(value)
+  }).catch(()=>{if(!abort.signal.aborted){snapshot.current=null;setQueue(null)}});return()=>abort.abort()},[read,revision])
+  useEffect(()=>{const modal=dialog.current;if(rejection&&modal&&!modal.open)modal.showModal();return()=>{if(modal?.open)modal.close()}},[rejection])
+  function reload(){snapshot.current=undefined;setQueue(undefined);setRejection(undefined);setRevision(n=>n+1)}
+  async function run<T>(entry:CancellationQueueEntry,task:()=>Promise<QueryResult<T>>,success:string):Promise<QueryResult<T>>{
+    if(!alive.current||inFlight.current||!snapshot.current?.includes(entry))return unavailable()
+    inFlight.current=true;setBusy(true);setMessage(undefined)
+    try{const result=await task();if(alive.current){setMessage(result.kind==='ok'?success:'ยังยืนยันผลไม่ได้ กรุณาอ่านคิวใหม่');reload()}return result}
+    catch{if(alive.current){setMessage('ยังยืนยันผลไม่ได้ กรุณาอ่านคิวใหม่');reload()}return unavailable()}
+    finally{inFlight.current=false;if(alive.current)setBusy(false)}
   }
-
-  async function reject(id: string) {
-    if (!rejectCancellation || printing || !window.confirm('ปฏิเสธคำขอยกเลิกและคงรายการอาหารไว้หรือไม่?')) return
-    setPrinting(true)
-    try {
-      const result = await rejectCancellation(id)
-      setPrintMessage(result.kind === 'ok' ? 'ปฏิเสธคำขอแล้ว' : 'ยืนยันการปฏิเสธคำขอไม่ได้')
-      setRefresh(value => value + 1)
-    } catch {
-      setPrintMessage('ยืนยันการปฏิเสธคำขอไม่ได้')
-    } finally {
-      setPrinting(false)
-    }
-  }
-
-  return <section aria-labelledby="cancellation-queue-title">
-    <h3 id="cancellation-queue-title">คำขอยกเลิกรายการ</h3>
-    <button className="refresh-button" onClick={() => { setQueue(undefined); setRefresh(value => value + 1) }}>อ่านคิวใหม่</button>
-    <p role="status">{queue === undefined ? 'กำลังอ่านคิว' : queue === null ? 'อ่านคิวไม่ได้' : queue.length ? 'มีคำขอรอดำเนินการ' : 'ไม่มีคำขอค้าง'}</p>
-    {printMessage && <p role="status">{printMessage}</p>}
-    {!!queue?.length && <ul>{queue.map(entry => <li key={entry.cancellationRequestId}>
-      {typeof entry.reason === 'string' && <p>เหตุผล: {entry.reason}</p>}
+  return <section aria-labelledby="cancellation-queue-title"><h3 id="cancellation-queue-title">คำขอยกเลิกรายการ</h3>
+    <button type="button" className="refresh-button" disabled={busy} onClick={reload}>อ่านคิวใหม่</button>
+    <p role="status">{queue===undefined?'กำลังอ่านคิว':queue===null?'อ่านคิวไม่ได้':queue.length?'มีคำขอรอดำเนินการ':'ไม่มีคำขอค้าง'}</p>
+    {message&&<p role="status">{message}</p>}
+    {busy&&<p role="status">กำลังดำเนินการคำขอ</p>}
+    {!!queue?.length&&<ul>{queue.map(entry=><li key={entry.cancellationRequestId}>
+      {typeof entry.reason==='string'&&<p>เหตุผล: {entry.reason}</p>}
       <strong>{entry.tableSessionId}</strong> · {labels[entry.status]}
-      {queueInspection && entry.status === 'CancellationRequested' && entry.lines.length > 0 &&
-        <button className="refresh-button" disabled={printing} onClick={() => { void print(entry.cancellationRequestId) }}>
-          พิมพ์ใบตรวจสอบ
-        </button>}
-      {recordProduction && entry.status === 'ProductionStatusChecking' && entry.lines.length > 0 &&
-        <CancellationProductionForm entry={entry} record={recordProduction} onSaved={() => {
-          setPrintMessage('บันทึกผลตรวจแล้ว')
-          setRefresh(value => value + 1)
-        }} />}
-      {confirmCancellation && entry.canConfirm && entry.status === 'StatusRecorded' && entry.lines.length > 0 &&
-        entry.lines.every(line => line.checked) &&
-        <CancellationProductionForm key="confirm" entry={entry} record={confirmCancellation} confirming onSaved={() => {
-          setPrintMessage('ยืนยันการยกเลิกแล้ว')
-          setRefresh(value => value + 1)
-        }} />}
-      {rejectCancellation && entry.status === 'StatusRecorded' &&
-        <button className="refresh-button" disabled={printing} onClick={() => { void reject(entry.cancellationRequestId) }}>
-          ปฏิเสธคำขอยกเลิก
-        </button>}
-      <ul>{entry.lines.map(line => <li key={line.orderLineId}>{line.displayName} × {line.requestedQuantity}</li>)}</ul>
+      {queueInspection&&entry.status==='CancellationRequested'&&entry.lines.length>0&&<button type="button" className="refresh-button" disabled={busy} onClick={()=>{void run(entry,()=>queueInspection(entry.cancellationRequestId),'เพิ่มใบตรวจสอบเข้าคิวพิมพ์แล้ว')}}>พิมพ์ใบตรวจสอบ</button>}
+      {recordProduction&&entry.status==='ProductionStatusChecking'&&entry.lines.length>0&&<CancellationProductionForm entry={entry} disabled={busy} record={(id,lines)=>id===entry.cancellationRequestId?run(entry,()=>recordProduction(id,lines),'บันทึกผลตรวจแล้ว'):Promise.resolve(unavailable())} onSaved={()=>{}}/>}
+      {confirmCancellation&&entry.canConfirm&&entry.status==='StatusRecorded'&&entry.lines.length>0&&entry.lines.every(line=>line.checked)&&<CancellationProductionForm key="confirm" entry={entry} disabled={busy} confirming record={(id,lines)=>id===entry.cancellationRequestId?run(entry,()=>confirmCancellation(id,lines),'ยืนยันการยกเลิกแล้ว'):Promise.resolve(unavailable())} onSaved={()=>{}}/>}
+      {rejectCancellation&&entry.status==='StatusRecorded'&&<button type="button" className="refresh-button" disabled={busy} onClick={()=>{if(snapshot.current?.includes(entry))setRejection(entry)}}>ปฏิเสธคำขอยกเลิก</button>}
+      <ul>{entry.lines.map(line=><li key={line.orderLineId}>{line.displayName} × {line.requestedQuantity}</li>)}</ul>
     </li>)}</ul>}
+    {rejection&&<dialog ref={dialog} aria-labelledby="reject-cancellation-title" onCancel={event=>{if(inFlight.current)event.preventDefault();else setRejection(undefined)}}>
+      <h4 id="reject-cancellation-title">ยืนยันปฏิเสธคำขอยกเลิก</h4><p>ปฏิเสธคำขอยกเลิกและคงรายการอาหารไว้หรือไม่?</p>
+      <p>รอบโต๊ะ {rejection.tableSessionId} · คำขอ {rejection.cancellationRequestId}</p>
+      {onLock&&<button type="button" className="refresh-button" aria-label="ล็อกหน้าจอจากหน้าต่างปฏิเสธคำขอ" onClick={onLock}>ล็อกหน้าจอ</button>}
+      <button type="button" className="refresh-button" disabled={busy} onClick={()=>setRejection(undefined)}>กลับ</button>
+      <button type="button" className="refresh-button" disabled={busy} onClick={()=>{if(rejectCancellation&&rejection.status==='StatusRecorded')void run(rejection,()=>rejectCancellation(rejection.cancellationRequestId),'ปฏิเสธคำขอแล้ว')}}>ยืนยันปฏิเสธคำขอ</button>
+    </dialog>}
   </section>
 }

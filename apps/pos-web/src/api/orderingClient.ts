@@ -44,6 +44,7 @@ import { isClosingReportId, validateClosingReportQuery, parseClosingReportPage, 
 import { parseClosingReportQueueStatus, type ClosingReportQueueStatus } from './closingReportContracts.ts'
 import { parseStoreLifecycle, parseStoreLifecycleRecovery, parseStoreWorkspace, parseStoreShiftEntry, type StoreWorkspace, type StoreShiftEntry, type StoreLifecycleCommand, type StoreLifecycleState } from './storeLifecycleContracts.ts'
 import { parseSoldOutPage, soldOutAdjustmentOutcome, type SoldOutAdjustment, type SoldOutAdjustmentOutcome, type SoldOutPage } from './soldOutContracts.ts'
+import { captureCancellationQueue } from './cancellationQueueContracts.ts'
 import type { ActiveTables, CommandResponse, MenuItem, OrderLine, OrderOption, SessionDetail, SessionMenu } from './orderingContracts.ts'
 import { validateCashCommandArguments, parseCashSaleResult, isCashSaleRejection } from './cashSaleContracts.ts'
 import { isPrintAttentionCursor, isUtcTimestamp, parsePrintAttentionPage, type PrintAttentionPage } from './printAttentionContracts.ts'
@@ -757,15 +758,11 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
       if ('reason' in result) return { kind: 'unavailable', reason: result.reason }
       if (result.status !== 200) return { kind: 'unavailable', reason: 'http', httpStatus: result.status }
       const body = result.body
-      if (!record(body) || body.schemaVersion !== 1 || !Array.isArray(body.requests) ||
-          !body.requests.every(entry => record(entry) && id(entry.cancellationRequestId) && id(entry.tableSessionId) &&
-            ['CancellationRequested', 'ProductionStatusChecking', 'StatusRecorded'].includes(String(entry.status)) &&
-            Array.isArray(entry.lines) && entry.lines.every(line => record(line) && id(line.orderLineId) &&
-              typeof line.displayName === 'string' && typeof line.requestedQuantity === 'number' &&
-              Number.isSafeInteger(line.requestedQuantity) && line.requestedQuantity > 0))) {
+      if (!record(body) || body.schemaVersion !== 1 || (body.canConfirm !== undefined && typeof body.canConfirm !== 'boolean')) {
         return { kind: 'unavailable', reason: 'protocol' }
       }
-      return { kind: 'ok', value: (body.requests as CancellationQueueEntry[]).map(entry => ({ ...entry, canConfirm: body.canConfirm === true })) }
+      const entries = captureCancellationQueue(body.requests, body.canConfirm === true)
+      return entries ? { kind: 'ok', value: entries } : { kind: 'unavailable', reason: 'protocol' }
     },
     async branchReadiness(signal?: AbortSignal): Promise<QueryResult<{ checkedAt: string; orderingDatabaseReady: boolean }>> {
       const result = await request('/branch-readiness', 'GET', undefined, signal)

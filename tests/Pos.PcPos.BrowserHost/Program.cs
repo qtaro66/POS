@@ -105,6 +105,8 @@ try
                 await HomeStoreOverviewFixture.SeedAsync(database, branch, Employee, homeStoreCase);
             if (Environment.GetEnvironmentVariable("POS_BROWSER_HOME_PAYMENT_FIXTURE") == "1")
                 await HomePaymentAttentionFixture.SeedAsync(database, branch, Employee);
+            if (Environment.GetEnvironmentVariable("POS_BROWSER_HOME_CANCELLATION_CASE") is string cancellationCase)
+                await HomeCancellationFixture.SeedAsync(database, branch, Employee, cancellationCase);
         }
         if (historyFixture && Environment.GetEnvironmentVariable("POS_BROWSER_DRAWER_READINESS_FIXTURE") == "1")
         { await DrawerReadinessFixture.SeedAsync(database, branch); }
@@ -180,6 +182,12 @@ try
     builder.Configuration["BranchPairing:ServiceOrigin"] = origin;
     builder.Configuration["BranchOrdering:EnableCashSaleTest"] = "true";
     builder.Configuration["BranchOrdering:EnableManualDrawerQueue"] = drawerQueueFixture.ToString();
+    if (Environment.GetEnvironmentVariable("POS_BROWSER_HOME_CANCELLATION_CASE") is not null)
+    {
+        if (!historyFixture) throw new InvalidOperationException("Home cancellation test requires isolated history setup.");
+        builder.Configuration["BranchOrdering:EnableCancellationConfirmation"] = "true";
+        builder.Configuration["BranchOrdering:UntrackedCancellationItems:" + branch + ":0"] = "ITEM-1";
+    }
     builder.Services.AddSingleton<IBranchEmployeePinValidator>(new FixturePinValidator(branch, Employee, pin, SecondEmployee, SecondPin));
     builder.Services.AddBranchDeviceAuthentication(builder.Configuration);
     builder.Services.AddBranchEmployeeSessions(builder.Configuration);
