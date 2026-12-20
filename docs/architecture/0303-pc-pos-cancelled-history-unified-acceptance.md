@@ -97,9 +97,29 @@ Native evidence is additional to mandatory clean-final `pwsh tools/verify.ps1 -Q
 PASS and separate from remote CI/CodeQL. This suite certifies the covered synthetic
 history fixtures, not all POS features, physical devices, production databases,
 a global database audit or one continuous transaction across every evidence type.
-No product API, payment/permission/business rule, DB schema/migration, dependency,
+No product API, payment/permission/business rule, DB schema/migration,
 shared engine, existing timeout or 720s .NET budget is changed. The only test wiring
 change adds these protocol tests to the normal POS test command. D21.3 approval
 before merge covers the new machine-readable acceptance identity and verification
 wiring. Antigravity owns push/PR/checks/approved merge; Back Office/Stock and physical
 hardware acceptance remain separate.
+
+## Vite advisory correction for PR522
+
+The original clean local gate recorded a passing node-audit. Current npm advisory
+data reports [GHSA-p4f5-76q4-ffq7](https://github.com/advisories/GHSA-p4f5-76q4-ffq7).
+Both CI verify platforms subsequently failed the existing node-audit step on the
+locked Vite 8.3.4. Pin Vite 8.3.7, the patched 8.3 release, in POS, Mobile and
+Back Office workspace devDependencies and regenerate the shared lockfile. This
+keeps every frontend consumer on the same patched toolchain, including Vitest.
+Vite requires the updated Rolldown 1.2 patch line and PostCSS; their generated
+transitive/native optional bindings are included in the lockfile. Other direct
+dependency versions and application features are unchanged.
+
+A clean npm ci and npm audit must pass; full repository verification still runs
+the unchanged npm audit --audit-level=high command. The existing check now reproduces
+the CI failure with current advisory data, so no duplicate hardcoded version
+check, audit suppression or threshold/budget change is added. Build all workspaces
+and regenerate complete112 native evidence on the corrected clean final commit;
+round1 native/full reports are retained only as prior evidence. Dependency/security
+changes also require D21.3 approval before Antigravity merges.
