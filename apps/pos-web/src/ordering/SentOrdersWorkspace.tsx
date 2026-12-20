@@ -29,6 +29,7 @@ import type { BasketSubmissionResult } from './basketSubmission.ts'
 import { browserFreshnessHost, createDataFreshness, observeDataFreshness } from '../shell/dataFreshness.ts'
 import { DataFreshnessPanel, DataFreshnessSidebar } from '../shell/DataFreshnessPanel.tsx'
 import { HomeDashboard } from '../shell/HomeDashboard.tsx'
+import { currentPaymentTarget } from '../shell/homePaymentAttention.ts'
 
 const money = new Intl.NumberFormat('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 20 })
 const clock = new Intl.DateTimeFormat('th-TH', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Bangkok' })
@@ -141,7 +142,13 @@ export function SentOrdersWorkspace({ client, branchLabel, preview, onLock, reco
         onAccepted={() => { void freshness.refresh() }} port={{ closingReports: client.closingReports, closingReportDetail: client.closingReportDetail, closingReportDelivery: client.closingReportDelivery, closingReportQueueStatus: client.closingReportQueueStatus, storeLifecycleWorkspace: client.storeLifecycleWorkspace, storeShiftClosing: client.storeShiftClosing, storeLifecycleCurrent: client.storeLifecycleCurrent, storeLifecycleCommand: client.storeLifecycleCommand, storeLifecycleRequestStatus: client.storeLifecycleRequestStatus, retireStoreLifecycleRequest: client.retireStoreLifecycleRequest }} /> : undefined}
     sidebarStatus={<DataFreshnessSidebar state={freshnessState} />}
     homePage={(openTables, openSystem, openStore) => <HomeDashboard state={state} onRefresh={() => { void controller.refresh(); void freshness.refresh() }}
-      openTables={status => { setFloorStatus(status); setTableFilter(status === 'Available' ? undefined : status); setEntry(null); openTables() }} openSystem={openSystem} openStore={openStore} client={client} freshness={freshnessState} canAdjust={!preview} />}
+      openTables={status => { setFloorStatus(status); setTableFilter(status === 'Available' ? undefined : status); setEntry(null); openTables() }}
+      openPayment={target => {
+        if (!currentPaymentTarget(controller.getSnapshot(), target)) return
+        setFloorStatus(undefined); setTableFilter(undefined); setEntry(null)
+        void controller.selectSession(target.tableSessionId)
+        openTables()
+      }} openSystem={openSystem} openStore={openStore} client={client} freshness={freshnessState} canAdjust={!preview} />}
     systemPage={openReports => <DataFreshnessPanel state={freshnessState} onRefresh={() => { void freshness.refresh() }} printPort={client} outboxPort={client} replayPort={client} printerPort={client} drawerPort={client} readinessRead={client.branchReadiness} closingReportPort={client} onOpenReports={canReadReports ? openReports : undefined} />}>
         <header className={`page-header ${inSession && ordering ? 'entry-page-header' : ''}`}><div><p className="eyebrow">การขาย / โต๊ะ</p><h2 ref={heading} tabIndex={-1}>{inSession ? s.tableWorkspace : s.sent}</h2></div>
           <div className="page-actions">{recovery && <CommandRecoveryPanel port={recovery} />}<button className="refresh-button" onClick={() => { setFloorRefresh(version => version + 1); void controller.refresh(); void freshness.refresh() }} disabled={state.tablesPhase === 'loading'}>{s.refresh}</button></div></header>

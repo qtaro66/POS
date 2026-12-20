@@ -112,7 +112,7 @@ describe('PC POS read-only sent orders', () => {
     await user.click(screen.getByRole('button', { name: 'หน้าหลัก' }))
     const home = within(screen.getByRole('main', { name: 'หน้าหลัก' }))
     expect(home.getByText('กำลังสั่ง').nextElementSibling?.textContent).toBe('2')
-    expect(home.getByText('รอชำระ').nextElementSibling?.textContent).toBe('1')
+    expect(home.getAllByText('รอชำระ', { selector: 'dt' }).map(node => node.nextElementSibling?.textContent)).toEqual(['1', '1'])
     expect(home.getByText('โต๊ะว่าง').nextElementSibling?.textContent).toBe('ยังไม่มีข้อมูลผังโต๊ะ')
     await user.click(home.getByRole('button', { name: 'เปิดสถานะระบบ' }))
     expect(screen.getByRole('main', { name: 'สถานะระบบ' })).toBe(document.activeElement)

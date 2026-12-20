@@ -103,6 +103,8 @@ try
                 Environment.GetEnvironmentVariable("POS_BROWSER_CASH_PAGING_FIXTURE") == "1" ? 23 : 0);
             if (Environment.GetEnvironmentVariable("POS_BROWSER_HOME_STORE_CASE") is string homeStoreCase)
                 await HomeStoreOverviewFixture.SeedAsync(database, branch, Employee, homeStoreCase);
+            if (Environment.GetEnvironmentVariable("POS_BROWSER_HOME_PAYMENT_FIXTURE") == "1")
+                await HomePaymentAttentionFixture.SeedAsync(database, branch, Employee);
         }
         if (historyFixture && Environment.GetEnvironmentVariable("POS_BROWSER_DRAWER_READINESS_FIXTURE") == "1")
         { await DrawerReadinessFixture.SeedAsync(database, branch); }

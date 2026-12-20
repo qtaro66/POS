@@ -1,4 +1,6 @@
 import { HomeStoreOverview } from './HomeStoreOverview.tsx'
+import { HomePaymentAttention } from './HomePaymentAttention.tsx'
+import type { HomePaymentTarget } from './homePaymentAttention.ts'
 import { HomeCashSummary } from './HomeCashSummary.tsx'
 import { HomeFloorPlan } from './RegisteredFloorPlan.tsx'
 import type { FloorPlanStatus } from '../api/floorPlanContracts.ts'
@@ -14,8 +16,8 @@ import type { FreshnessState } from './dataFreshness.ts'
 import type { SystemFocusTarget } from './PcPosShell.tsx'
 import type { OrderingReadClient } from '../ordering/readController.ts'
 
-export function HomeDashboard({ state, onRefresh, openTables, openSystem, openStore, client, freshness, canAdjust }: {
-  state: OrderingReadState; onRefresh: () => void; openTables: (status?: FloorPlanStatus) => void; openSystem: (target?: SystemFocusTarget) => void; openStore?: () => void; client: OrderingReadClient; freshness: FreshnessState; canAdjust: boolean
+export function HomeDashboard({ state, onRefresh, openTables, openSystem, openStore, openPayment, client, freshness, canAdjust }: {
+  state: OrderingReadState; onRefresh: () => void; openTables: (status?: FloorPlanStatus) => void; openSystem: (target?: SystemFocusTarget) => void; openStore?: () => void; openPayment?: (target: HomePaymentTarget) => void; client: OrderingReadClient; freshness: FreshnessState; canAdjust: boolean
 }) {
   const ready = state.tablesPhase === 'ready'
   const loading = state.tablesPhase === 'idle' || state.tablesPhase === 'loading'
@@ -34,6 +36,7 @@ export function HomeDashboard({ state, onRefresh, openTables, openSystem, openSt
     {client.storeLifecycleWorkspace && <HomeStoreOverview read={client.storeLifecycleWorkspace} branchId={client.scope?.branchId ?? ''} observation={state.tables} openStore={openStore} />}
     {client.homeCashSummary && <HomeCashSummary read={client.homeCashSummary} branchId={client.scope?.branchId ?? ''} observation={state.tables} />}
     <button className="refresh-button" onClick={() => openTables()}>เปิดรายการโต๊ะ</button>
+    <HomePaymentAttention key={JSON.stringify(client.scope)} state={state} refresh={onRefresh} open={openPayment} />
     {client.cancellationQueue && <HomeCancellationQueue read={client.cancellationQueue} queueInspection={client.queueCancellationInspection} recordProduction={client.recordCancellationProduction} rejectCancellation={client.rejectCancellation} confirmCancellation={client.confirmCancellation} />}
     <HomeSoldOut read={client.soldOut} adjust={canAdjust ? client.adjustSoldOut : undefined} />
     <BranchReadinessPanel read={client.branchReadiness} />
