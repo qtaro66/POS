@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "test": "node --test tests/orderingClient.test.ts tests/orderingReadController.test.ts tests/commandRecovery.test.ts tests/recoveryController.test.ts tests/basketStore.test.ts tests/basketSubmission.test.ts tests/basketEditor.test.ts ../../tests/Pos.PcPos.BrowserHost/cancelled-bill-acceptance.test.cjs ../../tests/Pos.PcPos.BrowserHost/movement-history-acceptance.test.cjs ../../tests/Pos.PcPos.BrowserHost/cash-history-search-acceptance.test.cjs && vitest run",
+    "test": "node --test tests/orderingClient.test.ts tests/orderingReadController.test.ts tests/commandRecovery.test.ts tests/recoveryController.test.ts tests/basketStore.test.ts tests/basketSubmission.test.ts tests/basketEditor.test.ts ../../tests/Pos.PcPos.BrowserHost/cancelled-bill-acceptance.test.cjs ../../tests/Pos.PcPos.BrowserHost/movement-history-acceptance.test.cjs ../../tests/Pos.PcPos.BrowserHost/cash-history-search-acceptance.test.cjs ../../tests/Pos.PcPos.BrowserHost/cancelled-history-acceptance.test.cjs && vitest run",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -25,7 +25,7 @@
     "jsdom": "30.1.3",
     "oxlint": "^1.81.0",
     "typescript": "~6.0.2",
-    "vite": "^8.3.0",
+    "vite": "8.3.7",
     "vitest": "5.0.5"
   }
 }

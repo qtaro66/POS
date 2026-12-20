@@ -110,3 +110,10 @@ The protocol/provenance/atomic-report engine is now shared through
 This suite keeps its71-case manifest, CancelledBillAcceptance identity, version2,
 CLI and evidence meanings. Source-specific prefixes remain mandatory; any second
 native result record, including another family, invalidates that case.
+
+## Complete search coverage
+
+The original 71-case identity remains unchanged. For one certificate including
+business-date, captured audit and original-order search, use the independent
+[112-case complete cancelled-history suite](0303-pc-pos-cancelled-history-unified-acceptance.md).
+A successful old71 or focused run is not full112 acceptance.
