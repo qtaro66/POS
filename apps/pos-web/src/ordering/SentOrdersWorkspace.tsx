@@ -140,7 +140,7 @@ export function SentOrdersWorkspace({ client, branchLabel, preview, onLock, reco
     reportsPage={canReadReports ? investigation => <ClosingReportWorkspace key={reportScope} port={client}
       scopeKey={reportScope} refreshKey={0} investigation={investigation} /> : undefined}
     storePage={!preview && client.scope && client.storeLifecycleCurrent && client.storeLifecycleCommand ?
-      <StoreShiftWorkspace key={JSON.stringify(client.scope)} storageKey={'pos-store-lifecycle:' + JSON.stringify(client.scope)}
+      <StoreShiftWorkspace key={reportScope} storageKey={'pos-store-lifecycle:' + JSON.stringify(client.scope)} onLock={onLock}
         onAccepted={() => { void freshness.refresh() }} port={{ closingReports: client.closingReports, closingReportDetail: client.closingReportDetail, closingReportDelivery: client.closingReportDelivery, closingReportQueueStatus: client.closingReportQueueStatus, storeLifecycleWorkspace: client.storeLifecycleWorkspace, storeShiftClosing: client.storeShiftClosing, storeLifecycleCurrent: client.storeLifecycleCurrent, storeLifecycleCommand: client.storeLifecycleCommand, storeLifecycleRequestStatus: client.storeLifecycleRequestStatus, retireStoreLifecycleRequest: client.retireStoreLifecycleRequest }} /> : undefined}
     sidebarStatus={<DataFreshnessSidebar state={freshnessState} />}
     homePage={(openTables, openSystem, openStore) => <HomeDashboard state={state} onRefresh={() => { void controller.refresh(); void freshness.refresh() }}

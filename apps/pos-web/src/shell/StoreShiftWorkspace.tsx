@@ -23,7 +23,7 @@ function readPending(key: string): StoreLifecycleCommand | null {
     operation: value.operation, cashAmount: value.cashAmount }
 }
 
-export function StoreShiftWorkspace({ port, storageKey, onAccepted }: { port: Port; storageKey: string; onAccepted?: () => void }) {
+export function StoreShiftWorkspace({ port, storageKey, onAccepted, onLock }: { port: Port; storageKey: string; onAccepted?: () => void; onLock?: () => void }) {
   function notifyAccepted() { try { onAccepted?.() } catch { /* Status refresh must not change the accepted command outcome. */ } }
   const [state, setState] = useState<StoreLifecycleState | null>(null)
   const [phase, setPhase] = useState<'loading' | 'ready' | 'unavailable'>('loading')
@@ -220,7 +220,7 @@ export function StoreShiftWorkspace({ port, storageKey, onAccepted }: { port: Po
           <div><dt>ผู้ยืนยัน</dt><dd>{closing.context.employeeId}</dd></div></dl></div>}
     </section>}
     <div ref={reportBrowser}><ClosingReportWorkspace port={port} scopeKey={storageKey} refreshKey={reportRefreshKey} focus={reportFocus} /></div>
-    {phase === 'ready' && <StoreShiftTimeline port={port} sourceState={state} onOpenReport={(storeSessionId, shiftId) => { setReportFocus(previous => ({ storeSessionId, shiftId, revision: (previous?.revision ?? 0) + 1 })); reportBrowser.current?.scrollIntoView?.({ block: 'start' }) }} />}
+    {phase === 'ready' && <StoreShiftTimeline port={port} sourceState={state} onLock={onLock} onOpenReport={(storeSessionId, shiftId) => { setReportFocus(previous => ({ storeSessionId, shiftId, revision: (previous?.revision ?? 0) + 1 })); reportBrowser.current?.scrollIntoView?.({ block: 'start' }) }} />}
     {message && <p role="status">{message}</p>}
     {storageError && <p role="alert">ข้อมูลคำขอในเครื่องยังไม่พร้อม กรุณาตรวจสอบก่อนดำเนินการต่อ</p>}
     {pending && <div className="store-pending"><p>มีคำขอ{labels[pending.operation]}ที่ต้องตรวจสอบผล ใช้ PIN ผู้ยืนยันเดิมเพื่อส่งคำขอเดิมซ้ำ</p>
@@ -236,6 +236,7 @@ export function StoreShiftWorkspace({ port, storageKey, onAccepted }: { port: Po
     {operation && <dialog ref={dialog} className="store-dialog" aria-labelledby="store-operation-title" onCancel={event => { if (busy) event.preventDefault(); else setOperation(null) }}>
       <form onSubmit={event => { void submit(event) }}>
         <h2 id="store-operation-title">{labels[operation]}</h2>
+        {onLock && <button type="button" className="refresh-button" aria-label="ล็อกหน้าจอจากหน้าต่างร้านและกะ" onClick={onLock}>ล็อกหน้าจอ</button>}
         <p>{operation === 'CloseShift' ? 'ปิดกะนี้โดยร้านยังเปิดอยู่ ยอดนับจริงเว้นว่างได้' : operation === 'CloseStore' ? 'ปิดกะสุดท้ายและปิดร้าน ต้องระบุยอดนับจริงแม้เป็น 0' :
           operation === 'OpenStore' ? 'เปิดร้านพร้อมกะแรก ระบุเงินสดตั้งต้นร้าน' : 'เปิดกะถัดไป เงินตั้งต้นกะเป็นข้อมูลส่งมอบและไม่เปลี่ยนยอดสะสมของร้าน'}</p>
         <label>{operation === 'CloseShift' || operation === 'CloseStore' ? 'ยอดเงินสดนับจริง' : 'เงินสดตั้งต้น'}
@@ -250,6 +251,7 @@ export function StoreShiftWorkspace({ port, storageKey, onAccepted }: { port: Po
       onCancel={event => { if (busy) event.preventDefault(); else setRetirement(false) }}>
       <form onSubmit={event => { void retirePending(event) }}>
         <h2 id="store-retirement-title">ยกเลิกคำขอที่ยังไม่บันทึก</h2>
+        {onLock && <button type="button" className="refresh-button" aria-label="ล็อกหน้าจอจากหน้าต่างยกเลิกคำขอ" onClick={onLock}>ล็อกหน้าจอ</button>}
         <p>สาขาจะตรวจผลคำขอเดิมก่อน หากบันทึกแล้วจะแสดงผลเดิม หากยังไม่บันทึกจะยกเลิกและป้องกันการส่งคำขอเดิมซ้ำ</p>
         <p>คำขอ{labels[pending.operation]} · จำนวนเงิน {pending.cashAmount === null ? 'ไม่ได้ระบุ' : money(pending.cashAmount) + ' บาท'}</p>
         <label>ยืนยัน PIN<input name="pin" type="password" autoComplete="off" inputMode="numeric" required disabled={busy} /></label>

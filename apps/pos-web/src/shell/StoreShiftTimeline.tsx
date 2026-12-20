@@ -47,7 +47,7 @@ function CashSummary({ value, frozen = false, contextLabel }: { value: StoreCash
     <CashTotals totals={value.store} label={frozen ? 'เงินสดสะสมรอบร้าน ณ เวลาปิด' : 'เงินสดสะสมรอบร้าน'} />
   </section>
 }
-export function StoreShiftTimeline({ port, sourceState, onOpenReport }: { port: Port; sourceState: StoreLifecycleState | null; onOpenReport?: (storeSessionId: string, shiftId: string) => void }) {
+export function StoreShiftTimeline({ port, sourceState, onOpenReport, onLock }: { port: Port; sourceState: StoreLifecycleState | null; onOpenReport?: (storeSessionId: string, shiftId: string) => void; onLock?: () => void }) {
   const [workspace, setWorkspace] = useState<StoreWorkspace | null>(null)
   const [phase, setPhase] = useState<'loading' | 'ready' | 'unavailable'>('loading')
   const [viewing, setViewing] = useState<{ storeId: string; shiftId: string } | null>(null)
@@ -120,6 +120,7 @@ export function StoreShiftTimeline({ port, sourceState, onOpenReport }: { port: 
     </>}
     {viewing && <dialog ref={closingDialog} className="store-dialog" aria-labelledby="recorded-closing-title" onCancel={() => setViewing(null)}>
       <h2 id="recorded-closing-title">ผลปิดกะที่บันทึกไว้</h2>
+      {onLock && <button type="button" className="refresh-button" aria-label="ล็อกหน้าจอจากหน้าต่างผลปิดกะ" onClick={onLock}>ล็อกหน้าจอ</button>}
       {closingPhase === 'loading' && <p role="status">กำลังอ่านผลปิดกะ</p>}
       {closingPhase === 'unavailable' && <p role="alert">ยังอ่านผลปิดกะนี้ไม่ได้</p>}
       {closingPhase === 'ready' && recorded && <>
