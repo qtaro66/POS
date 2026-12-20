@@ -5,7 +5,7 @@ import type { CancellationQueueEntry, QueryResult } from '../api/orderingClient.
 import { captureCancellationQueue } from '../api/cancellationQueueContracts.ts'
 
 const labels={CancellationRequested:'รอตรวจสอบ',ProductionStatusChecking:'กำลังตรวจสอบการผลิต',StatusRecorded:'บันทึกผลตรวจแล้ว'}
-type Props={read:NonNullable<OrderingReadClient['cancellationQueue']>;queueInspection?:OrderingReadClient['queueCancellationInspection'];recordProduction?:OrderingReadClient['recordCancellationProduction'];rejectCancellation?:OrderingReadClient['rejectCancellation'];confirmCancellation?:OrderingReadClient['confirmCancellation'];onLock?:()=>void}
+type Props={read:NonNullable<OrderingReadClient['cancellationQueue']>;queueInspection?:OrderingReadClient['queueCancellationInspection'];recordProduction?:OrderingReadClient['recordCancellationProduction'];rejectCancellation?:OrderingReadClient['rejectCancellation'];confirmCancellation?:OrderingReadClient['confirmCancellation'];onLock?:()=>void;openSession?:(sessionId:string)=>void;onChanged?:()=>void}
 const unavailable=()=>({kind:'unavailable' as const,reason:'protocol' as const})
 
 export function HomeCancellationQueue(props:Props){
@@ -15,7 +15,7 @@ export function HomeCancellationQueue(props:Props){
   return <OwnedQueue key={owner.revision} {...props}/>
 }
 
-function OwnedQueue({read,queueInspection,recordProduction,rejectCancellation,confirmCancellation,onLock}:Props){
+function OwnedQueue({read,queueInspection,recordProduction,rejectCancellation,confirmCancellation,onLock,openSession,onChanged}:Props){
   const[queue,setQueue]=useState<readonly CancellationQueueEntry[]|null>(),[busy,setBusy]=useState(false),[message,setMessage]=useState<string>(),[revision,setRevision]=useState(0)
   const[rejection,setRejection]=useState<CancellationQueueEntry>(),dialog=useRef<HTMLDialogElement>(null)
   const alive=useRef(true),inFlight=useRef(false),snapshot=useRef<readonly CancellationQueueEntry[]|null|undefined>(undefined)
@@ -32,7 +32,7 @@ function OwnedQueue({read,queueInspection,recordProduction,rejectCancellation,co
     inFlight.current=true;setBusy(true);setMessage(undefined)
     try{const result=await task();if(alive.current){setMessage(result.kind==='ok'?success:'ยังยืนยันผลไม่ได้ กรุณาอ่านคิวใหม่');reload()}return result}
     catch{if(alive.current){setMessage('ยังยืนยันผลไม่ได้ กรุณาอ่านคิวใหม่');reload()}return unavailable()}
-    finally{inFlight.current=false;if(alive.current)setBusy(false)}
+    finally{try{onChanged?.()}catch{/* Read invalidation cannot change the command outcome. */}inFlight.current=false;if(alive.current)setBusy(false)}
   }
   return <section aria-labelledby="cancellation-queue-title"><h3 id="cancellation-queue-title">คำขอยกเลิกรายการ</h3>
     <button type="button" className="refresh-button" disabled={busy} onClick={reload}>อ่านคิวใหม่</button>
@@ -40,6 +40,7 @@ function OwnedQueue({read,queueInspection,recordProduction,rejectCancellation,co
     {message&&<p role="status">{message}</p>}
     {busy&&<p role="status">กำลังดำเนินการคำขอ</p>}
     {!!queue?.length&&<ul>{queue.map(entry=><li key={entry.cancellationRequestId}>
+      {openSession&&<button type="button" className="refresh-button" disabled={busy} onClick={()=>{if(alive.current&&!inFlight.current&&snapshot.current?.includes(entry))openSession(entry.tableSessionId)}}>เปิดโต๊ะของคำขอ</button>}
       {typeof entry.reason==='string'&&<p>เหตุผล: {entry.reason}</p>}
       <strong>{entry.tableSessionId}</strong> · {labels[entry.status]}
       {queueInspection&&entry.status==='CancellationRequested'&&entry.lines.length>0&&<button type="button" className="refresh-button" disabled={busy} onClick={()=>{void run(entry,()=>queueInspection(entry.cancellationRequestId),'เพิ่มใบตรวจสอบเข้าคิวพิมพ์แล้ว')}}>พิมพ์ใบตรวจสอบ</button>}

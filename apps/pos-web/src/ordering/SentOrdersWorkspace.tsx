@@ -145,6 +145,13 @@ export function SentOrdersWorkspace({ client, branchLabel, preview, onLock, reco
     sidebarStatus={<DataFreshnessSidebar state={freshnessState} />}
     homePage={(openTables, openSystem, openStore) => <HomeDashboard state={state} onRefresh={() => { void controller.refresh(); void freshness.refresh() }}
       openTables={status => { setFloorStatus(status); setTableFilter(status === 'Available' ? undefined : status); setEntry(null); openTables() }}
+      openCancellation={sessionId => {
+        setFloorStatus(undefined); setTableFilter(undefined); setEntry(null)
+        void controller.openSession(sessionId); openTables()
+      }} cancellationChanged={() => {
+        if (!controller.isActive()) return
+        void controller.refreshAfterAction(); void freshness.refresh()
+      }}
       openPayment={target => {
         if (!currentPaymentTarget(controller.getSnapshot(), target)) return
         setFloorStatus(undefined); setTableFilter(undefined); setEntry(null)

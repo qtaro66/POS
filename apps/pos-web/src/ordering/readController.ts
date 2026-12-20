@@ -15,12 +15,13 @@ export interface OrderingReadState {
 export function createOrderingReadController(client: OrderingReadClient) {
   let state: OrderingReadState = { tablesPhase: 'idle', tables: [], selectedSessionId: null, detailPhase: 'idle', detail: null }
   const listeners = new Set<() => void>()
+  let active = true
   let tablesEpoch = 0, detailEpoch = 0
   let tablesAbort: AbortController | undefined, detailAbort: AbortController | undefined
   function update(patch: Partial<OrderingReadState>) { state = { ...state, ...patch }; for (const listener of listeners) listener() }
   function cancelDetail() { detailEpoch++; detailAbort?.abort() }
   async function selectSession(sessionId: string) {
-    if (state.tablesPhase !== 'ready' || !state.tables.some(table => table.tableSessionId === sessionId)) return
+    if (!active || state.tablesPhase !== 'ready' || !state.tables.some(table => table.tableSessionId === sessionId)) return
     cancelDetail()
     const epoch = detailEpoch, abort = new AbortController()
     detailAbort = abort
@@ -34,17 +35,18 @@ export function createOrderingReadController(client: OrderingReadClient) {
       if (epoch === detailEpoch && !abort.signal.aborted) update({ detailPhase: 'unavailable', detail: null })
     }
   }
-  async function refresh() {
-    const selected = state.selectedSessionId
+  async function loadTables(selected: string | null) {
+    if (!active) return
     tablesEpoch++; tablesAbort?.abort(); cancelDetail()
     const epoch = tablesEpoch, abort = new AbortController()
     tablesAbort = abort
-    update({ tablesPhase: 'loading', tables: [], detailPhase: selected ? 'loading' : 'idle', detail: null })
+    update({ tablesPhase: 'loading', tables: [], selectedSessionId: selected, detailPhase: selected ? 'loading' : 'idle', detail: null })
     try {
       const result = await client.activeTables(abort.signal)
       if (epoch !== tablesEpoch || abort.signal.aborted) return
       if (result.kind !== 'ok') { update({ tablesPhase: 'unavailable', detailPhase: 'unavailable', detail: null }); return }
       update({ tablesPhase: 'ready', tables: result.value.sessions })
+      if (epoch !== tablesEpoch || abort.signal.aborted) return
       if (selected && result.value.sessions.some(table => table.tableSessionId === selected)) await selectSession(selected)
       else update({ selectedSessionId: null, detailPhase: selected ? 'notFound' : 'idle', detail: null })
     } catch {
@@ -54,7 +56,10 @@ export function createOrderingReadController(client: OrderingReadClient) {
   return {
     getSnapshot: () => state,
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } },
-    refresh, selectSession,
-    cancel() { tablesEpoch++; tablesAbort?.abort(); cancelDetail() },
+    refresh() { active = true; return loadTables(state.selectedSessionId) },
+    refreshAfterAction() { return loadTables(state.selectedSessionId) },
+    openSession(sessionId: string) { return loadTables(sessionId) },
+    isActive: () => active, selectSession,
+    cancel() { active = false; tablesEpoch++; tablesAbort?.abort(); cancelDetail() },
   }
 }
