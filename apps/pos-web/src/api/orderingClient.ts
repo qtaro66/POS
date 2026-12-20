@@ -1,3 +1,4 @@
+import { parseHomeCashSummary, type HomeCashSummary } from './homeCashSummaryContracts.ts'
 import { parseFloorPlan, type FloorPlan } from './floorPlanContracts.ts'
 import { parseTableChangeCopies, parseTableChangeCopyAttempts, parseTableChangeCopyItem, validateTableChangeCopyQuery, type TableChangeCopiesPage, type TableChangeCopyAttempts, type TableChangeCopyItem, type TableChangeCopyQuery } from './tableChangeCopyContracts.ts'
 import { parseTableChangePrint, parseTableChangePrintAttempts, validateTableChangePrintReference, validateTableChangePrintQuery, type TableChangePrintEvidence, type TableChangePrintAttempts, type TableChangePrintQuery } from './tableChangePrintContracts.ts'
@@ -1181,6 +1182,12 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
         }
         return result
       } catch { return { reason: 'protocol' as const } }
+    },
+    async homeCashSummary(signal?: AbortSignal): Promise<QueryResult<HomeCashSummary>> {
+      const result = await request('/home/cash-summary', 'GET', undefined, signal)
+      if ('reason' in result) return { kind: 'unavailable', reason: result.reason }
+      if (result.status !== 200) return { kind: 'unavailable', reason: 'http', httpStatus: result.status }
+      try { return { kind: 'ok', value: parseHomeCashSummary(result.body, identity.branchId) } } catch { return { kind: 'unavailable', reason: 'protocol' } }
     },
     async floorPlan(signal?: AbortSignal): Promise<QueryResult<FloorPlan>> {
       const result = await request('/floor-plan', 'GET', undefined, signal)

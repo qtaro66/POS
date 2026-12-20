@@ -1,3 +1,4 @@
+import { HomeCashSummary } from './HomeCashSummary.tsx'
 import { HomeFloorPlan } from './RegisteredFloorPlan.tsx'
 import type { FloorPlanStatus } from '../api/floorPlanContracts.ts'
 import type { OrderingReadState } from '../ordering/readController.ts'
@@ -29,6 +30,7 @@ export function HomeDashboard({ state, onRefresh, openTables, openSystem, client
         {ready && <button className="refresh-button" onClick={() => openTables(status)}>ดูโต๊ะ{sessionLabels[status]}</button>}
       </div>)}
     </dl></>}
+    {client.homeCashSummary && <HomeCashSummary read={client.homeCashSummary} branchId={client.scope?.branchId ?? ''} observation={state.tables} />}
     <button className="refresh-button" onClick={() => openTables()}>เปิดรายการโต๊ะ</button>
     {client.cancellationQueue && <HomeCancellationQueue read={client.cancellationQueue} queueInspection={client.queueCancellationInspection} recordProduction={client.recordCancellationProduction} rejectCancellation={client.rejectCancellation} confirmCancellation={client.confirmCancellation} />}
     <HomeSoldOut read={client.soldOut} adjust={canAdjust ? client.adjustSoldOut : undefined} />
