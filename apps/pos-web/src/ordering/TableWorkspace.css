@@ -11,3 +11,11 @@
 .workspace-breakdown dl { margin-top: 10px; }
 @media (max-width: 1000px) { .session-ordering-panels { gap: 12px; } }
 @media (max-width: 800px) { .session-ordering-panels { grid-template-columns: 1fr; } .menu-unavailable { min-height: 160px; margin-top: 12px; } }
+
+.floor-plan-column { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; overflow-y: auto; }
+.floor-plan-column > .table-panel { flex-shrink: 0; max-height: none; }
+.registered-floor-plan { padding: 16px; }
+.registered-floor-plan label { display: grid; gap: 4px; margin-block: 10px; }
+.registered-floor-plan input, .registered-floor-plan select { width: 100%; min-width: 0; }
+.registered-floor-plan .table-grid { grid-template-columns: 1fr; padding: 12px 0; }
+.registered-floor-plan .table-tile { cursor: default; min-height: auto; overflow-wrap: anywhere; text-align: left; }
