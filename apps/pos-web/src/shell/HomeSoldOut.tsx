@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SoldOutAdjustment, SoldOutAdjustmentOutcome, SoldOutItem, SoldOutPage } from '../api/soldOutContracts.ts'
+import { parseSoldOutPage } from '../api/soldOutContracts.ts'
 import type { OrderingReadClient } from '../ordering/readController.ts'
 import { FreshnessValue } from './DataFreshnessPanel.tsx'
 
 type Read = NonNullable<OrderingReadClient['soldOut']>
 type Adjust = OrderingReadClient['adjustSoldOut']
+type SoldOutProps = { read?: Read; adjust?: Adjust; onLock?: () => void }
 
 function SoldOutResults({ read, search, offset, expanded, onNext, onClear }: {
   read: Read; search: string; offset: number; expanded: boolean; onNext: (offset: number) => void; onClear?: (item: SoldOutItem) => void
@@ -16,7 +18,7 @@ function SoldOutResults({ read, search, offset, expanded, onNext, onClear }: {
     void (async () => {
       try {
         const result = await read(search, offset, controller.signal)
-        if (!controller.signal.aborted) setObservation({ source: read, page: result.kind === 'ok' ? result.value : null })
+        if (!controller.signal.aborted) setObservation({ source: read, page: result.kind === 'ok' ? parseSoldOutPage({ schemaVersion: 1, ...result.value }, offset) : null })
       } catch {
         if (!controller.signal.aborted) setObservation({ source: read, page: null })
       }
@@ -51,7 +53,13 @@ const outcomes: Record<SoldOutAdjustmentOutcome, string> = {
   Unknown: 'ยังยืนยันผลไม่ได้ ตรวจสอบรายการล่าสุดหรือลองคำขอเดิมอีกครั้ง',
 }
 
-export function HomeSoldOut({ read, adjust }: { read?: Read; adjust?: Adjust }) {
+export function HomeSoldOut({ read, adjust, onLock }: SoldOutProps) {
+  const [owner, setOwner] = useState({ read, adjust, revision: 0 })
+  if (owner.read !== read || owner.adjust !== adjust) setOwner({ read, adjust, revision: owner.revision + 1 })
+  return <OwnedSoldOut key={owner.revision} read={read} adjust={adjust} onLock={onLock} />
+}
+
+function OwnedSoldOut({ read, adjust, onLock }: SoldOutProps) {
   const [expanded, setExpanded] = useState(false)
   const [draft, setDraft] = useState('')
   const [query, setQuery] = useState({ search: '', offset: 0, revision: 0 })
@@ -124,6 +132,7 @@ export function HomeSoldOut({ read, adjust }: { read?: Read; adjust?: Adjust }) 
       <dialog ref={dialog} aria-labelledby="clear-sold-out-title">
         <h4 id="clear-sold-out-title">ยืนยันการยกเลิก Sold Out</h4>
         <p>{confirmation?.displayName ?? confirmation?.sellableItemId}</p>
+        {onLock && <button type="button" className="refresh-button" aria-label="ล็อกหน้าจอจากหน้าต่างยืนยัน" onClick={onLock}>ล็อกหน้าจอ</button>}
         <button className="refresh-button" onClick={() => dialog.current?.close()}>กลับ</button>
         <button className="refresh-button" onClick={() => {
           dialog.current?.close()
