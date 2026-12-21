@@ -1,9 +1,10 @@
 import type { DeliveryChannel, DeliveryOverview } from '../api/deliveryOverviewContracts.ts'
+import { isUtcTimestamp } from '../api/printAttentionContracts.ts'
 import type { FreshnessReading } from './dataFreshness.ts'
 import type { ReportInvestigationTarget } from './reportInvestigation.ts'
 
 const clock = new Intl.DateTimeFormat('th-TH', { dateStyle: 'short', timeStyle: 'medium', timeZone: 'Asia/Bangkok' })
-function Timestamp({ value }: { value: string | null }) { return value === null ? <>ยังไม่มีบันทึก</> : <time dateTime={value}>{clock.format(new Date(value))}</time> }
+function Timestamp({ value }: { value: string | null }) { return value === null ? <>ยังไม่มีบันทึก</> : !isUtcTimestamp(value) ? <>อ่านข้อมูลไม่ได้</> : <time dateTime={value}>{clock.format(new Date(value))}</time> }
 const stateLabels = { Pending: 'ยังมีรายการรอยืนยัน', Current: 'รายการในคิวที่อ่านได้รับการยืนยันแล้ว', NoHistory: 'ยังไม่มีประวัติการส่งในคิวที่อ่าน' }
 export function DataSentSummary({ reading }: { reading: FreshnessReading }) {
   if (reading.phase !== 'ready') return <span>{({ loading: 'กำลังอ่านข้อมูล', unavailable: 'อ่านข้อมูลไม่ได้', unsupported: 'ยังไม่เชื่อมต่อ' })[reading.phase]}</span>
