@@ -43,7 +43,7 @@ export function HomeDashboard({ state, onRefresh, openTables, openSystem, openSt
     <button className="refresh-button" onClick={() => openTables()}>เปิดรายการโต๊ะ</button>
     <HomePaymentAttention key={JSON.stringify(client.scope)} state={state} refresh={onRefresh} open={openPayment} />
     {client.cancellationQueue && <HomeCancellationQueue read={client.cancellationQueue} queueInspection={client.queueCancellationInspection} recordProduction={client.recordCancellationProduction} rejectCancellation={client.rejectCancellation} confirmCancellation={client.confirmCancellation} onLock={onLock} openSession={openCancellation} onChanged={cancellationChanged} />}
-    <HomeSoldOut read={client.soldOut} adjust={canAdjust ? client.adjustSoldOut : undefined} onLock={onLock} />
+    <HomeSoldOut read={client.soldOut} adjust={canAdjust ? client.adjustSoldOut : undefined} onLock={onLock} observation={state.tables} />
     <BranchReadinessPanel read={client.branchReadiness} observation={state.tables} />
     <HomeCloudStatus observation={state.tables} port={client} freshness={freshness} refreshPermissions={canAdjust ? client.refreshEmployeePermissions : undefined} openDetails={() => openSystem('cloud-outbox-title')} />
     <HomePrintAttention observation={state.tables} port={client} openDetails={openPrint ?? (() => openSystem('print-attention-title'))} />

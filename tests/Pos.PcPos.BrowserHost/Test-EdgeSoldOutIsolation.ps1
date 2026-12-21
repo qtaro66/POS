@@ -1,13 +1,13 @@
 [CmdletBinding()]
 param(
-    [ValidateNotNullOrEmpty()][string[]]$Cases = @('Current', 'Set', 'Clear', 'Cancel', 'Conflict', 'UnknownRetry', 'Lock', 'OtherEmployee', 'Search', 'Refresh', 'BranchRestart', 'Malformed', 'SourceFailure', 'LateRead'),
+    [ValidateNotNullOrEmpty()][string[]]$Cases = @('Current', 'Set', 'Clear', 'Cancel', 'Conflict', 'UnknownRetry', 'Lock', 'OtherEmployee', 'Search', 'Refresh', 'BranchRestart', 'Malformed', 'SourceFailure', 'LateRead', 'HomeRefresh', 'HomeFailure', 'HomeLate', 'HomeDraft', 'HomeBusy', 'HomeUnknown', 'HomeTableFailure', 'HomeOwner'),
     [switch]$ListCases,
     [ValidateNotNullOrEmpty()][string]$ReportPath
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$allowed = @('Current', 'Set', 'Clear', 'Cancel', 'Conflict', 'UnknownRetry', 'Lock', 'OtherEmployee', 'Search', 'Refresh', 'BranchRestart', 'Malformed', 'SourceFailure', 'LateRead')
+$allowed = @('Current', 'Set', 'Clear', 'Cancel', 'Conflict', 'UnknownRetry', 'Lock', 'OtherEmployee', 'Search', 'Refresh', 'BranchRestart', 'Malformed', 'SourceFailure', 'LateRead', 'HomeRefresh', 'HomeFailure', 'HomeLate', 'HomeDraft', 'HomeBusy', 'HomeUnknown', 'HomeTableFailure', 'HomeOwner')
 if (-not $Cases.Count -or @($Cases | Where-Object { $_ -cnotin $allowed }).Count -or
     @($Cases | Select-Object -Unique).Count -ne $Cases.Count) { throw 'Select unique canonical sold out isolation cases.' }
 if ($ListCases) { $Cases; return }

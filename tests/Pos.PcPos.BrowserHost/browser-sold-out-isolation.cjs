@@ -7,7 +7,7 @@ const { tmpdir } = require('node:os')
 const { existsSync } = require('node:fs')
 const { realpath, lstat, rm } = require('node:fs/promises')
 const { once } = require('node:events')
-const cases = ["Current","Set","Clear","Cancel","Conflict","UnknownRetry","Lock","OtherEmployee","Search","Refresh","BranchRestart","Malformed","SourceFailure","LateRead"]
+const cases = ["Current","Set","Clear","Cancel","Conflict","UnknownRetry","Lock","OtherEmployee","Search","Refresh","BranchRestart","Malformed","SourceFailure","LateRead","HomeRefresh","HomeFailure","HomeLate","HomeDraft","HomeBusy","HomeUnknown","HomeTableFailure","HomeOwner"]
 const origin = 'https://127.0.0.1:17443'
 async function bounded(promise) {
   let timer

@@ -2,7 +2,7 @@ async function execute({page,setup,login,api,button,check,rows,fingerprint,resul
  const path='/api/v1/ordering/sold-out',command=path+'/adjustments',writes=[]
  page.on('request',r=>{if(new URL(r.url()).pathname.startsWith('/api/v1/ordering/')&&r.method()!=='GET')writes.push(r)})
  result.Phase='login';await login(setup,true)
- const empty=['Set','UnknownRetry'].includes(result.Case)
+ const empty=['Set','UnknownRetry','HomeBusy','HomeUnknown'].includes(result.Case)
  if(!empty){const seed=await api('POST',command,{operationId:require('node:crypto').randomUUID(),sellableItemId:'ITEM-1',expectedSoldOut:false,soldOut:true});check(seed?.status===200&&seed.body.outcome==='Applied','real-branch-sold-out-setup')}
  if(result.Case==='BranchRestart'){await stopHost();setup=await startHost();check(!!setup,'host-restarted');await page.reload();await login(setup,false)}
  const source=await api('GET',path+'?search=&offset=0');check(source?.status===200&&source.cache==='no-store'&&source.body.totalCount===(empty?0:1),'original-branch-page')
@@ -46,13 +46,18 @@ async function execute({page,setup,login,api,button,check,rows,fingerprint,resul
  }
  if(result.Case==='Search'){const field=panel().getByLabel('ชื่อเมนูหรือรหัสสินค้า');await field.fill('%_');await panel().getByRole('button',{name:'ค้นหา Sold Out',exact:true}).click();await panel().getByText('พบ 0 รายการ',{exact:true}).waitFor();await field.fill('ITEM-1');await panel().getByRole('button',{name:'ค้นหา Sold Out',exact:true}).click();await panel().getByText('พบ 1 รายการ',{exact:true}).waitFor();check(await clear().count()===1,'literal-complete-branch-search')}
  if(result.Case==='Refresh'){await panel().getByRole('button',{name:'อ่านรายการ Sold Out ใหม่',exact:true}).click();await panel().getByText('ทั้งหมด 1 รายการ',{exact:true}).waitFor();check(await clear().count()===1,'same-owner-refresh-retains-expanded-controls')}
+ let refreshExpectation
+ if(result.Case.startsWith('Home')){
+  refreshExpectation=await require('./browser-sold-out-refresh-scenarios.cjs').execute({page,setup,login,api,button,check,rows,result,panel,command,writes,writeCount,auditCount})
+  expectedDelta=refreshExpectation.delta
+ }
  const changed=rows('branch_sold_out_audit');check(changed.length===auditCount+expectedDelta,'exact-audit-count-no-duplicate-command')
- if(expectedDelta){const last=changed.at(-1);check(last.employee_id===expectedEmployee&&last.branch_id==='BROWSER-TEST'&&last.sellable_item_id==='ITEM-1'&&!!last.device_id&&Number.isFinite(Date.parse(last.occurred_at)),'original-authenticated-command-audit');check(rows('branch_sold_out_overrides')[0].is_sold_out===(['Clear','OtherEmployee'].includes(result.Case)?0:1),'exact-committed-override')}
+ if(expectedDelta){const last=changed.at(-1);check(last.employee_id===expectedEmployee&&last.branch_id==='BROWSER-TEST'&&last.sellable_item_id==='ITEM-1'&&!!last.device_id&&Number.isFinite(Date.parse(last.occurred_at)),'original-authenticated-command-audit');check(rows('branch_sold_out_overrides')[0].is_sold_out===(refreshExpectation?.finalSoldOut??(['Clear','OtherEmployee'].includes(result.Case)?0:1)),'exact-committed-override')}
  else check(JSON.stringify([rows('branch_sold_out_overrides'),changed])===soldBefore,'read-cancel-conflict-preserve-sold-out-data')
- const after=writes.slice(writeCount),commands=after.filter(r=>new URL(r.url()).pathname===command),revokes=after.filter(r=>new URL(r.url()).pathname==='/api/v1/ordering/session/end'),expectedCommands=result.Case==='UnknownRetry'?2:['Set','Clear','OtherEmployee','Conflict'].includes(result.Case)?1:0
- check(commands.length===expectedCommands&&revokes.length===(['Lock','OtherEmployee'].includes(result.Case)?1:0)&&after.length===commands.length+revokes.length,'only-explicit-sold-out-and-session-end-commands')
+ const after=writes.slice(writeCount),commands=after.filter(r=>new URL(r.url()).pathname===command),revokes=after.filter(r=>new URL(r.url()).pathname==='/api/v1/ordering/session/end'),expectedCommands=refreshExpectation?.commands??(result.Case==='UnknownRetry'?2:['Set','Clear','OtherEmployee','Conflict'].includes(result.Case)?1:0)
+ check(commands.length===expectedCommands&&revokes.length===(refreshExpectation?.revokes??(['Lock','OtherEmployee'].includes(result.Case)?1:0))&&after.length===commands.length+revokes.length,'only-explicit-sold-out-and-session-end-commands')
  check(commands.every(r=>r.method()==='POST'&&Object.keys(r.postDataJSON()).sort().join(',')==='expectedSoldOut,operationId,sellableItemId,soldOut'),'no-pin-or-caller-identity-in-command')
- if(result.Case==='UnknownRetry')check(commands[0].postData()===commands[1].postData(),'manual-retry-uses-original-operation-and-body')
+ if(['UnknownRetry','HomeUnknown'].includes(result.Case))check(commands[0].postData()===commands[1].postData(),'manual-retry-uses-original-operation-and-body')
  check(await panel().getByLabel('PIN',{exact:true}).count()===0&&fingerprint()===before,'no-extra-pin-and-all-other-business-receipt-registry-unchanged')
  result.State='Passed';result.Phase='completed';result.SoldOutIsolationInvariantsPreserved=true;result.HardwareFree=true
 }
