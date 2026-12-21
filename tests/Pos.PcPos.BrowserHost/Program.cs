@@ -196,7 +196,7 @@ try
     builder.Services.AddBranchOrdering(builder.Configuration);
     if (Environment.GetEnvironmentVariable("POS_BROWSER_HOME_PRINT_TARGET") == "1")
     {
-        if (!historyFixture || Environment.GetEnvironmentVariable("POS_BROWSER_HOME_CANCELLATION_CASE") != "PrintTarget")
+        if (!historyFixture || Environment.GetEnvironmentVariable("POS_BROWSER_HOME_CANCELLATION_CASE") is not ("PrintTarget" or "Requested"))
             throw new InvalidOperationException("Home print test requires isolated cancellation setup.");
         builder.Configuration["PrintStatusQueries:Enabled"] = "true";
         builder.Services.AddSingleton<IPrintJobAttentionQuery>(new SqlitePrintJobAttentionQuery(database));

@@ -3,8 +3,8 @@ import { createPrintAttention, type PrintAttentionPort } from './printAttention.
 import { FreshnessValue } from './DataFreshnessPanel.tsx'
 import { printAttentionTarget, printPurposeLabels, printStatusLabels, type PrintAttentionTarget } from './printAttentionTarget.ts'
 
-export function HomePrintAttention({ port, openDetails }: { port: PrintAttentionPort; openDetails: (target?: PrintAttentionTarget) => void }) {
-  const controller = useMemo(() => createPrintAttention(port), [port])
+export function HomePrintAttention({ port, openDetails, observation }: { port: PrintAttentionPort; observation?: unknown; openDetails: (target?: PrintAttentionTarget) => void }) {
+  const { controller } = useMemo(() => ({ observation, controller: createPrintAttention(port) }), [port, observation])
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot)
   useEffect(() => { void controller.refresh(); return controller.cancel }, [controller])
   return <section aria-labelledby="home-print-attention-title">

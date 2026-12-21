@@ -5,11 +5,11 @@ import { FreshnessValue } from './DataFreshnessPanel.tsx'
 import { DataSentSummary } from './DeliveryOverviewPanel.tsx'
 import type { OrderingReadClient } from '../ordering/readController.ts'
 
-export function HomeCloudStatus({ port, freshness, openDetails, refreshPermissions }: {
-  port: CloudOutboxPort; freshness: FreshnessState; openDetails: () => void
+export function HomeCloudStatus({ port, freshness, openDetails, refreshPermissions, observation }: {
+  observation?: unknown; port: CloudOutboxPort; freshness: FreshnessState; openDetails: () => void
   refreshPermissions?: OrderingReadClient['refreshEmployeePermissions']
 }) {
-  const controller = useMemo(() => createCloudOutboxStatus(port), [port])
+  const { controller } = useMemo(() => ({ observation, controller: createCloudOutboxStatus(port) }), [port, observation])
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot)
   useEffect(() => { void controller.refresh(); return controller.cancel }, [controller])
   const active = useRef<AbortController | undefined>(undefined)

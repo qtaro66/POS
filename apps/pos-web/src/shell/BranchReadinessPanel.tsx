@@ -1,24 +1,27 @@
 import { useEffect, useState } from 'react'
 import type { OrderingReadClient } from '../ordering/readController.ts'
+import { isUtcTimestamp } from '../api/printAttentionContracts.ts'
 const clock = new Intl.DateTimeFormat('th-TH', { dateStyle: 'short', timeStyle: 'medium', timeZone: 'Asia/Bangkok' })
 
-export function BranchReadinessPanel({ read }: { read: OrderingReadClient['branchReadiness'] }) {
+export function BranchReadinessPanel({ read, observation: refreshObservation }: { read: OrderingReadClient['branchReadiness']; observation?: unknown }) {
   const [attempt, setAttempt] = useState(0)
-  const [observation, setObservation] = useState<{ source: typeof read; value: { checkedAt: string; orderingDatabaseReady: boolean } | null }>()
-  const reading = observation?.source === read ? observation?.value : undefined
+  const [observation, setObservation] = useState<{ source: typeof read; refreshObservation: unknown; attempt: number; value: { checkedAt: string; orderingDatabaseReady: boolean } | null }>()
+  const reading = observation && observation.source === read && observation.refreshObservation === refreshObservation && observation.attempt === attempt ? observation.value : undefined
   useEffect(() => {
     if (!read) return
     const controller = new AbortController()
     void (async () => {
       try {
         const result = await read(controller.signal)
-        if (!controller.signal.aborted) setObservation({ source: read, value: result.kind === 'ok' ? result.value : null })
+        const value = result.kind === 'ok' && result.value && typeof result.value === 'object' && !Array.isArray(result.value) && isUtcTimestamp(result.value.checkedAt) && typeof result.value.orderingDatabaseReady === 'boolean'
+          ? Object.freeze({ checkedAt: result.value.checkedAt, orderingDatabaseReady: result.value.orderingDatabaseReady }) : null
+        if (!controller.signal.aborted) setObservation({ source: read, refreshObservation, attempt, value })
       } catch {
-        if (!controller.signal.aborted) setObservation({ source: read, value: null })
+        if (!controller.signal.aborted) setObservation({ source: read, refreshObservation, attempt, value: null })
       }
     })()
     return () => controller.abort()
-  }, [read, attempt])
+  }, [read, attempt, refreshObservation])
 
   return <section aria-label="Branch Service / Database">
     <h3>Branch Service / Database</h3>
