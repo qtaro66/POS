@@ -25,7 +25,7 @@ export function HomeDashboard({ state, onRefresh, openTables, openSystem, openSt
   const loading = state.tablesPhase === 'idle' || state.tablesPhase === 'loading'
   return <section className="system-status panel" aria-labelledby="home-dashboard-title">
     <header><div><p className="eyebrow">PC POS</p><h2 id="home-dashboard-title">หน้าหลัก</h2></div>
-      <button className="refresh-button" onClick={onRefresh} disabled={loading}>อ่านจำนวนโต๊ะใหม่</button></header>
+      <button className="refresh-button" onClick={onRefresh} disabled={loading}>อ่านสรุปหน้าหลักใหม่</button></header>
     <CurrentOperator client={client} preview={preview} />
     {client.floorPlan ? <HomeFloorPlan read={client.floorPlan} observation={state.tables} openTables={openTables} /> : <><h3>สรุปโต๊ะ</h3>
     <p role="status">{ready ? 'จากรายการโต๊ะที่เปิดอยู่ล่าสุด' : loading ? 'กำลังอ่านรายการโต๊ะ' : 'อ่านรายการโต๊ะไม่ได้'}</p>
@@ -42,9 +42,9 @@ export function HomeDashboard({ state, onRefresh, openTables, openSystem, openSt
     <HomePaymentAttention key={JSON.stringify(client.scope)} state={state} refresh={onRefresh} open={openPayment} />
     {client.cancellationQueue && <HomeCancellationQueue read={client.cancellationQueue} queueInspection={client.queueCancellationInspection} recordProduction={client.recordCancellationProduction} rejectCancellation={client.rejectCancellation} confirmCancellation={client.confirmCancellation} onLock={onLock} openSession={openCancellation} onChanged={cancellationChanged} />}
     <HomeSoldOut read={client.soldOut} adjust={canAdjust ? client.adjustSoldOut : undefined} onLock={onLock} />
-    <BranchReadinessPanel read={client.branchReadiness} />
-    <HomeCloudStatus port={client} freshness={freshness} refreshPermissions={canAdjust ? client.refreshEmployeePermissions : undefined} openDetails={() => openSystem('cloud-outbox-title')} />
-    <HomePrintAttention port={client} openDetails={openPrint ?? (() => openSystem('print-attention-title'))} />
+    <BranchReadinessPanel read={client.branchReadiness} observation={state.tables} />
+    <HomeCloudStatus observation={state.tables} port={client} freshness={freshness} refreshPermissions={canAdjust ? client.refreshEmployeePermissions : undefined} openDetails={() => openSystem('cloud-outbox-title')} />
+    <HomePrintAttention observation={state.tables} port={client} openDetails={openPrint ?? (() => openSystem('print-attention-title'))} />
     <button className="refresh-button" onClick={() => openSystem()}>เปิดสถานะระบบ</button>
   </section>
 }

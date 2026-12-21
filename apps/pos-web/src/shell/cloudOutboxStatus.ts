@@ -1,5 +1,5 @@
 import type { QueryResult } from '../api/orderingClient.ts'
-import type { CloudOutboxPage } from '../api/cloudOutboxContracts.ts'
+import { parseCloudOutboxPage, type CloudOutboxPage } from '../api/cloudOutboxContracts.ts'
 
 export interface CloudOutboxPort { cloudOutboxStatus?: (after?: string, signal?: AbortSignal) => Promise<QueryResult<CloudOutboxPage>> }
 interface State { readonly phase: 'unsupported' | 'loading' | 'ready' | 'unavailable'; readonly page: CloudOutboxPage | null; readonly pageNumber: number }
@@ -17,7 +17,9 @@ export function createCloudOutboxStatus(port: CloudOutboxPort) {
     try {
       const result = await port.cloudOutboxStatus(after, controller.signal)
       if (current !== epoch || controller.signal.aborted) return
-      update({ phase: result.kind === 'ok' ? 'ready' : 'unavailable', page: result.kind === 'ok' ? result.value : null, pageNumber })
+      const page = result.kind === 'ok' ? parseCloudOutboxPage(result.value, after) : null
+      if (page) { page.items.forEach(Object.freeze); Object.freeze(page.items); Object.freeze(page.summary); Object.freeze(page) }
+      update({ phase: page ? 'ready' : 'unavailable', page, pageNumber })
     } catch { if (current === epoch && !controller.signal.aborted) update({ phase: 'unavailable', page: null, pageNumber }) }
   }
   return {

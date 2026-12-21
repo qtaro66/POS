@@ -15,7 +15,7 @@ async function execute({page,setup,login,api,button,check,fingerprint,result,sta
  })
  result.Phase='home';await button('หน้าหลัก').click();await card().getByText('TEST-EMPLOYEE',{exact:true}).waitFor()
  check((await card().textContent()).includes('BROWSER-TEST'),'authenticated-branch-context')
- if(['ReadFailure','Privacy'].includes(result.Case)){await button('อ่านจำนวนโต๊ะใหม่').click();if(result.Case==='ReadFailure')await page.getByText('อ่านงานชำระเงินไม่ได้ จำนวนยังไม่ทราบ',{exact:true}).waitFor();else await page.getByRole('button',{name:'ตรวจโต๊ะ A01',exact:true}).waitFor();await identity('TEST-EMPLOYEE')}
+ if(['ReadFailure','Privacy'].includes(result.Case)){await button('อ่านสรุปหน้าหลักใหม่').click();if(result.Case==='ReadFailure')await page.getByText('อ่านงานชำระเงินไม่ได้ จำนวนยังไม่ทราบ',{exact:true}).waitFor();else await page.getByRole('button',{name:'ตรวจโต๊ะ A01',exact:true}).waitFor();await identity('TEST-EMPLOYEE')}
  if(result.Case==='Narrow'){await page.setViewportSize({width:375,height:800});await identity('TEST-EMPLOYEE');const box=await top().boundingBox();check(box&&box.x>=0&&box.x+box.width<=375,'narrow-identity-inside-viewport')}
  const pages={Tables:'โต๊ะ',History:'ประวัติธุรกรรม',Store:'ร้านและกะ',Reports:'รายงานปิด',System:'สถานะระบบ'}
  if(pages[result.Case]){await button(pages[result.Case]).click();await identity('TEST-EMPLOYEE');check(await page.getByRole('main',{name:pages[result.Case],exact:true}).count()===1,'target-shell-page')}
