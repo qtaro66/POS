@@ -132,7 +132,7 @@ public sealed partial class SqliteTableSessionCommandStoreTests
     public async Task Initialize_creates_durable_schema_with_expected_pragmas()
     {
         await using var database = new TemporaryDatabase();
-        var store = await database.CreateStoreAsync();
+        var store = await database.CreateStoreAsync(initializeFromScratch: true);
 
         Assert.Equal(50L, await database.ScalarAsync<long>("PRAGMA user_version;"));
         Assert.Equal("wal", await database.ScalarAsync<string>("PRAGMA journal_mode;"));
@@ -1591,6 +1591,8 @@ public sealed partial class SqliteTableSessionCommandStoreTests
 
     private sealed class TemporaryDatabase : IAsyncDisposable
     {
+        private static readonly Lazy<Task<byte[]>> EmptyImage = new(() => CreateImageAsync(false));
+        private static readonly Lazy<Task<byte[]>> SeededImage = new(() => CreateImageAsync(true));
         private readonly string _directory = System.IO.Path.Combine(
             System.IO.Path.GetTempPath(),
             "pos-sqlite-tests",
@@ -1600,11 +1602,18 @@ public sealed partial class SqliteTableSessionCommandStoreTests
 
         public async Task<SqliteTableSessionCommandStore> CreateStoreAsync(
             ISqliteBillPreviewContentSource? contentSource = null,
-            bool seedActiveMasterData = true)
+            bool seedActiveMasterData = true, bool initializeFromScratch = false)
         {
             var store = new SqliteTableSessionCommandStore(
                 Path,
                 contentSource ?? new StaticBillPreviewContentSource());
+            if (!initializeFromScratch && !File.Exists(Path))
+            {
+                Directory.CreateDirectory(_directory);
+                // Share immutable backup bytes only; each test owns its database and connections.
+                await File.WriteAllBytesAsync(Path, await (seedActiveMasterData ? SeededImage : EmptyImage).Value);
+                return store;
+            }
             await store.InitializeAsync();
             if (seedActiveMasterData)
             {
@@ -1613,6 +1622,19 @@ public sealed partial class SqliteTableSessionCommandStoreTests
             }
 
             return store;
+        }
+
+        private static async Task<byte[]> CreateImageAsync(bool seeded)
+        {
+            await using var database = new TemporaryDatabase();
+            await database.CreateStoreAsync(seedActiveMasterData: seeded, initializeFromScratch: true);
+            var snapshot = database.Path + ".snapshot";
+            await using (var source = database.Connection(SqliteOpenMode.ReadOnly))
+            await using (var destination = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = snapshot, Pooling = false }.ToString()))
+            {
+                await source.OpenAsync(); await destination.OpenAsync(); source.BackupDatabase(destination);
+            }
+            return await File.ReadAllBytesAsync(snapshot);
         }
 
         public Task<long> CountAsync(string tableName)
