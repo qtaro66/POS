@@ -1,5 +1,6 @@
 import type { QueryResult } from '../api/orderingClient.ts'
-import type { DeliveryOverview } from '../api/deliveryOverviewContracts.ts'
+import { parseDeliveryOverview, type DeliveryOverview } from '../api/deliveryOverviewContracts.ts'
+import { isUtcTimestamp } from '../api/printAttentionContracts.ts'
 
 export interface FreshnessPort {
   dataSyncStatus?: (signal?: AbortSignal) => Promise<QueryResult<string | null>>
@@ -10,16 +11,25 @@ export type FreshnessReading = { phase: 'unsupported' | 'loading' | 'unavailable
   { phase: 'ready'; timestamp: string | null; overview?: DeliveryOverview }
 export interface FreshnessState { synced: FreshnessReading; sent: FreshnessReading }
 
+function overviewSnapshot(value: DeliveryOverview): DeliveryOverview {
+  // Expected-Branch enforcement belongs to the authenticated transport adapter.
+  const overview = parseDeliveryOverview(value, value?.snapshot?.branchId ?? '')
+  for (const channel of [overview.snapshot.tableEvents, overview.snapshot.closingReports, overview.snapshot.lifecycleReports,
+    ...(overview.schemaVersion === 3 ? [overview.snapshot.drawerAudits] : [])]) Object.freeze(channel)
+  Object.freeze(overview.snapshot)
+  return Object.freeze(overview)
+}
+
 /** Authenticated Branch observations, not a heartbeat or a claim of overall system health. */
 export function createDataFreshness(port: FreshnessPort, timeoutMs = 10_000) {
-  let state: FreshnessState = {
-    synced: { phase: port.dataSyncStatus ? 'loading' : 'unsupported' },
-    sent: { phase: port.deliveryOverview || port.dataSentStatus ? 'loading' : 'unsupported' },
-  }
+  let state: FreshnessState = Object.freeze({
+    synced: Object.freeze({ phase: port.dataSyncStatus ? 'loading' : 'unsupported' }),
+    sent: Object.freeze({ phase: port.deliveryOverview || port.dataSentStatus ? 'loading' : 'unsupported' }),
+  })
   let epoch = 0, abort: AbortController | undefined, inFlight = false
   const listeners = new Set<() => void>()
   function update(key: keyof FreshnessState, reading: FreshnessReading) {
-    state = { ...state, [key]: reading }
+    state = Object.freeze({ ...state, [key]: Object.freeze(reading) })
     for (const listener of listeners) listener()
   }
   function cancel() { epoch++; abort?.abort(); inFlight = false }
@@ -43,9 +53,10 @@ export function createDataFreshness(port: FreshnessPort, timeoutMs = 10_000) {
         if (epoch !== current || controller.signal.aborted) return
         if (result.kind !== 'ok') { update(key, { phase: 'unavailable' }); return }
         if (key === 'sent' && port.deliveryOverview) {
-          const overview = result.value as DeliveryOverview
+          const overview = overviewSnapshot(result.value as DeliveryOverview)
           update(key, { phase: 'ready', timestamp: overview.snapshot.lastConfirmedAt, overview })
-        } else update(key, { phase: 'ready', timestamp: result.value as string | null })
+        } else if (result.value === null || isUtcTimestamp(result.value)) update(key, { phase: 'ready', timestamp: result.value })
+        else update(key, { phase: 'unavailable' })
       } catch { if (epoch === current && !controller.signal.aborted) update(key, { phase: 'unavailable' }) }
     }))
     try { await Promise.race([work, cancelled]) }

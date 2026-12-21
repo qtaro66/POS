@@ -271,6 +271,10 @@ try
     app.UseBranchIdentity(builder.Configuration);
     app.MapBranchPairingRedemptionEndpointIfEnabled(builder.Configuration);
     app.MapBranchEmployeeSessionLoginEndpointIfEnabled(builder.Configuration);
+    if (Environment.GetEnvironmentVariable("POS_BROWSER_FRESHNESS_EVIDENCE") == "1")
+    {
+        app.MapBranchEmployeeDataSyncStatusEndpointIfEnabled(builder.Configuration);
+    }
     app.MapBranchOrderingIfEnabled(builder.Configuration);
 
     var pairing = await app.Services.GetRequiredService<BranchPairingTokenIssuanceService>().IssueAsync(branch, Employee);

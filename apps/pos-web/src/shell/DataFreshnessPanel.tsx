@@ -4,6 +4,7 @@ import { ClosingReportQueue } from './ClosingReportQueue.tsx'
 import { ClosingReportDeliveryStatus } from './ClosingReportWorkspace.tsx'
 import { Fragment, useRef, useState } from 'react'
 import type { FreshnessReading, FreshnessState } from './dataFreshness.ts'
+import { isUtcTimestamp } from '../api/printAttentionContracts.ts'
 import './DataFreshnessPanel.css'
 import { BranchReadinessPanel } from './BranchReadinessPanel.tsx'
 import type { OrderingReadClient } from '../ordering/readController.ts'
@@ -22,7 +23,7 @@ import type { ReportInvestigationTarget } from './reportInvestigation.ts'
 
 const clock = new Intl.DateTimeFormat('th-TH', { dateStyle: 'short', timeStyle: 'medium', timeZone: 'Asia/Bangkok' })
 export function FreshnessValue({ reading }: { reading: FreshnessReading }) {
-  if (reading.phase === 'ready') return reading.timestamp === null ? <>ยังไม่มีบันทึก</> : <time dateTime={reading.timestamp}>{clock.format(new Date(reading.timestamp))}</time>
+  if (reading.phase === 'ready') return reading.timestamp === null ? <>ยังไม่มีบันทึก</> : !isUtcTimestamp(reading.timestamp) ? <>อ่านข้อมูลไม่ได้</> : <time dateTime={reading.timestamp}>{clock.format(new Date(reading.timestamp))}</time>
   return <>{({ loading: 'กำลังอ่านข้อมูล', unavailable: 'อ่านข้อมูลไม่ได้', unsupported: 'ยังไม่เชื่อมต่อ' })[reading.phase]}</>
 }
 
