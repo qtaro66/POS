@@ -1,3 +1,4 @@
+import type { PrintAttentionTarget } from '../shell/printAttentionTarget.ts'
 import { RegisteredFloorPlan } from '../shell/RegisteredFloorPlan.tsx'
 import type { FloorPlanStatus } from '../api/floorPlanContracts.ts'
 import { PriceOverrideWorkspace } from './PriceOverrideWorkspace.tsx'
@@ -102,6 +103,7 @@ export function SentOrdersWorkspace({ client, branchLabel, preview, onLock, reco
   }, [freshness, client.deliveryOverview])
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot)
   useEffect(() => { void controller.refresh(); return controller.cancel }, [controller])
+  const [printTarget, setPrintTarget] = useState<{ owner: OrderingReadClient; value: PrintAttentionTarget } | null>(null)
   const [floorRefresh, setFloorRefresh] = useState(0)
   const [floorStatus, setFloorStatus] = useState<FloorPlanStatus>()
   const [tableFilter, setTableFilter] = useState<SessionStatus>()
@@ -145,6 +147,7 @@ export function SentOrdersWorkspace({ client, branchLabel, preview, onLock, reco
     sidebarStatus={<DataFreshnessSidebar state={freshnessState} />}
     homePage={(openTables, openSystem, openStore) => <HomeDashboard state={state} onRefresh={() => { void controller.refresh(); void freshness.refresh() }}
       openTables={status => { setFloorStatus(status); setTableFilter(status === 'Available' ? undefined : status); setEntry(null); openTables() }}
+      openPrint={target => { setPrintTarget(target ? { owner: client, value: target } : null); openSystem('print-attention-title') }}
       openCancellation={sessionId => {
         setFloorStatus(undefined); setTableFilter(undefined); setEntry(null)
         void controller.openSession(sessionId); openTables()
@@ -157,8 +160,8 @@ export function SentOrdersWorkspace({ client, branchLabel, preview, onLock, reco
         setFloorStatus(undefined); setTableFilter(undefined); setEntry(null)
         void controller.selectSession(target.tableSessionId)
         openTables()
-      }} openSystem={openSystem} openStore={openStore} client={client} freshness={freshnessState} canAdjust={!preview} preview={preview} onLock={onLock} />}
-    systemPage={openReports => <DataFreshnessPanel state={freshnessState} onRefresh={() => { void freshness.refresh() }} printPort={client} outboxPort={client} replayPort={client} printerPort={client} drawerPort={client} readinessRead={client.branchReadiness} closingReportPort={client} onOpenReports={canReadReports ? openReports : undefined} />}>
+      }} openSystem={target => { setPrintTarget(null); openSystem(target) }} openStore={openStore} client={client} freshness={freshnessState} canAdjust={!preview} preview={preview} onLock={onLock} />}
+    systemPage={openReports => <DataFreshnessPanel printTarget={printTarget?.owner === client ? printTarget.value : undefined} clearPrintTarget={() => setPrintTarget(null)} state={freshnessState} onRefresh={() => { void freshness.refresh() }} printPort={client} outboxPort={client} replayPort={client} printerPort={client} drawerPort={client} readinessRead={client.branchReadiness} closingReportPort={client} onOpenReports={canReadReports ? openReports : undefined} />}>
         <header className={`page-header ${inSession && ordering ? 'entry-page-header' : ''}`}><div><p className="eyebrow">การขาย / โต๊ะ</p><h2 ref={heading} tabIndex={-1}>{inSession ? s.tableWorkspace : s.sent}</h2></div>
           <div className="page-actions">{recovery && <CommandRecoveryPanel port={recovery} />}<button className="refresh-button" onClick={() => { setFloorRefresh(version => version + 1); void controller.refresh(); void freshness.refresh() }} disabled={state.tablesPhase === 'loading'}>{s.refresh}</button></div></header>
         {!preview && (import.meta.env.DEV || import.meta.env.MODE === 'browser-fixture') && shiftStorageKey && client.testCashCycle && <TestCashShift key={shiftStorageKey} storageKey={shiftStorageKey} run={client.testCashCycle} status={client.testCashShiftStatus} />}
