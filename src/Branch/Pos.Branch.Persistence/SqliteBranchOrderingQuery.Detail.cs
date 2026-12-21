@@ -97,7 +97,7 @@ public sealed partial class SqliteBranchOrderingQuery
         return new(session, asOf, hasOpenCancellation, totals, batches, requests);
     }
 
-    private static async Task<IReadOnlyList<BranchOrderingBatch>> ReadBatchesAsync(SqliteConnection connection, SqliteTransaction transaction,
+    internal static async Task<IReadOnlyList<BranchOrderingBatch>> ReadBatchesAsync(SqliteConnection connection, SqliteTransaction transaction,
         string branchId, string tableSessionId, IReadOnlyDictionary<string, JsonElement> calculated, CancellationToken cancellationToken)
     {
         using var command = connection.CreateCommand();

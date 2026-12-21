@@ -15,7 +15,7 @@ internal static class HomeCancellationFixture
         var store = new SqliteTableSessionCommandStore(database);
         var existing = await store.ExecuteAtomicallyAsync((transaction, token) => transaction.FindSessionAsync(branch, TableSessionId.From(SessionId), token), default);
         if (existing is not null) return;
-        var clock = new Clock(); var commands = new TableSessionCommandService(store, clock);
+        var clock = new Clock(mode == "OperationalCarryover"); var commands = new TableSessionCommandService(store, clock);
         BranchCommandMetadata Metadata(string request) => new(request, branch, "HOME-CANCELLATION-DEVICE", employee, TableSessionId.From(SessionId), clock.UtcNow);
         Accepted(await commands.OpenTableAsync(new(Metadata("HOME-CANCELLATION-OPEN"), TableId.From("A01"))));
         const string order = "HOME-CANCELLATION-ORDER";
@@ -34,5 +34,5 @@ internal static class HomeCancellationFixture
     {
         if (receipt.Outcome != BranchCommandOutcome.BranchAccepted) throw new InvalidOperationException("Home cancellation fixture command rejected.");
     }
-    private sealed class Clock : IBranchClock { public DateTimeOffset UtcNow => DateTimeOffset.UtcNow; }
+    private sealed class Clock(bool carryover) : IBranchClock { public DateTimeOffset UtcNow => DateTimeOffset.UtcNow.AddDays(carryover ? -1 : 0); }
 }

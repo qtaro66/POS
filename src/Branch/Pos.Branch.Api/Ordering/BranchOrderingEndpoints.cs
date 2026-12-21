@@ -60,6 +60,9 @@ public static class BranchOrderingEndpoints
             .WithMetadata(new RequestSizeLimitAttribute(0))
             .Produces<BranchReadinessResponse>()
             .WithName("GetBranchOrderingReadiness");
+        group.MapGet("/home/operational-totals", CashHistoryEndpoints.HomeOperationalTotalsAsync)
+            .WithMetadata(new RequestSizeLimitAttribute(0))
+            .Produces<Pos.Branch.Infrastructure.Sqlite.HomeOperationalTotals>().Produces(400).Produces(403).Produces(503).WithName("GetHomeOperationalTotals");
         group.MapGet("/home/cash-summary", CashHistoryEndpoints.HomeCashSummaryAsync)
             .WithMetadata(new RequestSizeLimitAttribute(0))
             .Produces<Pos.Branch.Infrastructure.Sqlite.HomeCashSummary>().Produces(400).Produces(403).Produces(503).WithName("GetHomeCashSummary");

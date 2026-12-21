@@ -306,8 +306,11 @@ public sealed partial class BranchOrderingHttpApiTests
             if (noticeRuntimeEnabled.HasValue) builder.Services.AddSingleton(new Pos.Branch.Api.Printing.TransferNoticeRuntimeState(noticeRuntimeEnabled.Value));
             builder.Services.AddSingleton(new Pos.Application.Security.BranchEmployeePinAuthenticationService(pinValidator ?? new LifecyclePins()));
             var permissions = new Pos.Branch.Api.Synchronization.BranchEmployeePermissionCache("BRANCH-01", System.IO.Path.Combine(_directory, "permissions.json"));
-            using var snapshot = new MemoryStream(Encoding.UTF8.GetBytes("""{"schemaVersion":1,"branchId":"BRANCH-01","revision":1,"employees":[{"employeeId":"EMP-2","active":true,"setSoldOut":false,"openStore":true}]}"""));
-            await permissions.ApplyAsync(snapshot, CancellationToken.None);
+            // Fixture bootstrap is not a synchronization write. Restore the private
+            // baseline through the production reader without a redundant durable flush.
+            await File.WriteAllTextAsync(System.IO.Path.Combine(_directory, "permissions.json"),
+                """{"schemaVersion":1,"branchId":"BRANCH-01","revision":1,"employees":[{"employeeId":"EMP-2","active":true,"setSoldOut":false,"openStore":true}]}""");
+            await permissions.RestoreAsync(CancellationToken.None);
             if (includePermissionCache) { builder.Services.AddSingleton(permissions); }
             _app = builder.Build();
             // Only immutable route binding is shared. Every request uses this fixture's private services.
@@ -377,6 +380,16 @@ public sealed partial class BranchOrderingHttpApiTests
             using var command = connection.CreateCommand();
             command.CommandText = sql;
             await command.ExecuteNonQueryAsync();
+        }
+
+        public async Task ExecuteSeedAsync(string sql)
+        {
+            // Only synthetic baseline rows use this path. Production commands and
+            // durability/migration/fault-injection scripts retain their own transactions.
+            await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = Path, Mode = SqliteOpenMode.ReadWrite, Pooling = false, ForeignKeys = true }.ToString());
+            await connection.OpenAsync(); await using var transaction = connection.BeginTransaction();
+            using var command = connection.CreateCommand(); command.Transaction = transaction; command.CommandText = sql;
+            await command.ExecuteNonQueryAsync(); await transaction.CommitAsync();
         }
 
         public async Task<string?> Scalar(string sql)
