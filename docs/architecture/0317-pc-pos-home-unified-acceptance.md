@@ -15,8 +15,17 @@ pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeHomeOperationsAcceptance.ps1 -ListCase
 pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeHomeOperationsAcceptance.ps1 -ReportPath .handoff/home-operations-final.json
 ```
 
-To investigate a family, pass `-Suites Cash,Operational`. Its complete focused run
-is still `Selection: Partial`, with `FullAcceptancePassed: false`. A full pass
+To investigate one family, add `-Suites Cash` to the `pwsh` command. To select
+multiple families from a PowerShell session, invoke the script directly so an
+array is passed without conversion into one comma-delimited native argument:
+
+```powershell
+& ./tests/Pos.PcPos.BrowserHost/Test-EdgeHomeOperationsAcceptance.ps1 -Suites @('Cash', 'Operational') -ListCases
+```
+
+Replace `-ListCases` with `-ReportPath .handoff/home-cash-operational.json` to run
+that focused selection. Its complete focused run is still `Selection: Partial`,
+with `FullAcceptancePassed: false`. A full pass
 requires all126 canonical cases in manifest order on the same clean commit.
 List mode reads metadata only, without builds, fixtures, browser or hardware.
 The report destination must be a new JSON file inside ignored `.handoff/`.

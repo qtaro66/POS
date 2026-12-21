@@ -89,6 +89,12 @@ test('Node and PowerShell discovery list the same126 cases without running fixtu
   }
 })
 
+test('PowerShell direct array selection preserves both families; comma strings fail closed', () => {
+  const r = spawnSync('pwsh', ['-NoProfile','-NonInteractive','-Command', "& ./tests/Pos.PcPos.BrowserHost/Test-EdgeHomeOperationsAcceptance.ps1 -Suites @('Cash','Operational') -ListCases; exit $LASTEXITCODE"], { cwd:path.resolve(__dirname,'../..'), encoding:'utf8', windowsHide:true, timeout:30000 })
+  assert.equal(r.status, 0, r.stderr); assert.deepEqual(r.stdout.trim().split(/\r?\n/), a.plan(['Cash','Operational']).map(e => e.id))
+  assert.throws(() => a.argumentsFor(['--suite','Cash,Operational','--list']))
+})
+
 function temporary(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(),'pos-home-suite-'))
   t.after(() => { const actual = fs.realpathSync(directory), parent = fs.realpathSync(os.tmpdir()); assert(!fs.lstatSync(directory).isSymbolicLink()); assert.equal(path.dirname(actual).toLowerCase(), parent.toLowerCase()); assert(path.basename(actual).startsWith('pos-home-suite-')); fs.rmSync(actual, { recursive:true, force:true }) })
