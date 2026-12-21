@@ -206,9 +206,40 @@ const definitions = [
       "OwnerChange",
       "ReadOnly"
     ]
+  },
+  {
+    "name": "SoldOut",
+    "runner": "browser-sold-out-isolation.cjs",
+    "wrapper": "Test-EdgeSoldOutIsolation.ps1",
+    "prefix": "SOLD_OUT_ISOLATION_RESULT_JSON: ",
+    "invariant": "SoldOutIsolationInvariantsPreserved",
+    "cases": [
+      "Current",
+      "Set",
+      "Clear",
+      "Cancel",
+      "Conflict",
+      "UnknownRetry",
+      "Lock",
+      "OtherEmployee",
+      "Search",
+      "Refresh",
+      "BranchRestart",
+      "Malformed",
+      "SourceFailure",
+      "LateRead",
+      "HomeRefresh",
+      "HomeFailure",
+      "HomeLate",
+      "HomeDraft",
+      "HomeBusy",
+      "HomeUnknown",
+      "HomeTableFailure",
+      "HomeOwner"
+    ]
   }
 ]
-module.exports = createNativeHistoryAcceptance(definitions, { name: 'HomeOperationsAcceptance', manifestVersion: 1, label: 'Home operations acceptance' })
+module.exports = createNativeHistoryAcceptance(definitions, { name: 'HomeOperationsAcceptance', manifestVersion: 2, label: 'Home operations acceptance' })
 if (require.main === module) {
   try { process.exitCode = module.exports.main(process.argv.slice(2)) } catch (error) { console.error(error.message); process.exitCode = 1 }
 }

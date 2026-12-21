@@ -10,10 +10,10 @@ function fake(entries = a.plan(), overrides = {}) {
   return { report, builds, cases, checkpoints }
 }
 
-test('Home manifest pins all nine original source families and all126 canonical cases', () => {
-  assert.deepEqual(a.suites.map(s => [s.name, s.cases.length]), [['Floor',14], ['Cash',14], ['Store',14], ['Payment',14], ['Cancellation',14], ['CancellationTarget',14], ['PrintTarget',14], ['Refresh',14], ['Operational',14]])
-  assert.equal(a.plan().length, 126); assert.equal(new Set(a.plan().map(e => e.id)).size, 126)
-  assert.equal(new Set(a.suites.map(s => s.prefix)).size, 9); assert.equal(new Set(a.suites.map(s => s.invariant)).size, 9)
+test('Home manifest pins all ten source families and all148 canonical cases', () => {
+  assert.deepEqual(a.suites.map(s => [s.name, s.cases.length]), [['Floor',14], ['Cash',14], ['Store',14], ['Payment',14], ['Cancellation',14], ['CancellationTarget',14], ['PrintTarget',14], ['Refresh',14], ['Operational',14], ['SoldOut',22]])
+  assert.equal(a.plan().length, 148); assert.equal(new Set(a.plan().map(e => e.id)).size, 148)
+  assert.equal(new Set(a.suites.map(s => s.prefix)).size, 10); assert.equal(new Set(a.suites.map(s => s.invariant)).size, 10)
   for (const s of a.suites) {
     assert.deepEqual([...require('./' + s.runner).cases], [...s.cases])
     const wrapper = fs.readFileSync(path.join(__dirname, s.wrapper), 'utf8'), source = fs.readFileSync(path.join(__dirname, s.runner), 'utf8')
@@ -40,26 +40,26 @@ for (const suite of a.suites) {
     for (const stdout of [duplicate, good.stdout + '\n' + good.stdout, good.stdout + '\n' + run(foreign).stdout]) assert.equal(a.decode(entry, { ...good, stdout }, 1).State, 'Failed')
   })
   test(suite.name + ' focused pass cannot certify the complete Home manifest', () => {
-    const { report } = fake(a.plan([suite.name])); assert.equal(report.Selection, 'Partial'); assert.equal(report.State, 'Completed'); assert.equal(report.Passed, 14); assert.equal(report.FullAcceptancePassed, false)
+    const { report } = fake(a.plan([suite.name])); assert.equal(report.Selection, 'Partial'); assert.equal(report.State, 'Completed'); assert.equal(report.Passed, suite.cases.length); assert.equal(report.FullAcceptancePassed, false)
     assert.throws(() => a.assertReport({ ...report, FullAcceptancePassed: true }))
   })
   test(suite.name + ' failure checkpoints exact remaining work and stops before subsequent cases', () => {
     const first = a.plan([suite.name])[0].id, attempted = []
     const { report, checkpoints } = fake(a.plan(), { run: e => { attempted.push(e.id); return { ...run(e), status: e.id === first ? 1 : 0 } } })
-    assert.equal(report.State, 'StoppedOnFailure'); assert.equal(report.Failed, 1); assert.equal(report.Cases.at(-1).Id, first); assert.equal(attempted.at(-1), first); assert.equal(report.Unattempted, 126 - attempted.length); assert.equal(report.FullAcceptancePassed, false)
+    assert.equal(report.State, 'StoppedOnFailure'); assert.equal(report.Failed, 1); assert.equal(report.Cases.at(-1).Id, first); assert.equal(attempted.at(-1), first); assert.equal(report.Unattempted, 148 - attempted.length); assert.equal(report.FullAcceptancePassed, false)
     assert.deepEqual(checkpoints.at(-1), report); assert.equal(a.assertReport(report, provenance()), report)
   })
 }
 
-test('complete Home acceptance builds once and checkpoints all126 independent native cases', () => {
+test('complete Home acceptance builds once and checkpoints all148 independent native cases', () => {
   const { report, builds, cases, checkpoints } = fake()
-  assert.deepEqual(builds, ['PosFixture','BrowserHost']); assert.deepEqual(cases, a.plan().map(e => e.id)); assert.equal(report.State, 'Completed'); assert.equal(report.FullAcceptancePassed, true); assert.equal(report.Assertions, 126 * 9); assert.equal(a.assertReport(report, provenance()), report)
-  for (let i = 0; i <= 126; i++) assert(checkpoints.some(r => r.Attempted === i))
+  assert.deepEqual(builds, ['PosFixture','BrowserHost']); assert.deepEqual(cases, a.plan().map(e => e.id)); assert.equal(report.State, 'Completed'); assert.equal(report.FullAcceptancePassed, true); assert.equal(report.Assertions, 148 * 9); assert.equal(a.assertReport(report, provenance()), report)
+  for (let i = 0; i <= 148; i++) assert(checkpoints.some(r => r.Attempted === i))
 })
 
 for (const step of ['PosFixture','BrowserHost']) test(step + ' failure cannot start native Home scenarios', () => {
   const { report } = fake(a.plan(), { build: s => s !== step, run: () => assert.fail('No native run after failed build') })
-  assert.equal(report.State, 'BuildFailed'); assert.equal(report.Attempted, 0); assert.equal(report.BuildStep, step); assert.equal(report.Unattempted, 126); assert.equal(report.FullAcceptancePassed, false)
+  assert.equal(report.State, 'BuildFailed'); assert.equal(report.Attempted, 0); assert.equal(report.BuildStep, step); assert.equal(report.Unattempted, 148); assert.equal(report.FullAcceptancePassed, false)
 })
 
 test('dirty entry, commit changes or a dirty end invalidate Home provenance', () => {
@@ -77,12 +77,12 @@ test('Home evidence cannot be replaced by history acceptance or forged accountin
     const other = require('./' + filename), r = other.execute(other.plan(), { provenance, write: r => other.assertReport(r), build: () => true, run })
     assert.equal(r.FullAcceptancePassed, true); assert.throws(() => a.assertReport(r)); assert.throws(() => other.assertReport(original))
   }
-  for (const patch of [{ Passed: 125 }, { ManifestVersion: 2 }, { Suite: 'CashHistorySearchAcceptance' }, { Selection: 'Partial' }, { Assertions: 0 }, { FullAcceptancePassed: false }, { Private: true }]) assert.throws(() => a.assertReport({ ...original, ...patch }))
+  for (const patch of [{ Passed: 147 }, { ManifestVersion: 1 }, { Suite: 'CashHistorySearchAcceptance' }, { Selection: 'Partial' }, { Assertions: 0 }, { FullAcceptancePassed: false }, { Private: true }]) assert.throws(() => a.assertReport({ ...original, ...patch }))
   for (const change of [r => r.PlannedCases.pop(), r => r.Cases.reverse(), r => r.Cases.pop(), r => { r.Cases[0].HardwareFree = false }, r => { r.Cases[0].InvariantsPreserved = false }, r => { r.Cases[0].Suite = 'Cash' }]) { const edited = structuredClone(original); change(edited); assert.throws(() => a.assertReport(edited)) }
 })
 
-test('Node and PowerShell discovery list the same126 cases without running fixtures', () => {
-  assert.equal(a.argumentsFor(['--list']).entries.length, 126); assert.equal(a.argumentsFor(['--suite','Operational','--list']).entries.length, 14)
+test('Node and PowerShell discovery list the same148 cases without running fixtures', () => {
+  assert.equal(a.argumentsFor(['--list']).entries.length, 148); assert.equal(a.argumentsFor(['--suite','Operational','--list']).entries.length, 14)
   for (const argv of [[], ['--report'], ['--list','--report','x'], ['--suite','cash','--list'], ['--suite','Cash','--suite','Cash','--list']]) assert.throws(() => a.argumentsFor(argv))
   for (const [file, args] of [[process.execPath, [path.join(__dirname,'home-operations-acceptance.cjs'),'--list']], ['pwsh', ['-NoProfile','-NonInteractive','-File',path.join(__dirname,'Test-EdgeHomeOperationsAcceptance.ps1'),'-ListCases']]]) {
     const r = spawnSync(file, args, { encoding:'utf8', windowsHide:true, timeout:30000 }); assert.equal(r.status, 0, r.stderr); assert.deepEqual(r.stdout.trim().split(/\r?\n/), a.plan().map(e => e.id))
@@ -93,6 +93,35 @@ test('PowerShell direct array selection preserves both families; comma strings f
   const r = spawnSync('pwsh', ['-NoProfile','-NonInteractive','-Command', "& ./tests/Pos.PcPos.BrowserHost/Test-EdgeHomeOperationsAcceptance.ps1 -Suites @('Cash','Operational') -ListCases; exit $LASTEXITCODE"], { cwd:path.resolve(__dirname,'../..'), encoding:'utf8', windowsHide:true, timeout:30000 })
   assert.equal(r.status, 0, r.stderr); assert.deepEqual(r.stdout.trim().split(/\r?\n/), a.plan(['Cash','Operational']).map(e => e.id))
   assert.throws(() => a.argumentsFor(['--suite','Cash,Operational','--list']))
+})
+
+test('manifest2 preserves the complete ordered126-case prefix and rejects legacy full reports', () => {
+  const { createNativeHistoryAcceptance } = require('./native-history-acceptance.cjs')
+  const old = createNativeHistoryAcceptance(a.suites.slice(0,9), { name:'HomeOperationsAcceptance', manifestVersion:1, label:'Legacy Home acceptance' })
+  const report = old.execute(old.plan(), { provenance, write:r=>old.assertReport(r), build:()=>true, run })
+  assert.equal(report.Passed,126); assert.equal(report.FullAcceptancePassed,true)
+  assert.deepEqual(a.plan().slice(0,126).map(e=>e.id),old.plan().map(e=>e.id))
+  assert.deepEqual(a.plan().slice(126).map(e=>e.id),a.plan(['SoldOut']).map(e=>e.id))
+  assert.throws(()=>a.assertReport(report)); assert.throws(()=>a.assertReport({...report,ManifestVersion:2}))
+})
+
+test('all original nine families remain partial without the required Sold Out family', () => {
+  const { report } = fake(a.plan(a.suites.filter(s=>s.name!=='SoldOut').map(s=>s.name)))
+  assert.equal(report.ManifestVersion,2); assert.equal(report.Passed,126); assert.equal(report.State,'Completed'); assert.equal(report.Selection,'Partial'); assert.equal(report.FullAcceptancePassed,false)
+  assert.throws(()=>a.assertReport({...report,Selection:'Full',FullAcceptancePassed:true}))
+})
+
+test('Sold Out discovery lists all22 exact source cases and shared case names cannot substitute', () => {
+  const r=spawnSync('pwsh',['-NoProfile','-NonInteractive','-File',path.join(__dirname,'Test-EdgeHomeOperationsAcceptance.ps1'),'-Suites','SoldOut','-ListCases'],{encoding:'utf8',windowsHide:true,timeout:30000})
+  assert.equal(r.status,0,r.stderr); assert.deepEqual(r.stdout.trim().split(/\r?\n/),a.plan(['SoldOut']).map(e=>e.id)); assert.equal(a.plan(['SoldOut']).length,22)
+  const current=a.plan(['SoldOut']).find(e=>e.name==='Current'),cash=a.plan(['Cash']).find(e=>e.name==='Current'); assert.equal(a.decode(current,run(cash),1).State,'Failed'); assert.equal(a.decode(cash,run(current),1).State,'Failed')
+})
+
+test('version downgrade or omitted Sold Out evidence cannot retain a full148-case certificate', () => {
+  const report=fake().report; assert.equal(report.ManifestVersion,2)
+  assert.throws(()=>a.assertReport({...report,ManifestVersion:1})); assert.throws(()=>a.assertReport({...report,ManifestVersion:3}))
+  const omitted=structuredClone(report); omitted.Cases=omitted.Cases.filter(c=>c.Suite!=='SoldOut'); omitted.Attempted=126; omitted.Passed=126; omitted.Unattempted=22; omitted.Assertions=126*9
+  assert.throws(()=>a.assertReport(omitted))
 })
 
 function temporary(t) {
