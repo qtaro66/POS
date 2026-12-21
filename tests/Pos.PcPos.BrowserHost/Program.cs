@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Microsoft.Data.Sqlite;
+using Pos.Application.Printing;
 using Pos.Application.Security;
 using Pos.Branch.Api.Ordering;
 using Pos.Branch.Api.Security;
@@ -193,6 +194,14 @@ try
     builder.Services.AddBranchEmployeeSessions(builder.Configuration);
     builder.Services.AddBranchPairing(builder.Configuration);
     builder.Services.AddBranchOrdering(builder.Configuration);
+    if (Environment.GetEnvironmentVariable("POS_BROWSER_HOME_PRINT_TARGET") == "1")
+    {
+        if (!historyFixture || Environment.GetEnvironmentVariable("POS_BROWSER_HOME_CANCELLATION_CASE") != "PrintTarget")
+            throw new InvalidOperationException("Home print test requires isolated cancellation setup.");
+        builder.Configuration["PrintStatusQueries:Enabled"] = "true";
+        builder.Services.AddSingleton<IPrintJobAttentionQuery>(new SqlitePrintJobAttentionQuery(database));
+        builder.Services.AddSingleton<IBranchPrinterInventoryQuery>(new SqliteBranchPrinterInventoryQuery(database));
+    }
     var permissions = new BranchEmployeePermissionCache(branch, Path.Combine(directory.FullName, "fixture-permissions.json"));
     using (var content = new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
         new Pos.Contracts.Security.BranchEmployeePermissionSnapshot(1, branch, 1,

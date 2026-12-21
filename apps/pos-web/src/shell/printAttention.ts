@@ -1,5 +1,5 @@
 import type { QueryResult } from '../api/orderingClient.ts'
-import type { PrintAttentionPage } from '../api/printAttentionContracts.ts'
+import { parsePrintAttentionPage, type PrintAttentionPage } from '../api/printAttentionContracts.ts'
 
 export interface PrintAttentionPort { printAttention?: (cursor?: string, signal?: AbortSignal) => Promise<QueryResult<PrintAttentionPage>> }
 interface State { readonly phase: 'unsupported' | 'loading' | 'ready' | 'unavailable'; readonly page: PrintAttentionPage | null; readonly pageNumber: number }
@@ -24,9 +24,11 @@ export function createPrintAttention(port: PrintAttentionPort) {
     try {
       const result = await port.printAttention(cursor, controller.signal)
       if (current !== epoch || controller.signal.aborted) return
-      const valid = result.kind === 'ok' && (cursor === undefined || result.value.nextCursor !== cursor)
-        && (observedAt === undefined || observationKey(result.value.observedAt) === observationKey(observedAt))
-      update({ phase: valid ? 'ready' : 'unavailable', page: valid ? result.value : null, pageNumber })
+      const page = result.kind === 'ok' ? parsePrintAttentionPage(result.value) : null
+      const valid = page !== null && (cursor === undefined || page.nextCursor !== cursor)
+        && (observedAt === undefined || observationKey(page.observedAt) === observationKey(observedAt))
+      if (page) { page.items.forEach(Object.freeze); Object.freeze(page.items); Object.freeze(page) }
+      update({ phase: valid ? 'ready' : 'unavailable', page: valid ? page : null, pageNumber })
     } catch { if (current === epoch && !controller.signal.aborted) update({ phase: 'unavailable', page: null, pageNumber }) }
   }
   return {

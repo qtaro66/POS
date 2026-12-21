@@ -1,3 +1,4 @@
+import type { PrintAttentionTarget } from './printAttentionTarget.ts'
 import { HomeStoreOverview } from './HomeStoreOverview.tsx'
 import { CurrentOperator } from './CurrentOperator.tsx'
 import { HomePaymentAttention } from './HomePaymentAttention.tsx'
@@ -17,8 +18,8 @@ import type { FreshnessState } from './dataFreshness.ts'
 import type { SystemFocusTarget } from './PcPosShell.tsx'
 import type { OrderingReadClient } from '../ordering/readController.ts'
 
-export function HomeDashboard({ state, onRefresh, openTables, openSystem, openStore, openPayment, client, freshness, canAdjust, preview = false, onLock, openCancellation, cancellationChanged }: {
-  state: OrderingReadState; onRefresh: () => void; openTables: (status?: FloorPlanStatus) => void; openSystem: (target?: SystemFocusTarget) => void; openStore?: () => void; openPayment?: (target: HomePaymentTarget) => void; client: OrderingReadClient; freshness: FreshnessState; canAdjust: boolean; preview?: boolean; onLock?: () => void; openCancellation?: (sessionId: string) => void; cancellationChanged?: () => void
+export function HomeDashboard({ state, onRefresh, openTables, openSystem, openStore, openPayment, client, freshness, canAdjust, preview = false, onLock, openCancellation, cancellationChanged, openPrint }: {
+  state: OrderingReadState; onRefresh: () => void; openTables: (status?: FloorPlanStatus) => void; openSystem: (target?: SystemFocusTarget) => void; openStore?: () => void; openPayment?: (target: HomePaymentTarget) => void; client: OrderingReadClient; freshness: FreshnessState; canAdjust: boolean; preview?: boolean; onLock?: () => void; openCancellation?: (sessionId: string) => void; cancellationChanged?: () => void; openPrint?: (target?: PrintAttentionTarget) => void
 }) {
   const ready = state.tablesPhase === 'ready'
   const loading = state.tablesPhase === 'idle' || state.tablesPhase === 'loading'
@@ -43,7 +44,7 @@ export function HomeDashboard({ state, onRefresh, openTables, openSystem, openSt
     <HomeSoldOut read={client.soldOut} adjust={canAdjust ? client.adjustSoldOut : undefined} onLock={onLock} />
     <BranchReadinessPanel read={client.branchReadiness} />
     <HomeCloudStatus port={client} freshness={freshness} refreshPermissions={canAdjust ? client.refreshEmployeePermissions : undefined} openDetails={() => openSystem('cloud-outbox-title')} />
-    <HomePrintAttention port={client} openDetails={() => openSystem('print-attention-title')} />
+    <HomePrintAttention port={client} openDetails={openPrint ?? (() => openSystem('print-attention-title'))} />
     <button className="refresh-button" onClick={() => openSystem()}>เปิดสถานะระบบ</button>
   </section>
 }

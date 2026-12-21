@@ -1,3 +1,4 @@
+import type { PrintAttentionTarget } from './printAttentionTarget.ts'
 import { DataSentSummary, DeliveryOverviewPanel } from './DeliveryOverviewPanel.tsx'
 import { ClosingReportQueue } from './ClosingReportQueue.tsx'
 import { ClosingReportDeliveryStatus } from './ClosingReportWorkspace.tsx'
@@ -32,7 +33,7 @@ export function DataFreshnessSidebar({ state }: { state: FreshnessState }) {
   </section>
 }
 
-export function DataFreshnessPanel({ state, onRefresh, printPort, outboxPort, replayPort, printerPort, drawerPort, readinessRead, closingReportPort, onOpenReports }: { state: FreshnessState; onRefresh: () => void; printPort?: PrintAttentionPort; outboxPort?: CloudOutboxPort; replayPort?: CloudReplayPort; printerPort?: PrinterInventoryPort; drawerPort?: ManualDrawerReadinessPort & ManualDrawerHistoryPort & ManualDrawerAuditDeliveryPort; readinessRead?: OrderingReadClient['branchReadiness']; closingReportPort?: Pick<OrderingReadClient, 'scope' | 'closingReportQueueStatus' | 'closingReportDelivery' | 'deliveryOverview'>; onOpenReports?: (target: ReportInvestigationTarget) => void }) {
+export function DataFreshnessPanel({ state, onRefresh, printPort, outboxPort, replayPort, printerPort, drawerPort, readinessRead, closingReportPort, onOpenReports, printTarget, clearPrintTarget }: { state: FreshnessState; onRefresh: () => void; printPort?: PrintAttentionPort; outboxPort?: CloudOutboxPort; replayPort?: CloudReplayPort; printerPort?: PrinterInventoryPort; drawerPort?: ManualDrawerReadinessPort & ManualDrawerHistoryPort & ManualDrawerAuditDeliveryPort; readinessRead?: OrderingReadClient['branchReadiness']; closingReportPort?: Pick<OrderingReadClient, 'scope' | 'closingReportQueueStatus' | 'closingReportDelivery' | 'deliveryOverview'>; onOpenReports?: (target: ReportInvestigationTarget) => void; printTarget?: PrintAttentionTarget; clearPrintTarget?: () => void }) {
   const [refreshVersion, setRefreshVersion] = useState(0)
   const drawerHistoryTarget = useRef<HTMLDivElement>(null)
   const historyAvailable = !!drawerPort?.manualDrawerHistory && !!drawerPort.manualDrawerHistoryScope &&
@@ -62,7 +63,7 @@ export function DataFreshnessPanel({ state, onRefresh, printPort, outboxPort, re
       {drawerPort && <ManualDrawerReadinessPanel port={drawerPort} />}
       {drawerPort && <div ref={drawerHistoryTarget} tabIndex={-1} data-testid="drawer-history-target"><ManualDrawerHistoryPanel port={drawerPort} /></div>}
       {drawerPort && <ManualDrawerAuditDeliveryPanel port={drawerPort} />}
-      {printPort && <PrintAttentionPanel port={printPort} />}
+      {printPort && <PrintAttentionPanel port={printPort} target={printTarget} clearTarget={clearPrintTarget} />}
       {outboxPort && <CloudOutboxPanel port={outboxPort} />}
       {replayPort && <CloudReplayPanel port={replayPort} />}
     </Fragment>
