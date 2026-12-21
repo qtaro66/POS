@@ -1,9 +1,10 @@
 # Unified native Home operations acceptance
 
-After PR534, collect the nine existing Home runner families into one pinned
-`HomeOperationsAcceptance` manifest: Floor, Cash, Store, Payment, Cancellation,
-CancellationTarget, PrintTarget, Refresh and Operational, fourteen cases each.
-The126 qualified case IDs are unique even when different families reuse `Current`
+After PR536, `HomeOperationsAcceptance` manifest2 retains the original nine
+families126 from manifest1 and appends SoldOut22. The ten families are Floor,
+Cash, Store, Payment, Cancellation, CancellationTarget, PrintTarget, Refresh,
+Operational (fourteen cases each) and SoldOut (twenty-two).
+The148 qualified case IDs are unique even when different families reuse `Current`
 or `Refresh`. Preserve every original runner/scenario/assertion and the existing
 standalone PowerShell commands. Reuse the established native acceptance engine;
 do not fork its report, process or filesystem protocol.
@@ -26,7 +27,10 @@ array is passed without conversion into one comma-delimited native argument:
 Replace `-ListCases` with `-ReportPath .handoff/home-cash-operational.json` to run
 that focused selection. Its complete focused run is still `Selection: Partial`,
 with `FullAcceptancePassed: false`. A full pass
-requires all126 canonical cases in manifest order on the same clean commit.
+requires all148 canonical cases in manifest order on the same clean commit.
+An old manifest1 full126 report is not a manifest2 full pass. Running the original
+nine families under manifest2 is valid focused evidence only. See
+[the version transition](0319-pc-pos-home-sold-out-acceptance.md).
 List mode reads metadata only, without builds, fixtures, browser or hardware.
 The report destination must be a new JSON file inside ignored `.handoff/`.
 
@@ -52,7 +56,7 @@ The mandatory POS Node suite verifies source exports and legacy wrapper manifest
 every family's protocol, partial/full accounting, first-failure checkpoints,
 provenance, cross-report substitution, filesystem publication and both list CLIs.
 Native execution is separate hardware-free evidence; mocked orchestration tests
-do not claim a browser run. Bind final native126 and `tools/verify.ps1 -Quiet`
+do not claim a browser run. Bind final native148 and `tools/verify.ps1 -Quiet`
 PASS to the same clean final commit before creating one Antigravity handoff.
 
 Coverage retains the original limits: separate panels are separate observations,
@@ -60,7 +64,7 @@ not an atomic dashboard-wide financial snapshot. Carryover uses a fixture clock;
 some midnight, precision, fault and stale-read cases perturb client transport.
 Partial-payment balances without authoritative proof remain unavailable. No real
 service outage, midnight rollover or physical print/drawer certification is
-claimed. This manifest covers these nine families, not all D18.5 functionality:
-Sold Out, Notify rules and other independent system workflows retain their own
+claimed. This manifest covers these ten families, not all D18.5 functionality:
+Sold Out category filtering, Notify rules and other independent workflows retain their own
 coverage and unresolved decisions. No new business definition, production code,
 schema, API contract, dependency, CI budget or physical hardware operation.
