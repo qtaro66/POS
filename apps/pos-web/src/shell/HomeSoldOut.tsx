@@ -6,25 +6,25 @@ import { FreshnessValue } from './DataFreshnessPanel.tsx'
 
 type Read = NonNullable<OrderingReadClient['soldOut']>
 type Adjust = OrderingReadClient['adjustSoldOut']
-type SoldOutProps = { read?: Read; adjust?: Adjust; onLock?: () => void }
+type SoldOutProps = { read?: Read; adjust?: Adjust; onLock?: () => void; observation?: unknown }
 
-function SoldOutResults({ read, search, offset, expanded, onNext, onClear }: {
-  read: Read; search: string; offset: number; expanded: boolean; onNext: (offset: number) => void; onClear?: (item: SoldOutItem) => void
+function SoldOutResults({ read, search, offset, expanded, onNext, onClear, observation }: {
+  read: Read; search: string; offset: number; expanded: boolean; onNext: (offset: number) => void; onClear?: (item: SoldOutItem) => void; observation?: unknown
 }) {
-  const [observation, setObservation] = useState<{ source: Read; page: SoldOutPage | null }>()
-  const page = observation?.source === read ? observation.page : undefined
+  const [state, setState] = useState<{ source: Read; observation: unknown; page: SoldOutPage | null }>()
+  const page = state?.source === read && state.observation === observation ? state.page : undefined
   useEffect(() => {
     const controller = new AbortController()
     void (async () => {
       try {
         const result = await read(search, offset, controller.signal)
-        if (!controller.signal.aborted) setObservation({ source: read, page: result.kind === 'ok' ? parseSoldOutPage({ schemaVersion: 1, ...result.value }, offset) : null })
+        if (!controller.signal.aborted) setState({ source: read, observation, page: result.kind === 'ok' ? parseSoldOutPage({ schemaVersion: 1, ...result.value }, offset) : null })
       } catch {
-        if (!controller.signal.aborted) setObservation({ source: read, page: null })
+        if (!controller.signal.aborted) setState({ source: read, observation, page: null })
       }
     })()
     return () => controller.abort()
-  }, [read, search, offset])
+  }, [read, search, offset, observation])
   if (page === undefined) return <p role="status">กำลังอ่านรายการ Sold Out</p>
   if (page === null) return <p role="alert">อ่านรายการ Sold Out ไม่ได้</p>
   return <>
@@ -53,13 +53,13 @@ const outcomes: Record<SoldOutAdjustmentOutcome, string> = {
   Unknown: 'ยังยืนยันผลไม่ได้ ตรวจสอบรายการล่าสุดหรือลองคำขอเดิมอีกครั้ง',
 }
 
-export function HomeSoldOut({ read, adjust, onLock }: SoldOutProps) {
+export function HomeSoldOut({ read, adjust, onLock, observation }: SoldOutProps) {
   const [owner, setOwner] = useState({ read, adjust, revision: 0 })
   if (owner.read !== read || owner.adjust !== adjust) setOwner({ read, adjust, revision: owner.revision + 1 })
-  return <OwnedSoldOut key={owner.revision} read={read} adjust={adjust} onLock={onLock} />
+  return <OwnedSoldOut key={owner.revision} read={read} adjust={adjust} onLock={onLock} observation={observation} />
 }
 
-function OwnedSoldOut({ read, adjust, onLock }: SoldOutProps) {
+function OwnedSoldOut({ read, adjust, onLock, observation }: SoldOutProps) {
   const [expanded, setExpanded] = useState(false)
   const [draft, setDraft] = useState('')
   const [query, setQuery] = useState({ search: '', offset: 0, revision: 0 })
@@ -126,7 +126,7 @@ function OwnedSoldOut({ read, adjust, onLock }: SoldOutProps) {
       <button className="refresh-button" onClick={() => reload(query.search)}>อ่านรายการ Sold Out ใหม่</button>
       {expanded && query.offset > 0 &&
         <button className="refresh-button" onClick={() => reload(query.search, Math.max(0, query.offset - 25))}>Sold Out หน้าก่อนหน้า</button>}
-      <SoldOutResults key={query.revision} read={read} search={query.search} offset={query.offset} expanded={expanded}
+      <SoldOutResults key={query.revision} read={read} search={query.search} offset={query.offset} expanded={expanded} observation={observation}
         onClear={adjust && !currentPending ? item => { setConfirmation(item); dialog.current?.showModal() } : undefined}
         onNext={offset => reload(query.search, offset)} />
       <dialog ref={dialog} aria-labelledby="clear-sold-out-title">
