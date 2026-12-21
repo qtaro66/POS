@@ -1,3 +1,4 @@
+import { HomeOperationalTotals } from './HomeOperationalTotals.tsx'
 import type { PrintAttentionTarget } from './printAttentionTarget.ts'
 import { HomeStoreOverview } from './HomeStoreOverview.tsx'
 import { CurrentOperator } from './CurrentOperator.tsx'
@@ -38,6 +39,7 @@ export function HomeDashboard({ state, onRefresh, openTables, openSystem, openSt
     </dl></>}
     {client.storeLifecycleWorkspace && <HomeStoreOverview read={client.storeLifecycleWorkspace} branchId={client.scope?.branchId ?? ''} observation={state.tables} openStore={openStore} />}
     {client.homeCashSummary && <HomeCashSummary read={client.homeCashSummary} branchId={client.scope?.branchId ?? ''} observation={state.tables} />}
+    {client.homeOperationalTotals && <HomeOperationalTotals read={client.homeOperationalTotals} branchId={client.scope?.branchId ?? ''} observation={state.tables} />}
     <button className="refresh-button" onClick={() => openTables()}>เปิดรายการโต๊ะ</button>
     <HomePaymentAttention key={JSON.stringify(client.scope)} state={state} refresh={onRefresh} open={openPayment} />
     {client.cancellationQueue && <HomeCancellationQueue read={client.cancellationQueue} queueInspection={client.queueCancellationInspection} recordProduction={client.recordCancellationProduction} rejectCancellation={client.rejectCancellation} confirmCancellation={client.confirmCancellation} onLock={onLock} openSession={openCancellation} onChanged={cancellationChanged} />}

@@ -1,3 +1,4 @@
+import { parseHomeOperationalTotals, type HomeOperationalTotals } from './homeOperationalTotalsContracts.ts'
 import { parseHomeCashSummary, type HomeCashSummary } from './homeCashSummaryContracts.ts'
 import { parseFloorPlan, type FloorPlan } from './floorPlanContracts.ts'
 import { parseTableChangeCopies, parseTableChangeCopyAttempts, parseTableChangeCopyItem, validateTableChangeCopyQuery, type TableChangeCopiesPage, type TableChangeCopyAttempts, type TableChangeCopyItem, type TableChangeCopyQuery } from './tableChangeCopyContracts.ts'
@@ -1179,6 +1180,12 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
         }
         return result
       } catch { return { reason: 'protocol' as const } }
+    },
+    async homeOperationalTotals(signal?: AbortSignal): Promise<QueryResult<HomeOperationalTotals>> {
+      const result = await request('/home/operational-totals', 'GET', undefined, signal)
+      if ('reason' in result) return { kind: 'unavailable', reason: result.reason }
+      if (result.status !== 200) return { kind: 'unavailable', reason: 'http', httpStatus: result.status }
+      try { return { kind: 'ok', value: parseHomeOperationalTotals(result.body, identity.branchId) } } catch { return { kind: 'unavailable', reason: 'protocol' } }
     },
     async homeCashSummary(signal?: AbortSignal): Promise<QueryResult<HomeCashSummary>> {
       const result = await request('/home/cash-summary', 'GET', undefined, signal)
