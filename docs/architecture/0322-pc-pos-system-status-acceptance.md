@@ -2,7 +2,10 @@
 
 After PR539, combine four retained native families into SystemStatusAcceptance
 manifest1: Freshness14, SystemPages18, HomeRefresh14 and PrintTarget14, total60.
-They cover shared sync/sent observations, replay/printer pages, Home summary
+After PR540, manifest2 retains all60 and appends PendingWork18, total78. See
+[pending-work evidence](0323-pc-pos-pending-work-evidence.md) for the correction,
+new coverage and explicit report-version transition.
+The original families cover shared sync/sent observations, replay/printer pages, Home summary
 refresh and navigation from Home to the original print target. Pin each original
 runner/wrapper, result prefix, invariant and ordered case export. Reuse the
 established native acceptance engine without changing any scenario/assertion,
@@ -43,7 +46,9 @@ Mandatory Node tests cover original manifests, each protocol/subset/failure,
 build/drift/foreign-report guards, both list CLIs and the read-only inspector's
 success, provenance, canonical file and containment boundaries. Native60 is a
 separate complete run on the exact clean final commit. Require its CheckReport
-PASS and tools/verify.ps1 -Quiet PASS before one Antigravity handoff. Keep reports
+PASS and tools/verify.ps1 -Quiet PASS before one Antigravity handoff. For the
+current manifest2, require all78 including PendingWork; native60 remains historical
+manifest1 evidence, not a current full pass. Keep reports
 ignored/local and separate from required remote CI/CodeQL.
 
 This certifies these four software families, not all D18.10 health/backup/device

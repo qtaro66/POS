@@ -4,10 +4,10 @@ import { parseCloudOutboxPage, type CloudOutboxPage } from '../api/cloudOutboxCo
 export interface CloudOutboxPort { cloudOutboxStatus?: (after?: string, signal?: AbortSignal) => Promise<QueryResult<CloudOutboxPage>> }
 interface State { readonly phase: 'unsupported' | 'loading' | 'ready' | 'unavailable'; readonly page: CloudOutboxPage | null; readonly pageNumber: number }
 export function createCloudOutboxStatus(port: CloudOutboxPort) {
-  let state: State = { phase: port.cloudOutboxStatus ? 'loading' : 'unsupported', page: null, pageNumber: 1 }
+  let state: State = Object.freeze({ phase: port.cloudOutboxStatus ? 'loading' : 'unsupported', page: null, pageNumber: 1 })
   let epoch = 0, abort: AbortController | undefined
   const listeners = new Set<() => void>()
-  function update(next: State) { state = next; for (const listener of listeners) listener() }
+  function update(next: State) { state = Object.freeze(next); for (const listener of listeners) listener() }
   function cancel() { epoch++; abort?.abort() }
   async function read(after?: string, pageNumber = 1) {
     cancel()
