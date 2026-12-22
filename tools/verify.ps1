@@ -407,6 +407,12 @@ if ((Test-Path 'REUSE.toml') -or (Test-Path 'LICENSES')) {
 $solution = Get-ChildItem -Path . -File | Where-Object Extension -in '.slnx', '.sln' | Sort-Object Name | Select-Object -First 1
 if ($solution) {
     $sln = $solution.Name
+    Invoke-Step -Name 'dotnet-sdk' -Tool 'dotnet' -Display 'dotnet --version (selected SDK)' `
+        -Run { & $exe.dotnet --version }
+    Invoke-Step -Name 'dotnet-profile-self-test' -Tool 'pwsh' -Display 'Write-DotnetTestProfile.ps1 -SelfTest' `
+        -Run { & $exe.pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Write-DotnetTestProfile.ps1') -SelfTest }
+    Invoke-Step -Name 'dotnet-environment-self-test' -Tool 'pwsh' -Display 'Invoke-DotnetTests.ps1 -SelfTest' `
+        -Run { & $exe.pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Invoke-DotnetTests.ps1') -SelfTest }
     Invoke-Step -Name 'dotnet-restore' -Tool 'dotnet' -Display "dotnet restore $sln" -Run { & $exe.dotnet restore $sln }
     Invoke-Step -Name 'dotnet-format'  -Tool 'dotnet' -Display "dotnet format $sln --verify-no-changes" `
         -Run { & $exe.dotnet format $sln --verify-no-changes --no-restore }
@@ -414,8 +420,11 @@ if ($solution) {
         -Run { & $exe.dotnet build $sln -c Release --no-restore -warnaserror }
     # Leave three minutes for setup/restore/build in the 15-minute backend CI job.
     # This post-run check rejects slow local evidence without skipping or killing tests.
-    Invoke-Step -Name 'dotnet-test'    -Tool 'dotnet' -Display "dotnet test $sln --filter Category!=Hardware" -MaximumSeconds 720 `
-        -Run { & $exe.dotnet test $sln -c Release --no-build --filter 'Category!=Hardware' }
+    $testProfileDirectory = Join-Path '.handoff/dotnet-profiles' ([guid]::NewGuid().ToString('N'))
+    Invoke-Step -Name 'dotnet-test'    -Tool 'dotnet' -Display "dotnet test $sln --filter Category!=Hardware --logger trx --results-directory $testProfileDirectory" -MaximumSeconds 720 `
+        -Run { & $exe.pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Invoke-DotnetTests.ps1') -Solution $sln -ResultsDirectory $testProfileDirectory }
+    Invoke-Step -Name 'dotnet-profile' -Tool 'pwsh' -Display 'Write-DotnetTestProfile.ps1 (sanitized class/method timings)' `
+        -Run { & $exe.pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Write-DotnetTestProfile.ps1') -Directory $testProfileDirectory }
     Invoke-Step -Name 'dotnet-vulnerable' -Tool 'dotnet' `
         -Display "dotnet list $sln package --vulnerable --include-transitive" `
         -Run { & $exe.dotnet list $sln package --vulnerable --include-transitive } `
