@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { OrderingReadClient } from '../ordering/readController.ts'
 import { isUtcTimestamp } from '../api/printAttentionContracts.ts'
+import { systemRead } from './systemReadDeadline.ts'
 const clock = new Intl.DateTimeFormat('th-TH', { dateStyle: 'short', timeStyle: 'medium', timeZone: 'Asia/Bangkok' })
 
 export function BranchReadinessPanel({ read, observation: refreshObservation }: { read: OrderingReadClient['branchReadiness']; observation?: unknown }) {
@@ -10,17 +11,19 @@ export function BranchReadinessPanel({ read, observation: refreshObservation }: 
   useEffect(() => {
     if (!read) return
     const controller = new AbortController()
+    let active = true
     void (async () => {
       try {
-        const result = await read(controller.signal)
+        const result = await systemRead(controller, () => read(controller.signal))
+        if (!active || controller.signal.aborted) return
         const value = result.kind === 'ok' && result.value && typeof result.value === 'object' && !Array.isArray(result.value) && isUtcTimestamp(result.value.checkedAt) && typeof result.value.orderingDatabaseReady === 'boolean'
           ? Object.freeze({ checkedAt: result.value.checkedAt, orderingDatabaseReady: result.value.orderingDatabaseReady }) : null
-        if (!controller.signal.aborted) setObservation({ source: read, refreshObservation, attempt, value })
+        setObservation({ source: read, refreshObservation, attempt, value })
       } catch {
-        if (!controller.signal.aborted) setObservation({ source: read, refreshObservation, attempt, value: null })
+        if (active) setObservation({ source: read, refreshObservation, attempt, value: null })
       }
     })()
-    return () => controller.abort()
+    return () => { active = false; controller.abort() }
   }, [read, attempt, refreshObservation])
 
   return <section aria-label="Branch Service / Database">

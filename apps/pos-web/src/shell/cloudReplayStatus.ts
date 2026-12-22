@@ -1,4 +1,5 @@
 import type { QueryResult } from '../api/orderingClient.ts'
+import { systemRead } from './systemReadDeadline.ts'
 import { parseCloudReplayPage, type CloudReplayPage } from '../api/cloudReplayContracts.ts'
 
 export interface CloudReplayPort { cloudReplayStatus?: (after?: string, signal?: AbortSignal) => Promise<QueryResult<CloudReplayPage>> }
@@ -15,12 +16,12 @@ export function createCloudReplayStatus(port: CloudReplayPort) {
     const current = epoch, controller = new AbortController()
     abort = controller; update({ phase: 'loading', page: null, pageNumber })
     try {
-      const result = await port.cloudReplayStatus(after, controller.signal)
+      const result = await systemRead(controller, () => port.cloudReplayStatus!(after, controller.signal))
       if (current !== epoch || controller.signal.aborted) return
       const page = result.kind === 'ok' ? parseCloudReplayPage(result.value, after) : null
       if (page) { page.items.forEach(Object.freeze); Object.freeze(page.items); Object.freeze(page.summary); Object.freeze(page) }
       update({ phase: page ? 'ready' : 'unavailable', page, pageNumber })
-    } catch { if (current === epoch && !controller.signal.aborted) update({ phase: 'unavailable', page: null, pageNumber }) }
+    } catch { if (current === epoch) update({ phase: 'unavailable', page: null, pageNumber }) }
   }
   return {
     getSnapshot: () => state,

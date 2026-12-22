@@ -47,6 +47,8 @@ export function HomeCloudStatus({ port, freshness, openDetails, refreshPermissio
       })[state.phase]}</dd></div>
     </dl>
     <p>ข้อมูลจากสาขา สถานะการเชื่อมต่อส่วนกลางขณะนี้ยังไม่ทราบ</p>
+    {port.cloudOutboxStatus && <button className="refresh-button" disabled={state.phase === 'loading'}
+      onClick={() => { void controller.refresh() }}>อ่าน Outbox บนหน้าหลักใหม่</button>}
     {refreshPermissions && <button className="refresh-button" disabled={current?.busy}
       onClick={() => { void refresh() }}>ดึงสิทธิ์พนักงานจากส่วนกลาง</button>}
     {current && <p role="status">{current.message}</p>}
