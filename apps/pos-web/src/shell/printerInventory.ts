@@ -1,13 +1,13 @@
 import type { QueryResult } from '../api/orderingClient.ts'
-import type { PrinterInventoryPage } from '../api/printerInventoryContracts.ts'
+import { parsePrinterInventoryPage, type PrinterInventoryPage } from '../api/printerInventoryContracts.ts'
 
 export interface PrinterInventoryPort { printerInventory?: (after?: string, signal?: AbortSignal) => Promise<QueryResult<PrinterInventoryPage>> }
 interface State { readonly phase: 'unsupported' | 'loading' | 'ready' | 'unavailable'; readonly page: PrinterInventoryPage | null; readonly pageNumber: number }
 export function createPrinterInventory(port: PrinterInventoryPort) {
-  let state: State = { phase: port.printerInventory ? 'loading' : 'unsupported', page: null, pageNumber: 1 }
+  let state: State = Object.freeze({ phase: port.printerInventory ? 'loading' : 'unsupported', page: null, pageNumber: 1 })
   let epoch = 0, abort: AbortController | undefined
   const listeners = new Set<() => void>()
-  function update(next: State) { state = next; for (const listener of listeners) listener() }
+  function update(next: State) { state = Object.freeze(next); for (const listener of listeners) listener() }
   function cancel() { epoch++; abort?.abort() }
   async function read(after?: string, pageNumber = 1) {
     cancel()
@@ -17,7 +17,9 @@ export function createPrinterInventory(port: PrinterInventoryPort) {
     try {
       const result = await port.printerInventory(after, controller.signal)
       if (current !== epoch || controller.signal.aborted) return
-      update({ phase: result.kind === 'ok' ? 'ready' : 'unavailable', page: result.kind === 'ok' ? result.value : null, pageNumber })
+      const page = result.kind === 'ok' ? parsePrinterInventoryPage(result.value, after) : null
+      if (page) { page.items.forEach(Object.freeze); Object.freeze(page.items); Object.freeze(page) }
+      update({ phase: page ? 'ready' : 'unavailable', page, pageNumber })
     } catch { if (current === epoch && !controller.signal.aborted) update({ phase: 'unavailable', page: null, pageNumber }) }
   }
   return {
