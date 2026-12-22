@@ -27,7 +27,7 @@ public sealed partial class SqliteManualDrawerHistoryTests : IDisposable
     }
     private async Task<SqliteTableSessionCommandStore> Seed()
     {
-        var store = new SqliteTableSessionCommandStore(_path); await store.InitializeAsync();
+        var store = new SqliteTableSessionCommandStore(_path); await ReadModelDatabaseFixture.InitializeAsync(store);
         await Lifecycle(store, "open", StoreLifecycleAction.OpenStore, 500);
         await Sql("""
             INSERT INTO printer_profiles(printer_id,branch_id,display_name,production_station_id,host,port,protocol,

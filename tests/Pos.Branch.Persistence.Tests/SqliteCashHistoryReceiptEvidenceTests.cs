@@ -19,7 +19,7 @@ public sealed class SqliteCashHistoryReceiptEvidenceTests : IDisposable
     }
     private async Task<SqliteTableSessionCommandStore> Seed()
     {
-        var store = new SqliteTableSessionCommandStore(_path); await store.InitializeAsync();
+        var store = new SqliteTableSessionCommandStore(_path); await ReadModelDatabaseFixture.InitializeAsync(store);
         await Cash("branch", "cash", "session", "TEST-CASH"); return store;
     }
     private Task Cash(string branch, string request, string session, string receipt)

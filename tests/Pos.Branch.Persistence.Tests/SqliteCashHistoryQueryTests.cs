@@ -17,7 +17,7 @@ public sealed partial class SqliteCashHistoryQueryTests(ITestOutputHelper output
         """;
     private async Task<SqliteTableSessionCommandStore> Store()
     {
-        var store = new SqliteTableSessionCommandStore(_path); await store.InitializeAsync(); return store;
+        var store = new SqliteTableSessionCommandStore(_path); await ReadModelDatabaseFixture.InitializeAsync(store); return store;
     }
     private async Task Execute(string sql, params (string Name, object Value)[] parameters)
     {

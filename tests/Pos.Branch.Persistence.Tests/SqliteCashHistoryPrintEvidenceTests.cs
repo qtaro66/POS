@@ -31,7 +31,7 @@ public sealed class SqliteCashHistoryPrintEvidenceTests : IDisposable
     }
     private async Task<SqliteTableSessionCommandStore> Seed(bool job = true)
     {
-        var store = new SqliteTableSessionCommandStore(_path); await store.InitializeAsync();
+        var store = new SqliteTableSessionCommandStore(_path); await ReadModelDatabaseFixture.InitializeAsync(store);
         var sale = new CashSaleResult("session", "cash-employee", "cash-device", 3, "shift", "store", "2026-11-27",
             100, 100, 0, "TEST-CASH", "QueuedForSimulation");
         var json = JsonSerializer.Serialize(new
