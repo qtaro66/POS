@@ -96,9 +96,36 @@ const definitions = [
       "CountCap",
       "Privacy"
     ]
+  },
+  {
+    "name": "PendingWork",
+    "runner": "browser-pending-work-evidence.cjs",
+    "wrapper": "Test-EdgePendingWorkEvidence.ps1",
+    "prefix": "PENDING_WORK_EVIDENCE_RESULT_JSON: ",
+    "invariant": "PendingWorkEvidenceInvariantsPreserved",
+    "cases": [
+      "Current",
+      "RefreshAll",
+      "PrintMalformed",
+      "OutboxMalformed",
+      "PrintFailure",
+      "OutboxFailure",
+      "PrintLate",
+      "OutboxLate",
+      "PrintPaging",
+      "OutboxPaging",
+      "PrintCycle",
+      "PrintObservationChange",
+      "PrintEmpty",
+      "OutboxEmpty",
+      "PrivateFields",
+      "OwnerChange",
+      "Lock",
+      "ReadOnly"
+    ]
   }
 ]
-const acceptance = createNativeHistoryAcceptance(definitions, { name: 'SystemStatusAcceptance', manifestVersion: 1, label: 'System status acceptance' })
+const acceptance = createNativeHistoryAcceptance(definitions, { name: 'SystemStatusAcceptance', manifestVersion: 2, label: 'System status acceptance' })
 module.exports = acceptance
 if (require.main === module) {
   try {

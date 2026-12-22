@@ -10,13 +10,15 @@ function observationKey(value: string) {
 
 /** Bounded, read-only pages. No dispatch, recovery, retry or printer access. */
 export function createPrintAttention(port: PrintAttentionPort) {
-  let state: State = { phase: port.printAttention ? 'loading' : 'unsupported', page: null, pageNumber: 1 }
+  let state: State = Object.freeze({ phase: port.printAttention ? 'loading' : 'unsupported', page: null, pageNumber: 1 })
   let epoch = 0, abort: AbortController | undefined
+  const cursors = new Set<string>()
   const listeners = new Set<() => void>()
-  function update(next: State) { state = next; for (const listener of listeners) listener() }
+  function update(next: State) { state = Object.freeze(next); for (const listener of listeners) listener() }
   function cancel() { epoch++; abort?.abort() }
   async function read(cursor?: string, pageNumber = 1, observedAt?: string) {
     cancel()
+    if (cursor === undefined) cursors.clear()
     if (!port.printAttention) { update({ phase: 'unsupported', page: null, pageNumber: 1 }); return }
     const current = epoch, controller = new AbortController()
     abort = controller
@@ -26,7 +28,9 @@ export function createPrintAttention(port: PrintAttentionPort) {
       if (current !== epoch || controller.signal.aborted) return
       const page = result.kind === 'ok' ? parsePrintAttentionPage(result.value) : null
       const valid = page !== null && (cursor === undefined || page.nextCursor !== cursor)
+        && (page.nextCursor === null || !cursors.has(page.nextCursor))
         && (observedAt === undefined || observationKey(page.observedAt) === observationKey(observedAt))
+      if (valid && page.nextCursor !== null) cursors.add(page.nextCursor)
       if (page) { page.items.forEach(Object.freeze); Object.freeze(page.items); Object.freeze(page) }
       update({ phase: valid ? 'ready' : 'unavailable', page: valid ? page : null, pageNumber })
     } catch { if (current === epoch && !controller.signal.aborted) update({ phase: 'unavailable', page: null, pageNumber }) }
