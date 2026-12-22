@@ -51,5 +51,15 @@ tools/verify.ps1 -Quiet PASS on the same commit. All reports remain ignored/loca
 remote CI/CodeQL remain separate. D21.3 explicit approval is required before
 Antigravity merges this security/printing-sensitive read-evidence integration.
 Antigravity owns push/PR/check/approved merge. No requirements/business definition,
-wire/API/schema/migration, permission/PIN, dependency, Stock/Back Office, hardware,
+wire/API/schema/migration, permission/PIN, Stock/Back Office, hardware,
 CI or720s verification-budget change.
+
+The first final gate passed tests/build but failed its unchanged npm audit on
+[GHSA-wp8c-jm64-5g84](https://github.com/advisories/GHSA-wp8c-jm64-5g84).
+Update only the compatible transitive development lockfile: parse5 8.0.1 to
+patched8.1.1 within jsdom's existing ^8.0.1 range, and its required entities
+dependency8.1.0 to9.0.0. No direct manifest/range, override or audit threshold
+change. Preserve that failed report as iteration evidence, install the exact new
+lockfile, rerun both frontend workspaces and bind full native/final verification
+to the new clean correction commit. Antigravity must review this security update
+alongside the read-controller change before approved merge.
