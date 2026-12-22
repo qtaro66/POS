@@ -20,7 +20,7 @@ public sealed class SqliteDrawerDeliveryOverviewTests : IDisposable
     }
     private async Task Queue(string request = "00000000-0000-4000-8000-000000000001", string branch = "branch")
     {
-        var store = Store; await store.InitializeAsync();
+        var store = Store; await ReadModelDatabaseFixture.InitializeAsync(store);
         if (_seeded.Add(branch))
         {
             await store.ExecuteStoreLifecycleAsync(branch, new("open-" + branch, "store", "shift", StoreLifecycleAction.OpenStore, 0,

@@ -28,7 +28,7 @@ public sealed class SqliteCashHistoryShiftContextTests : IDisposable
     }
     private async Task<SqliteTableSessionCommandStore> Seed()
     {
-        var store = new SqliteTableSessionCommandStore(_path); await store.InitializeAsync();
+        var store = new SqliteTableSessionCommandStore(_path); await ReadModelDatabaseFixture.InitializeAsync(store);
         await store.ExecuteStoreLifecycleAsync("branch", Command("open", StoreLifecycleAction.OpenStore, 500));
         var sale = new CashSaleResult("session", "cash-employee", "cash-device", 3, "shift", "store", "2026-11-26",
             100, 100, 0, "TEST-CASH", "QueuedForSimulation");

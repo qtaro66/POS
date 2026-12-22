@@ -123,9 +123,34 @@ const definitions = [
       "Lock",
       "ReadOnly"
     ]
+  },
+  {
+    "name": "ReadRecovery",
+    "runner": "browser-system-read-recovery.cjs",
+    "wrapper": "Test-EdgeSystemReadRecovery.ps1",
+    "prefix": "SYSTEM_READ_RECOVERY_RESULT_JSON: ",
+    "invariant": "SystemReadRecoveryInvariantsPreserved",
+    "cases": [
+      "PrintTimeout",
+      "OutboxTimeout",
+      "ReplayTimeout",
+      "InventoryTimeout",
+      "ReadinessTimeout",
+      "PrintPageTimeout",
+      "OutboxPageTimeout",
+      "ReplayPageTimeout",
+      "InventoryPageTimeout",
+      "HomePrintTimeout",
+      "HomeOutboxTimeout",
+      "HomeReadinessTimeout",
+      "PrintLeave",
+      "OutboxLeave",
+      "ReadinessLock",
+      "ReadOnly"
+    ]
   }
 ]
-const acceptance = createNativeHistoryAcceptance(definitions, { name: 'SystemStatusAcceptance', manifestVersion: 2, label: 'System status acceptance' })
+const acceptance = createNativeHistoryAcceptance(definitions, { name: 'SystemStatusAcceptance', manifestVersion: 3, label: 'System status acceptance' })
 module.exports = acceptance
 if (require.main === module) {
   try {

@@ -1,4 +1,5 @@
 import type { QueryResult } from '../api/orderingClient.ts'
+import { systemRead } from './systemReadDeadline.ts'
 import { parsePrinterInventoryPage, type PrinterInventoryPage } from '../api/printerInventoryContracts.ts'
 
 export interface PrinterInventoryPort { printerInventory?: (after?: string, signal?: AbortSignal) => Promise<QueryResult<PrinterInventoryPage>> }
@@ -15,12 +16,12 @@ export function createPrinterInventory(port: PrinterInventoryPort) {
     const current = epoch, controller = new AbortController()
     abort = controller; update({ phase: 'loading', page: null, pageNumber })
     try {
-      const result = await port.printerInventory(after, controller.signal)
+      const result = await systemRead(controller, () => port.printerInventory!(after, controller.signal))
       if (current !== epoch || controller.signal.aborted) return
       const page = result.kind === 'ok' ? parsePrinterInventoryPage(result.value, after) : null
       if (page) { page.items.forEach(Object.freeze); Object.freeze(page.items); Object.freeze(page) }
       update({ phase: page ? 'ready' : 'unavailable', page, pageNumber })
-    } catch { if (current === epoch && !controller.signal.aborted) update({ phase: 'unavailable', page: null, pageNumber }) }
+    } catch { if (current === epoch) update({ phase: 'unavailable', page: null, pageNumber }) }
   }
   return {
     getSnapshot: () => state,

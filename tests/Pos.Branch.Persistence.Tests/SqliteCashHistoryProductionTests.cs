@@ -21,7 +21,7 @@ public sealed class SqliteCashHistoryProductionTests : IDisposable
     }
     private async Task<SqliteTableSessionCommandStore> Seed()
     {
-        var store = new SqliteTableSessionCommandStore(_path); await store.InitializeAsync();
+        var store = new SqliteTableSessionCommandStore(_path); await ReadModelDatabaseFixture.InitializeAsync(store);
         var sale = new CashSaleResult("session", "employee", "device", 3, "shift", "store", "2026-11-26", 100, 100, 0, "TEST-CASH", "QueuedForSimulation");
         await Sql("""
             INSERT INTO table_sessions VALUES('branch','session','CURRENT','Completed',5);

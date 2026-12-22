@@ -13,7 +13,7 @@ public sealed class SqliteCashHistoryEventsTests : IDisposable
     private static readonly DateTimeOffset Now = new(2026, 11, 26, 3, 0, 0, TimeSpan.Zero);
     private async Task<SqliteTableSessionCommandStore> Store()
     {
-        var store = new SqliteTableSessionCommandStore(_path); await store.InitializeAsync(); return store;
+        var store = new SqliteTableSessionCommandStore(_path); await ReadModelDatabaseFixture.InitializeAsync(store); return store;
     }
     private async Task Sql(string text, params (string Name, object Value)[] parameters)
     {

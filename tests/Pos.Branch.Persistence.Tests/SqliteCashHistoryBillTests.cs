@@ -27,7 +27,7 @@ public sealed class SqliteCashHistoryBillTests : IDisposable
 
     private async Task<SqliteTableSessionCommandStore> Store()
     {
-        var store = new SqliteTableSessionCommandStore(_path); await store.InitializeAsync(); return store;
+        var store = new SqliteTableSessionCommandStore(_path); await ReadModelDatabaseFixture.InitializeAsync(store); return store;
     }
     private async Task Sql(string text, params (string Name, object Value)[] parameters)
     {

@@ -14,7 +14,7 @@ public sealed class SqliteBranchDeliveryOverviewQueryTests : IDisposable
     private async Task<SqliteTableSessionCommandStore> Store()
     {
         var store = new SqliteTableSessionCommandStore(_path);
-        await store.InitializeAsync();
+        await ReadModelDatabaseFixture.InitializeAsync(store);
         return store;
     }
     private SqliteBranchDeliveryOverviewQuery Query() => new(_path);
