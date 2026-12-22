@@ -1,5 +1,9 @@
 # Recover bounded System and Home read observations
 
+Current acceptance is manifest4 Full106: the94 cases described here plus
+DrawerRecovery12. See [drawer read recovery](0327-pc-pos-drawer-read-recovery.md).
+Manifest3 Full94 remains historical evidence; use current Full106/CheckReport.
+
 D18.10/D18.5 status panels must distinguish unreadable observations from recorded
 empty data and actual network/device health. After PR541, Print Attention, Outbox,
 Replay, Printer Inventory and Branch readiness could wait indefinitely when a

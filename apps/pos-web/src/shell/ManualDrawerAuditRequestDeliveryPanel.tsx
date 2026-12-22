@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { systemRead } from './systemReadDeadline.ts'
 import type { createOrderingClient } from '../api/orderingClient.ts'
 import type { ManualDrawerHistoryReceipt } from '../api/manualDrawerHistoryContracts.ts'
 import { parseManualDrawerAuditRequestDelivery, type ManualDrawerAuditRequestDelivery } from '../api/manualDrawerAuditRequestDeliveryContracts.ts'
@@ -18,7 +19,8 @@ function Panel({ port, receipt }: { port: ManualDrawerAuditRequestDeliveryPort; 
     void (async () => {
       let value: ManualDrawerAuditRequestDelivery | null = null
       try {
-        const result = await port.manualDrawerAuditRequestDelivery!(receipt.requestId, abort.signal)
+        const result = await systemRead(abort, () => port.manualDrawerAuditRequestDelivery!(receipt.requestId, abort.signal))
+        if (!active) return
         if (result.kind === 'ok') value = parseManualDrawerAuditRequestDelivery(result.value, port.manualDrawerAuditDeliveryScope!.branchId, receipt.requestId, receipt)
       } catch { /* Private transport details are not display evidence. */ }
       if (active) setState({ revision, value })

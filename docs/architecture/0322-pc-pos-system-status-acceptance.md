@@ -1,5 +1,10 @@
 # One System status acceptance run and read-only report check
 
+Current: manifest4 retains all94 manifest3 cases and appends DrawerRecovery12,
+requiring Full106 and its current-clean CheckReport before handoff. See
+[drawer read recovery](0327-pc-pos-drawer-read-recovery.md). Counts and commands
+below describe the historical manifests; their reports cannot replace Full106.
+
 After PR539, combine four retained native families into SystemStatusAcceptance
 manifest1: Freshness14, SystemPages18, HomeRefresh14 and PrintTarget14, total60.
 After PR540, manifest2 retains all60 and appends PendingWork18, total78. See

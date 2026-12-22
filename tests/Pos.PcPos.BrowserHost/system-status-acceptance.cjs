@@ -148,9 +148,30 @@ const definitions = [
       "ReadinessLock",
       "ReadOnly"
     ]
+  },
+  {
+    "name": "DrawerRecovery",
+    "runner": "browser-drawer-read-recovery.cjs",
+    "wrapper": "Test-EdgeDrawerReadRecovery.ps1",
+    "prefix": "DRAWER_READ_RECOVERY_RESULT_JSON: ",
+    "invariant": "DrawerReadRecoveryInvariantsPreserved",
+    "cases": [
+      "ReadinessTimeout",
+      "HistoryTimeout",
+      "DeliveryTimeout",
+      "RequestTimeout",
+      "HistoryPageTimeout",
+      "HistoryFilter",
+      "ReadinessRefresh",
+      "DeliveryRefresh",
+      "HistoryLeave",
+      "RequestLeave",
+      "ReadinessLock",
+      "ReadOnly"
+    ]
   }
 ]
-const acceptance = createNativeHistoryAcceptance(definitions, { name: 'SystemStatusAcceptance', manifestVersion: 3, label: 'System status acceptance' })
+const acceptance = createNativeHistoryAcceptance(definitions, { name: 'SystemStatusAcceptance', manifestVersion: 4, label: 'System status acceptance' })
 module.exports = acceptance
 if (require.main === module) {
   try {
