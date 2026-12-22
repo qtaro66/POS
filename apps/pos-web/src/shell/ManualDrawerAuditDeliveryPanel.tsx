@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { systemRead } from './systemReadDeadline.ts'
 import type { createOrderingClient } from '../api/orderingClient.ts'
 import { parseManualDrawerAuditDelivery, type ManualDrawerAuditDelivery } from '../api/manualDrawerAuditDeliveryContracts.ts'
 
@@ -15,7 +16,8 @@ function Panel({ port }: { port: ManualDrawerAuditDeliveryPort }) {
     void (async () => {
       let value: ManualDrawerAuditDelivery | null = null
       try {
-        const result = await port.manualDrawerAuditDelivery!(abort.signal)
+        const result = await systemRead(abort, () => port.manualDrawerAuditDelivery!(abort.signal))
+        if (!active) return
         if (result.kind === 'ok') value = parseManualDrawerAuditDelivery(result.value, port.manualDrawerAuditDeliveryScope!.branchId)
       } catch { /* Unavailable evidence stays unavailable. */ }
       if (active) setState({ revision, value })

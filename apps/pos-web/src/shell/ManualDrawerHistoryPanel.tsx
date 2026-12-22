@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { systemRead } from './systemReadDeadline.ts'
 import type { createOrderingClient } from '../api/orderingClient.ts'
 import { parseManualDrawerHistory, type ManualDrawerHistoryItem, type ManualDrawerHistoryPage, type ManualDrawerHistoryQuery, type ManualDrawerHistoryStatus, type ManualDrawerPublicationFilter } from '../api/manualDrawerHistoryContracts.ts'
 import { ManualDrawerAuditRequestDeliveryPanel, type ManualDrawerAuditRequestDeliveryPort } from './ManualDrawerAuditRequestDeliveryPanel.tsx'
@@ -45,7 +46,8 @@ function Panel({ port }: { port: ManualDrawerHistoryPort }) {
       try {
         const query = { limit: 20, ...(request.cursor ? { cursor: request.cursor } : {}),
           ...(request.publication ? { publication: request.publication } : {}), ...(request.status ? { status: request.status } : {}) }
-        const result = await port.manualDrawerHistory!(query, abort.signal)
+        const result = await systemRead(abort, () => port.manualDrawerHistory!(query, abort.signal))
+        if (!active || generation.current !== epoch) return
         if (result.kind === 'ok') {
           next = parseManualDrawerHistory(result.value, port.manualDrawerHistoryScope!.branchId, query)
           const old = request.cursor ? accumulated.current : null

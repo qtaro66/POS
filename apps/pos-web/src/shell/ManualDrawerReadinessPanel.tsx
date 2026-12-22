@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { systemRead } from './systemReadDeadline.ts'
 import type { createOrderingClient } from '../api/orderingClient.ts'
 import { parseManualDrawerReadiness, type ManualDrawerBlocker, type ManualDrawerReadiness } from '../api/manualDrawerReadinessContracts.ts'
 
@@ -18,7 +19,7 @@ function Panel({ port }: { port: ManualDrawerReadinessPort }) {
     const abort = new AbortController()
     void (async () => {
       try {
-        const result = await port.manualDrawerReadiness!(abort.signal)
+        const result = await systemRead(abort, () => port.manualDrawerReadiness!(abort.signal))
         if (!active) return
         let value: ManualDrawerReadiness | null = null
         try { if (result.kind === 'ok') value = parseManualDrawerReadiness(result.value, port.manualDrawerReadinessScope!.branchId) } catch { /* Invalid evidence stays unavailable. */ }
