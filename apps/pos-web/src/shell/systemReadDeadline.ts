@@ -11,3 +11,16 @@ export async function systemRead<T>(controller: AbortController, read: () => Pro
   try { return await Promise.race([new Promise<T>(resolve => resolve(read())), cancelled]) }
   finally { clearTimeout(deadline); controller.signal.removeEventListener('abort', onAbort) }
 }
+
+/** A deadline cancels just this read. Only replacement or disposal cancels its UI owner. */
+export async function boundedRead<T>(owner: AbortSignal | undefined, read: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  owner?.throwIfAborted()
+  const request = new AbortController()
+  const cancel = () => request.abort()
+  owner?.addEventListener('abort', cancel, { once: true })
+  try {
+    return await systemRead(request, () => read(request.signal))
+  } finally {
+    owner?.removeEventListener('abort', cancel)
+  }
+}

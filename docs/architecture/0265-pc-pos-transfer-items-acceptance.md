@@ -19,7 +19,9 @@ Run the complete matrix from the repository root:
 pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeTransferItems.ps1 -ReportPath .handoff/<task-directory>/edge-final.json
 ```
 
-The default matrix contains all thirteen cases. Use `-ListCases` to inspect its
+The default matrix contains the 13 cases below and 15
+[table read recovery cases](0331-pc-pos-table-operation-read-recovery.md).
+Use `-ListCases` to inspect its
 canonical names. In an existing PowerShell session, a focused iteration can use
 `& ./tests/Pos.PcPos.BrowserHost/Test-EdgeTransferItems.ps1 -Cases @('WholeMoveClose','RepeatedMoves')`.
 Focused or dirty runs are iteration evidence; a handoff requires the complete
@@ -47,9 +49,12 @@ notice event/outbox/attempt and shared request records. This detects duplicate
 side effects beyond a receipt-count check. Each fixture is isolated, so no
 background hardware or delivery worker can legitimately alter these records.
 
-Every successful case asserts the original production snapshots are unchanged,
+The 13 cases above assert that the original production snapshots are unchanged,
 with zero original print attempts, transfer notice attempts and manual drawer
 events. Notice jobs remain queued; that does not prove physical paper output.
+The additional read recovery cases can seed a simulated Unknown notice
+and an explicitly requested copy. They compare evidence before and after
+the reads and keep physical dispatch disabled.
 Cash acceptance uses the existing simulation. Discount allocation and differing
 frozen billing policies remain covered by the domain/API tests from the feature;
 the browser fixture uses its unchanged undiscounted menu and is not evidence of

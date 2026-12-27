@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { boundedRead } from '../shell/systemReadDeadline.ts'
 import type { createOrderingClient } from '../api/orderingClient.ts'
 import { validateNoticeCopyIntent, type NoticeCopyIntent, type NoticeCopyReceipt, type NoticeCopyTarget } from '../api/noticeReprintContracts.ts'
 import { createNoticeCopyJournal } from './noticeReprintJournal.ts'
@@ -10,15 +11,20 @@ export function NoticeReprint({ client, target, factory }: { client: Client; tar
 function NoticeReprintForm({ client, target, factory }: { client: Client; target: NoticeCopyTarget; factory?: IDBFactory }) {
   const key = JSON.stringify(target), journal = useMemo(() => createNoticeCopyJournal(client.noticeReprintScope, JSON.parse(key) as NoticeCopyTarget, factory), [client.noticeReprintScope, key, factory])
   const [view, setView] = useState<{ owner: Client; key: string; loaded: boolean; pending: NoticeCopyIntent | null; receipt?: NoticeCopyReceipt; status?: string; error?: string; busy?: boolean }>()
+  const [reload, setReload] = useState(0)
   const [reason, setReason] = useState(''), [inspected, setInspected] = useState(false), [risk, setRisk] = useState(false)
   const generation = useRef(0), abort = useRef<AbortController | null>(null), inFlight = useRef(false)
   const current = view?.owner === client && view.key === key ? view : undefined
   useEffect(() => () => { generation.current++; abort.current?.abort() }, [client, key, journal])
   useEffect(() => {
-    const epoch = ++generation.current
-    void journal.load().then(pending => { if (epoch === generation.current) setView({ owner: client, key, loaded: true, pending }) })
-      .catch(() => { if (epoch === generation.current) setView({ owner: client, key, loaded: false, pending: null, error: 'บันทึกกู้สถานะไม่พร้อม จึงยังส่งคำสั่งไม่ได้' }) })
-  }, [client, key, journal])
+    const owner = new AbortController()
+    void boundedRead(owner.signal, journal.load).then(pending => {
+      if (!owner.signal.aborted) setView({ owner: client, key, loaded: true, pending })
+    }).catch(() => {
+      if (!owner.signal.aborted) setView({ owner: client, key, loaded: false, pending: null, error: 'บันทึกกู้สถานะไม่พร้อม จึงยังส่งคำสั่งไม่ได้' })
+    })
+    return () => owner.abort()
+  }, [client, key, journal, reload])
   async function execute(kind: 'new' | 'retry' | 'read') {
     if (inFlight.current || !current?.loaded) return
     inFlight.current = true; const token = ++generation.current, controller = new AbortController(); abort.current = controller
@@ -35,7 +41,8 @@ function NoticeReprintForm({ client, target, factory }: { client: Client; target
       if (!pending) throw new Error('Missing command')
       let receipt: NoticeCopyReceipt; let status: string
       if (kind === 'read') {
-        const result = await client.noticeReprintStatus(pending.commandRequestId, target, controller.signal)
+        const { commandRequestId } = pending
+        const result = await boundedRead(controller.signal, signal => client.noticeReprintStatus(commandRequestId, target, signal))
         if (!active()) return
         if (result.kind === 'notFound') { setView({ owner: client, key, loaded: true, pending, error: 'ยังไม่พบคำสั่งเดิม ตรวจสถานะหรือส่งคำสั่งเดิมอีกครั้งโดยยืนยันเอง' }); return }
         receipt = result.value.receipt; status = result.value.status
@@ -52,6 +59,7 @@ function NoticeReprintForm({ client, target, factory }: { client: Client; target
     <h4>พิมพ์สำเนาใบแจ้งย้าย</h4><p>ตรวจเครื่องจริงก่อนยืนยัน สำเนาเป็นงานใหม่และอาจซ้ำกับกระดาษเดิม ใช้ผู้ล็อกอินปัจจุบันโดยไม่ต้องกรอก PIN เพิ่ม</p>
     {current?.error && <p role="alert">{current.error}</p>}
     {current?.receipt && <p role="status">บันทึกงานสำเนาแล้ว: {current.status} — ยังไม่ยืนยันว่ากระดาษออก</p>}
+    {current && !current.loaded && <button onClick={() => { setView(undefined); setReload(value => value + 1) }}>อ่านคำขอสำเนาอีกครั้ง</button>}
     {current?.pending && <>
       <p>มีคำสั่งสำเนาเดิมรอยืนยันผล</p>
       <button disabled={current.busy} onClick={() => { void execute('read') }}>ตรวจสถานะคำสั่งสำเนาเดิม</button>

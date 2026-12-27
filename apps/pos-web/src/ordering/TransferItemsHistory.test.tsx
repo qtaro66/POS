@@ -1,6 +1,6 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createOrderingClient } from '../api/orderingClient.ts'
 import { parseTransferHistory, validateTransferHistoryQuery } from '../api/transferItemsHistoryContracts.ts'
 import { TransferItemsHistory } from './TransferItemsHistory.tsx'
@@ -169,5 +169,74 @@ describe('read-only transfer history workspace', () => {
     expect(screen.queryByRole('article')).toBeNull()
     await act(async () => { refresh.resolve(json({ ...page(), employeeId: 'OTHER' })); await refresh.promise })
     await screen.findByRole('alert'); expect(screen.queryByRole('article')).toBeNull()
+  })
+})
+
+describe('transfer history read deadlines', () => {
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers() })
+  const click = async (name: string) => { await act(async () => { fireEvent.click(screen.getByRole('button', { name })) }) }
+  const tick = async (ms: number) => { await act(() => vi.advanceTimersByTimeAsync(ms)) }
+
+  it('keeps filters, cursor and original snapshot boundaries on an explicit page retry', async () => {
+    const client = createOrderingClient(identity)
+    const first = parseTransferHistory(firstPage(), identity, { limit: 10 })
+    const late = deferred<typeof first>()
+    const history = vi.fn(client.transferItemsHistory).mockResolvedValueOnce(first).mockReturnValueOnce(late.promise)
+      .mockResolvedValueOnce({ ...first, highWatermark: 21 })
+      .mockResolvedValueOnce(parseTransferHistory(page([entry(10)], 11, 20), identity, { cursor: 'NEXT1' }))
+    render(<TransferItemsHistory client={{ ...client, transferItemsHistory: history }} selectedSessionId="SOURCE" />)
+    await click('ใช้ Session โต๊ะที่เลือก')
+    await click('ตรวจประวัติย้ายรายการ')
+    await click('ดูการย้ายก่อนหน้า')
+    expect(screen.queryByRole('article')).toBeNull()
+    await tick(9999)
+    expect(history.mock.calls[1][1]!.aborted).toBe(false)
+    await tick(1)
+    expect(history.mock.calls[1][1]!.aborted).toBe(true)
+    expect(screen.getByRole('alert').textContent).toContain('อ่านประวัติย้ายรายการไม่ได้')
+    await tick(20000)
+    expect(history).toHaveBeenCalledTimes(2)
+    await click('ลองอ่านหน้าประวัติเดิมอีกครั้ง')
+    expect(screen.queryByRole('article')).toBeNull()
+    expect(screen.getByRole('alert')).toBeDefined()
+    await click('ลองอ่านหน้าประวัติเดิมอีกครั้ง')
+    for (const [query] of history.mock.calls.slice(1)) expect(query).toEqual({ tableSessionId: 'SOURCE', limit: 10, cursor: 'NEXT1' })
+    await act(async () => { late.resolve(first) })
+    expect(screen.getByRole('article').textContent).toContain(entry(10).request.commandRequestId)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('recovers the first page and times detail and notice independently without repeating their parent search', async () => {
+    const client = createOrderingClient(identity)
+    const result = parseTransferHistory(page(), identity)
+    const late = deferred<typeof result>(), missing = { kind: 'notFound' } as const
+    const history = vi.fn(client.transferItemsHistory).mockReturnValueOnce(late.promise).mockResolvedValueOnce(result)
+    const detail = vi.fn(client.transferItemDetails).mockImplementationOnce(() => new Promise(() => {})).mockResolvedValueOnce(missing)
+    const notice = vi.fn(client.transferNoticeStatus).mockImplementationOnce(() => new Promise(() => {})).mockResolvedValueOnce(missing)
+    render(<TransferItemsHistory client={{ ...client, transferItemsHistory: history, transferItemDetails: detail, transferNoticeStatus: notice }} />)
+    await click('ตรวจประวัติย้ายรายการ')
+    await tick(10000)
+    expect(screen.queryByText('ยังไม่มีประวัติย้ายรายการของฉันบนเครื่องนี้')).toBeNull()
+    await click('ลองอ่านหน้าประวัติเดิมอีกครั้ง')
+    await act(async () => { late.resolve(parseTransferHistory(page([]), identity)) })
+    await click('ตรวจรายละเอียดรายการที่ย้าย')
+    await tick(4000)
+    await click('ตรวจใบแจ้งของประวัตินี้')
+    await tick(6000)
+    expect(detail.mock.calls[0][1]!.aborted).toBe(true)
+    expect(notice.mock.calls[0][2]!.aborted).toBe(false)
+    expect(screen.getByText('อ่านรายละเอียดรายการที่ย้ายไม่ได้ กรุณาตรวจอีกครั้ง')).toBeDefined()
+    await click('ตรวจรายละเอียดรายการที่ย้าย')
+    await tick(4000)
+    expect(notice.mock.calls[0][2]!.aborted).toBe(true)
+    expect(screen.getByText('อ่านใบแจ้งไม่ได้ กรุณาตรวจอีกครั้ง')).toBeDefined()
+    await click('ตรวจใบแจ้งของประวัตินี้')
+    expect(screen.getByText('ไม่พบรายละเอียดสำหรับพนักงานและเครื่องนี้')).toBeDefined()
+    expect(screen.getByText('ไม่พบใบแจ้งของประวัตินี้')).toBeDefined()
+    expect(history).toHaveBeenCalledTimes(2)
+    expect(detail.mock.calls[1][0]).toBe(result.items[0])
+    expect(notice.mock.calls[1].slice(0, 2)).toEqual([entry().request.commandRequestId, 'SOURCE'])
+    expect(vi.getTimerCount()).toBe(0)
   })
 })

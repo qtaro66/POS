@@ -1,5 +1,5 @@
 import { StrictMode } from 'react'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { IDBFactory } from 'fake-indexeddb'
 import { describe, expect, it, vi } from 'vitest'
@@ -67,7 +67,7 @@ describe('close empty table and global recovery', () => {
     const h = harness()
     vi.spyOn(h.port.factory, 'open').mockImplementation(() => { throw new Error('Unavailable') })
     render(<CloseEmptyTable port={h.port} detail={empty} refresh={vi.fn()} />)
-    await screen.findByText('อ่านคำขอปิดโต๊ะค้างไม่ได้ กรุณาเปิดหน้านี้ใหม่')
+    await screen.findByText('อ่านคำขอปิดโต๊ะค้างไม่ได้ กรุณาลองอ่านอีกครั้ง')
     expect(screen.queryByLabelText('เหตุผลปิดโต๊ะ')).toBeNull(); expect(h.calls).toHaveLength(0)
   })
   it('finalizes a durable rejection and refreshes without allocating a fresh command', async () => {
@@ -152,4 +152,51 @@ describe('close empty table and global recovery', () => {
     expect(() => validateCommandSnapshot({ ...saved, body: JSON.stringify({ ...JSON.parse(saved.body), expectedVersion: 0 }) })).toThrow()
     expect(h.calls).toHaveLength(0)
   })
+})
+
+it.each(['deadline', 'replacement'])('does not close from a stalled basket guard after %s', async mode => {
+  const h = harness([json(receipt())]), refresh = vi.fn()
+  const view = render(<CloseEmptyTable port={h.port} detail={empty} refresh={refresh} />)
+  fireEvent.change(await screen.findByLabelText('เหตุผลปิดโต๊ะ'), { target: { value: 'Empty' } })
+  fireEvent.click(screen.getByRole('button', { name: 'ปิดโต๊ะว่าง' }))
+  const factory = h.port.factory
+  const original = factory.open.bind(factory)
+  let resume!: () => void
+  vi.spyOn(factory, 'open').mockImplementationOnce((name, version) => {
+    const paused = {} as IDBOpenDBRequest
+    resume = () => {
+      const request = original(name, version)
+      request.onsuccess = event => {
+        Object.defineProperty(paused, 'result', { value: request.result })
+        paused.onsuccess!.call(paused, event)
+      }
+    }
+    return paused
+  })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'ยืนยันปิดโต๊ะว่าง' }))
+    if (mode === 'deadline') {
+      await act(() => vi.advanceTimersByTimeAsync(10000))
+      expect(screen.getByText('อ่านตะกร้าไม่ได้ ยังไม่ได้ส่งคำขอปิดโต๊ะ')).toBeDefined()
+      expect(screen.getByRole('button', { name: 'ปิดโต๊ะว่าง' }).hasAttribute('disabled')).toBe(false)
+    } else {
+      view.rerender(<CloseEmptyTable port={h.port} detail={null} refresh={refresh} />)
+      await act(() => vi.advanceTimersByTimeAsync(0))
+      expect(vi.getTimerCount()).toBe(0)
+    }
+    await act(async () => {
+      resume()
+      await createBasketStore(factory).load({ ...h.port.client.scope, employeeId: identity.employeeId, tableSessionId: 'SESSION' })
+    })
+    expect(await createCommandJournal(factory).list(h.port.client.scope)).toEqual([])
+    expect(h.calls).toHaveLength(0)
+    expect(refresh).not.toHaveBeenCalled()
+  } finally { vi.useRealTimers() }
+  if (mode === 'deadline') {
+    fireEvent.click(screen.getByRole('button', { name: 'ปิดโต๊ะว่าง' }))
+    fireEvent.click(screen.getByRole('button', { name: 'ยืนยันปิดโต๊ะว่าง' }))
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce())
+    expect(h.calls).toHaveLength(1)
+  }
 })

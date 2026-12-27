@@ -1,3 +1,4 @@
+import { boundedRead } from '../shell/systemReadDeadline.ts'
 import type { createCommandRecovery } from './commandRecovery.ts'
 import type { JournalEntry } from './commandJournal.ts'
 import { validateCommandSnapshot } from '../api/orderingClient.ts'
@@ -18,20 +19,22 @@ export interface RecoveryState {
 /** Status reads only. No retry/finalize capability is passed to this controller. */
 export function createRecoveryController(port: RecoveryReadPort, now = () => new Date()) {
   let state: RecoveryState = { phase: 'idle', rows: [] }, epoch = 0
+  let listing: AbortController | undefined
   const listeners = new Set<() => void>(), checks = new Map<string, AbortController>()
   const update = (next: RecoveryState) => { state = next; for (const listener of listeners) listener() }
-  function cancel() { epoch++; for (const check of checks.values()) check.abort(); checks.clear() }
+  function cancel() { epoch++; listing?.abort(); for (const check of checks.values()) check.abort(); checks.clear() }
   return {
     getSnapshot: () => state,
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } },
     cancel,
     async refresh() {
       cancel()
-      const current = epoch
+      const current = epoch, owner = new AbortController()
+      listing = owner
       update({ phase: 'loading', rows: [] })
       try {
         const ids = new Set<string>()
-        const entries = (await port.list()).map(entry => {
+        const entries = (await boundedRead(owner.signal, () => port.list())).map(entry => {
           const command = validateCommandSnapshot(entry.command)
           if (!['pending', 'resolved'].includes(entry.state) || ids.has(command.requestId)) throw new Error('Invalid recovery entries.')
           ids.add(command.requestId)
@@ -40,6 +43,7 @@ export function createRecoveryController(port: RecoveryReadPort, now = () => new
         if (current !== epoch) return
         update({ phase: 'ready', rows: entries.map(entry => ({ entry, phase: 'unchecked' })) })
       } catch { if (current === epoch) update({ phase: 'unavailable', rows: [] }) }
+      finally { if (listing === owner) listing = undefined }
     },
     async check(requestId: string) {
       if (state.phase !== 'ready' || !state.rows.some(row => row.entry.command.requestId === requestId)) return
@@ -48,7 +52,7 @@ export function createRecoveryController(port: RecoveryReadPort, now = () => new
       const replace = (patch: Omit<RecoveryRow, 'entry'>) => update({ ...state, rows: state.rows.map(row => row.entry.command.requestId === requestId ? { entry: row.entry, ...patch } : row) })
       replace({ phase: 'checking' })
       try {
-        const outcome = await port.recover(requestId, abort.signal)
+        const outcome = await boundedRead(abort.signal, signal => port.recover(requestId, signal))
         if (current !== epoch || abort.signal.aborted) return
         replace({ phase: outcome.result.kind === 'unavailable' ? 'unavailable' : 'checked', outcome, checkedAt: now().toISOString() })
       } catch {

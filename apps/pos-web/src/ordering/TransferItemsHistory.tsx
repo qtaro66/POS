@@ -1,25 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
+import { useTransferRead } from './useTransferRead.ts'
 import type { createOrderingClient } from '../api/orderingClient.ts'
-import { validateTransferHistoryQuery, type TransferHistoryPage, type TransferHistoryQuery } from '../api/transferItemsHistoryContracts.ts'
+import { validateTransferHistoryQuery, type TransferHistoryQuery } from '../api/transferItemsHistoryContracts.ts'
 import { TransferItemDetails } from './TransferItemDetails.tsx'
 
 type Client = Pick<ReturnType<typeof createOrderingClient>, 'transferItemsHistory' | 'transferNoticeStatus' | 'noticeReprintScope' | 'transferItemDetails'>
 const money = (value: number) => value.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const statusLabels = { PrintQueued: 'รอส่งพิมพ์', Dispatching: 'กำลังส่งงาน', PrintDispatched: 'ส่งงานแล้ว ยังไม่ยืนยันใบพิมพ์', Failed: 'ส่งไม่สำเร็จ', Unknown: 'ไม่ทราบผล ห้ามส่งซ้ำเอง', Completed: 'งานเสร็จตามสถานะที่บันทึก' }
 function NoticeObservation({ client, requestId, sessionId }: { client: Client; requestId: string; sessionId: string }) {
-  type Result = Awaited<ReturnType<Client['transferNoticeStatus']>>
-  const [view, setView] = useState<{ owner: Client; loading: boolean; result?: Result; failed?: boolean }>()
-  const generation = useRef(0), pending = useRef<AbortController | null>(null)
-  useEffect(() => () => { generation.current++; pending.current?.abort() }, [client, requestId, sessionId])
-  const current = view?.owner === client ? view : undefined
-  async function read() {
-    pending.current?.abort(); const controller = new AbortController(), epoch = ++generation.current; pending.current = controller
-    setView({ owner: client, loading: true })
-    try {
-      const result = await client.transferNoticeStatus(requestId, sessionId, controller.signal)
-      if (!controller.signal.aborted && epoch === generation.current) setView({ owner: client, loading: false, result })
-    } catch { if (!controller.signal.aborted && epoch === generation.current) setView({ owner: client, loading: false, failed: true }) }
-  }
+  const { current, run: read } = useTransferRead(client, JSON.stringify([requestId, sessionId]), signal =>
+    client.transferNoticeStatus(requestId, sessionId, signal))
   const observation = current?.result?.kind === 'ok' ? current.result.value : undefined
   return <section aria-label="ใบแจ้งจากประวัติย้าย">
     <button disabled={current?.loading} onClick={() => { void read() }}>ตรวจใบแจ้งของประวัตินี้</button>
@@ -52,31 +42,28 @@ function HistoryFilters({ client, selectedSessionId }: { client: Client; selecte
   </section>
 }
 function HistoryScope({ client, criteria }: { client: Client; criteria: TransferHistoryQuery }) {
-  type Anchor = { high: number; total: number; before: number }
-  const [view, setView] = useState<{ owner: Client; loading: boolean; cursor?: string; anchor?: Anchor; page?: TransferHistoryPage; failed?: boolean }>()
-  const generation = useRef(0), pending = useRef<AbortController | null>(null)
-  useEffect(() => () => { generation.current++; pending.current?.abort() }, [client])
-  const current = view?.owner === client ? view : undefined
-  async function read(cursor?: string) {
-    const previous = current?.page
-    const anchor = cursor === undefined ? undefined : previous ? { high: previous.highWatermark, total: previous.totalCount, before: previous.items[previous.items.length - 1]!.sequence } : current?.anchor
-    pending.current?.abort(); const controller = new AbortController(), epoch = ++generation.current; pending.current = controller
-    setView({ owner: client, loading: true, cursor, anchor })
-    try {
-      const page = await client.transferItemsHistory({ ...criteria, limit: 10, ...(cursor === undefined ? {} : { cursor }) }, controller.signal)
-      if (anchor && (page.highWatermark !== anchor.high || page.totalCount !== anchor.total || page.items.some(item => item.sequence >= anchor.before))) throw new Error('History snapshot changed.')
-      if (!controller.signal.aborted && epoch === generation.current) setView({ owner: client, loading: false, cursor, anchor, page })
-    } catch { if (!controller.signal.aborted && epoch === generation.current) setView({ owner: client, loading: false, cursor, anchor, failed: true }) }
-  }
+  type Continuation = { cursor: string; high: number; total: number; before: number }
+  const { current, run: read } = useTransferRead(client, JSON.stringify(criteria), async (signal, anchor: Continuation | undefined) => {
+    const page = await client.transferItemsHistory({ ...criteria, limit: 10, ...(anchor && { cursor: anchor.cursor }) }, signal)
+    signal.throwIfAborted()
+    if (anchor && (page.highWatermark !== anchor.high || page.totalCount !== anchor.total || page.items.some(item => item.sequence >= anchor.before))) {
+      throw new Error('History snapshot changed.')
+    }
+    return page
+  })
+  const page = current?.result
+  const next = page?.nextCursor ? {
+    cursor: page.nextCursor, high: page.highWatermark, total: page.totalCount, before: page.items[page.items.length - 1]!.sequence,
+  } : undefined
   return <>
-    <button disabled={current?.loading} onClick={() => { void read() }}>ตรวจประวัติย้ายรายการ</button>
+    <button disabled={current?.loading} onClick={() => { void read(undefined) }}>ตรวจประวัติย้ายรายการ</button>
     {current?.loading && <p role="status">กำลังอ่านประวัติย้ายรายการ…</p>}
-    {current?.failed && <><p role="alert">อ่านประวัติย้ายรายการไม่ได้ กรุณาตรวจใหม่</p><button onClick={() => { void read(current.cursor) }}>ลองอ่านหน้าประวัติเดิมอีกครั้ง</button></>}
-    {current?.page && <>
-      <p>จำนวนคำสั่งในชุดประวัตินี้: {current.page.totalCount}</p>
+    {current?.failed && <><p role="alert">อ่านประวัติย้ายรายการไม่ได้ กรุณาตรวจใหม่</p><button onClick={() => { void read(current.input) }}>ลองอ่านหน้าประวัติเดิมอีกครั้ง</button></>}
+    {page && <>
+      <p>จำนวนคำสั่งในชุดประวัตินี้: {page.totalCount}</p>
       <p>เรียงตามการบันทึกล่าสุด ตรวจใหม่เพื่อรวมคำสั่งที่เพิ่มภายหลัง</p>
-      {current.page.items.length === 0 && <p>{criteria.tableSessionId !== undefined || criteria.commandRequestId !== undefined ? 'ไม่พบประวัติตรงกับตัวกรองนี้' : 'ยังไม่มีประวัติย้ายรายการของฉันบนเครื่องนี้'}</p>}
-      <ol>{current.page.items.map(entry => { const { sequence, request, receipt } = entry; return <li key={request.commandRequestId}>
+      {page.items.length === 0 && <p>{criteria.tableSessionId !== undefined || criteria.commandRequestId !== undefined ? 'ไม่พบประวัติตรงกับตัวกรองนี้' : 'ยังไม่มีประวัติย้ายรายการของฉันบนเครื่องนี้'}</p>}
+      <ol>{page.items.map(entry => { const { sequence, request, receipt } = entry; return <li key={request.commandRequestId}>
         <article aria-label={'การย้าย ' + request.commandRequestId}>
           <h4>{receipt.preview.sourceTableId} → {receipt.preview.destinationTableId}</h4>
           <p>คำสั่ง: {request.commandRequestId} · ลำดับบันทึก {sequence}</p><p>เหตุผล: {request.reason}</p>
@@ -92,7 +79,7 @@ function HistoryScope({ client, criteria }: { client: Client; criteria: Transfer
           <NoticeObservation key={request.commandRequestId} client={client} requestId={request.commandRequestId} sessionId={request.sourceSessionId} />
         </article>
       </li> })}</ol>
-      {current.page.nextCursor !== null && <button onClick={() => { void read(current.page!.nextCursor!) }}>ดูการย้ายก่อนหน้า</button>}
+      {next && <button onClick={() => { void read(next) }}>ดูการย้ายก่อนหน้า</button>}
     </>}
   </>
 }

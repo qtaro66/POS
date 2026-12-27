@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { IDBFactory } from 'fake-indexeddb'
 import { describe, expect, it, vi } from 'vitest'
@@ -144,4 +144,32 @@ describe('transfer items PC workflow', () => {
       await screen.findByText('ยังยืนยันผลย้ายรายการไม่ได้ กรุณาตรวจคำสั่งเดิมก่อนทำรายการใหม่'); expect(await journal.load()).toEqual(intent); expect(refresh).not.toHaveBeenCalled()
     }
   })
+})
+
+it('leaves a transfer pending on a stalled lookup until the operator reads the exact intent again', async () => {
+  const factory = new IDBFactory(), intent = { ...request(), previewToken: 'A'.repeat(64) }, journal = createTransferItemsJournal(scope, factory)
+  await journal.add(intent)
+  const base = createOrderingClient(identity), refresh = vi.fn(), commit = vi.fn(base.commitTransferItems)
+  const accepted = { kind: 'ok' as const, value: parseTransferItemsReceipt(receipt(intent), scope.branchId, intent) }
+  let release!: (value: typeof accepted) => void
+  const read = vi.fn(base.readTransferItems).mockImplementationOnce(() => new Promise(resolve => { release = resolve })).mockResolvedValueOnce(accepted)
+  render(<TransferItems port={{ client: { ...base, readTransferItems: read, commitTransferItems: commit }, factory }} detail={null} refresh={refresh} />)
+  const button = await screen.findByRole('button', { name: 'ตรวจผลย้ายรายการเดิม' })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    fireEvent.click(button)
+    await act(() => vi.advanceTimersByTimeAsync(10000))
+    expect(read.mock.calls[0][1]!.aborted).toBe(true)
+    expect(button.hasAttribute('disabled')).toBe(false)
+    expect(screen.getByRole('alert').textContent).toContain('ยังยืนยันผลย้ายรายการไม่ได้')
+    await act(async () => { release(accepted) })
+    expect(await journal.load()).toEqual(intent)
+    expect(read).toHaveBeenCalledOnce()
+    expect(refresh).not.toHaveBeenCalled()
+  } finally { vi.useRealTimers() }
+  fireEvent.click(button)
+  await waitFor(() => expect(refresh).toHaveBeenCalledOnce())
+  expect(read.mock.calls.map(call => call[0])).toEqual([intent, intent])
+  expect(commit).not.toHaveBeenCalled()
+  expect(await journal.load()).toBeNull()
 })
