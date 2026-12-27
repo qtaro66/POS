@@ -237,9 +237,38 @@ const definitions = [
       "HomeTableFailure",
       "HomeOwner"
     ]
+  },
+  {
+    "name": "ReadRecovery",
+    "runner": "browser-home-read-recovery.cjs",
+    "wrapper": "Test-EdgeHomeReadRecovery.ps1",
+    "prefix": "HOME_READ_RECOVERY_RESULT_JSON: ",
+    "invariant": "HomeReadRecoveryInvariantsPreserved",
+    "cases": [
+      "CashTimeout",
+      "TotalsTimeout",
+      "StoreTimeout",
+      "FloorTimeout",
+      "QueueTimeout",
+      "SoldOutTimeout",
+      "CashRefresh",
+      "TotalsRefresh",
+      "StoreRefresh",
+      "RosterRefresh",
+      "QueueRefresh",
+      "SoldOutSearch",
+      "TablesTimeout",
+      "PaymentDetail",
+      "CancellationList",
+      "CancellationDetail",
+      "CashLeave",
+      "QueueLock",
+      "SoldOutReplace",
+      "ReadOnly"
+    ]
   }
 ]
-module.exports = createNativeHistoryAcceptance(definitions, { name: 'HomeOperationsAcceptance', manifestVersion: 2, label: 'Home operations acceptance' })
+module.exports = createNativeHistoryAcceptance(definitions, { name: 'HomeOperationsAcceptance', manifestVersion: 3, label: 'Home operations acceptance' })
 if (require.main === module) {
   try { process.exitCode = module.exports.main(process.argv.slice(2)) } catch (error) { console.error(error.message); process.exitCode = 1 }
 }

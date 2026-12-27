@@ -1,5 +1,8 @@
 # Unified native Home operations acceptance
 
+Current Home acceptance uses [manifest 3 with 168 cases](0329-pc-pos-home-read-recovery.md).
+The manifest 2 counts below describe the historical 148-case suite.
+
 After PR536, `HomeOperationsAcceptance` manifest2 retains the original nine
 families126 from manifest1 and appends SoldOut22. The ten families are Floor,
 Cash, Store, Payment, Cancellation, CancellationTarget, PrintTarget, Refresh,

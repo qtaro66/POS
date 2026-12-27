@@ -1,3 +1,4 @@
+import { observeHomeRead } from './useHomeObservation.ts'
 import { CancellationProductionForm } from './CancellationProductionForm.tsx'
 import { useEffect, useRef, useState } from 'react'
 import type { OrderingReadClient } from '../ordering/readController.ts'
@@ -20,11 +21,10 @@ function OwnedQueue({read,queueInspection,recordProduction,rejectCancellation,co
   const[rejection,setRejection]=useState<CancellationQueueEntry>(),dialog=useRef<HTMLDialogElement>(null)
   const alive=useRef(true),inFlight=useRef(false),snapshot=useRef<readonly CancellationQueueEntry[]|null|undefined>(undefined)
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;snapshot.current=undefined}},[])
-  useEffect(()=>{const abort=new AbortController();void read(abort.signal).then(result=>{
-    if(abort.signal.aborted)return
-    const value=result.kind==='ok'?captureCancellationQueue(result.value):null
-    snapshot.current=value;setQueue(value)
-  }).catch(()=>{if(!abort.signal.aborted){snapshot.current=null;setQueue(null)}});return()=>abort.abort()},[read,revision])
+  useEffect(() => observeHomeRead(read, captureCancellationQueue, value => {
+    snapshot.current = value
+    setQueue(value)
+  }), [read, revision])
   useEffect(()=>{const modal=dialog.current;if(rejection&&modal&&!modal.open)modal.showModal();return()=>{if(modal?.open)modal.close()}},[rejection])
   function reload(){snapshot.current=undefined;setQueue(undefined);setRejection(undefined);setRevision(n=>n+1)}
   async function run<T>(entry:CancellationQueueEntry,task:()=>Promise<QueryResult<T>>,success:string):Promise<QueryResult<T>>{
@@ -34,7 +34,7 @@ function OwnedQueue({read,queueInspection,recordProduction,rejectCancellation,co
     catch{if(alive.current){setMessage('ยังยืนยันผลไม่ได้ กรุณาอ่านคิวใหม่');reload()}return unavailable()}
     finally{try{onChanged?.()}catch{/* Read invalidation cannot change the command outcome. */}inFlight.current=false;if(alive.current)setBusy(false)}
   }
-  return <section aria-labelledby="cancellation-queue-title"><h3 id="cancellation-queue-title">คำขอยกเลิกรายการ</h3>
+  return <section aria-busy={queue === undefined || busy} aria-labelledby="cancellation-queue-title"><h3 id="cancellation-queue-title">คำขอยกเลิกรายการ</h3>
     <button type="button" className="refresh-button" disabled={busy} onClick={reload}>อ่านคิวใหม่</button>
     <p role="status">{queue===undefined?'กำลังอ่านคิว':queue===null?'อ่านคิวไม่ได้':queue.length?'มีคำขอรอดำเนินการ':'ไม่มีคำขอค้าง'}</p>
     {message&&<p role="status">{message}</p>}

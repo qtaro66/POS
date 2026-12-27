@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useHomeObservation } from './useHomeObservation.ts'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SoldOutAdjustment, SoldOutAdjustmentOutcome, SoldOutItem, SoldOutPage } from '../api/soldOutContracts.ts'
 import { parseSoldOutPage } from '../api/soldOutContracts.ts'
 import type { OrderingReadClient } from '../ordering/readController.ts'
@@ -11,20 +12,9 @@ type SoldOutProps = { read?: Read; adjust?: Adjust; onLock?: () => void; observa
 function SoldOutResults({ read, search, offset, expanded, onNext, onClear, observation }: {
   read: Read; search: string; offset: number; expanded: boolean; onNext: (offset: number) => void; onClear?: (item: SoldOutItem) => void; observation?: unknown
 }) {
-  const [state, setState] = useState<{ source: Read; observation: unknown; page: SoldOutPage | null }>()
-  const page = state?.source === read && state.observation === observation ? state.page : undefined
-  useEffect(() => {
-    const controller = new AbortController()
-    void (async () => {
-      try {
-        const result = await read(search, offset, controller.signal)
-        if (!controller.signal.aborted) setState({ source: read, observation, page: result.kind === 'ok' ? parseSoldOutPage({ schemaVersion: 1, ...result.value }, offset) : null })
-      } catch {
-        if (!controller.signal.aborted) setState({ source: read, observation, page: null })
-      }
-    })()
-    return () => controller.abort()
-  }, [read, search, offset, observation])
+  const load = useCallback((signal: AbortSignal) => read(search, offset, signal), [read, search, offset])
+  const project = useCallback((value: SoldOutPage) => parseSoldOutPage({ schemaVersion: 1, ...value }, offset), [offset])
+  const { value: page } = useHomeObservation(load, observation, project)
   if (page === undefined) return <p role="status">กำลังอ่านรายการ Sold Out</p>
   if (page === null) return <p role="alert">อ่านรายการ Sold Out ไม่ได้</p>
   return <>

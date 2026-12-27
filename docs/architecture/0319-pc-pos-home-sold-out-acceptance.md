@@ -1,5 +1,8 @@
 # Home acceptance manifest2 includes Sold Out
 
+Current Home acceptance uses [manifest 3 with 168 cases](0329-pc-pos-home-read-recovery.md).
+The manifest 2 counts below describe the historical 148-case suite.
+
 PR536 closes primary Home refresh for Sold Out while preserving active/uncertain
 adjustments. Certify that integration alongside the original nine Home families
 in one run: append the original Sold Out runner's22 canonical cases to the exact
