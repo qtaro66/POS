@@ -96,8 +96,11 @@ it.each(['floor', 'session'])('a failed %s reload after durable opening never tu
   fireEvent.click(await screen.findByRole('button', { name: 'เปิดโต๊ะ A02' }))
   if (fault === 'floor') {
     fireEvent.click(await screen.findByRole('button', { name: 'อ่านโต๊ะว่างอีกครั้ง' }))
-    await waitFor(() => expect(screen.queryByText('อ่านผังโต๊ะไม่ได้')).toBeNull())
   } else await screen.findByText('เปิดโต๊ะแล้ว แต่อ่านข้อมูลล่าสุดไม่ได้ กรุณารีเฟรชข้อมูล')
+  // The session warning can render before the independent floor refresh starts.
+  await screen.findByRole('region', { name: 'โต๊ะว่าง', busy: false })
+  expect(screen.queryByText('อ่านผังโต๊ะไม่ได้')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'เปิดโต๊ะ A02' })).toBeNull()
   expect(client.availableTables).toHaveBeenCalledTimes(fault === 'floor' ? 3 : 2)
   expect(screen.queryByRole('button', { name: 'กู้คำขอเปิดโต๊ะเดิม' })).toBeNull()
   expect(screen.queryByText(/ตรวจคำขอเปิดโต๊ะไม่ได้/)).toBeNull()

@@ -1,5 +1,8 @@
 # Accepted-line price override workspace
 
+For the current read deadlines, retry behavior and expanded browser suites,
+see [order entry and pricing recovery](0332-pc-pos-order-entry-read-recovery.md).
+
 The live PC POS sent-order workspace implements the accepted-line portion of D01.2
 using the existing [price override contract](../api/branch-price-overrides-v1.md).
 It does not edit the unsent basket or Catalog. The operator explicitly selects one

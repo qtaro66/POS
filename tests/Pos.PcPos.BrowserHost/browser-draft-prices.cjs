@@ -7,7 +7,7 @@ const { tmpdir } = require('node:os')
 const { existsSync } = require('node:fs')
 const { realpath, lstat, rm } = require('node:fs/promises')
 const { once } = require('node:events')
-const cases = ['Flow', 'LostResponse', 'UnsentReplay', 'BranchRestart', 'DeniedPin', 'StaleVersion', 'OwnerIsolation', 'MalformedRecovery', 'LineIsolation', 'SubmitLostResponse', 'RejectedSubmission', 'HeadRecovery', 'HeadConsumed', 'HeadChanged', 'HeadRestart', 'HeadMalformed', 'HeadOwner']
+const cases = ['Flow', 'LostResponse', 'UnsentReplay', 'BranchRestart', 'DeniedPin', 'StaleVersion', 'OwnerIsolation', 'MalformedRecovery', 'LineIsolation', 'SubmitLostResponse', 'RejectedSubmission', 'HeadRecovery', 'HeadConsumed', 'HeadChanged', 'HeadRestart', 'HeadMalformed', 'HeadOwner', 'BasketMenu', 'BasketDetail', 'BasketBoth', 'SubmitMenu', 'SubmitDetail', 'SubmitStatus', 'RetryMenu', 'RetryDetail', 'SubmitRecovery', 'SubmitLock', 'DraftLookup', 'DraftAbsent', 'DraftLock', 'HeadLookup', 'HeadConfirm']
 const origin = 'https://127.0.0.1:17443'
 async function bounded(promise) {
   let timer

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { IDBFactory } from 'fake-indexeddb'
+import { IDBFactory, forceCloseDatabase } from 'fake-indexeddb'
 import { createOrderingClient } from '../src/api/orderingClient.ts'
 import { createBasketStore } from '../src/ordering/basketStore.ts'
 import { createCommandJournal } from '../src/ordering/commandJournal.ts'
@@ -254,4 +254,26 @@ test('abort after journal deletion rolls back accepted basket cleanup', async ()
   await assert.rejects(store.apply(scope, pending, receipt()))
   assert.deepEqual(await createBasketStore(factory).load(scope), pending)
   assert.equal((await journal.load(identity, 'REQUEST-01'))?.state, 'resolved')
+})
+
+test('a browser-closed connection is reopened on the next read without dropping a staged order', async () => {
+  const factory = new IDBFactory(), open = factory.open.bind(factory)
+  const connections: IDBDatabase[] = []
+  factory.open = (...args) => {
+    const request = open(...args)
+    request.addEventListener('success', () => connections.push(request.result))
+    return request
+  }
+  const store = createBasketStore(factory), { snapshot, calls } = client([])
+  const draft = await store.save(input(), null)
+  const pending = await store.stage(scope, draft, snapshot)
+  const first = connections[0]
+  const closed = new Promise<void>(resolve => first.addEventListener('close', () => resolve()))
+  forceCloseDatabase(first)
+  await closed
+  assert.equal(connections.length, 1)
+  assert.deepEqual(await store.load(scope), pending)
+  assert.equal(connections.length, 2)
+  assert.equal((await createCommandJournal(factory).load(identity, snapshot.requestId))?.state, 'pending')
+  assert.deepEqual(calls, [])
 })

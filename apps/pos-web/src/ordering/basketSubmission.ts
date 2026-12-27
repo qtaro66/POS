@@ -1,3 +1,4 @@
+import { boundedRead } from '../shell/systemReadDeadline.ts'
 import type { createOrderingClient, CommandQueryResult, CommandResult } from '../api/orderingClient.ts'
 import type { CommandResponse, MenuItem, SessionMenu } from '../api/orderingContracts.ts'
 import { createBasketStore, type BasketRecord, type BasketVersion } from './basketStore.ts'
@@ -44,15 +45,17 @@ export function createBasketSubmission(client: Client, factory: IDBFactory | und
   const owner = Object.freeze({ ...client.scope, employeeId: client.employeeId })
   const scope = (tableSessionId: string) => ({ ...owner, tableSessionId })
 
+  const load = (id: string, signal?: AbortSignal) => boundedRead(signal, () => baskets.load(scope(id)))
+
   async function preflight(basket: BasketRecord, signal?: AbortSignal): Promise<BlockReason | undefined> {
     if (signal?.aborted) return 'cancelled'
-    const detail = await client.sessionDetail(basket.tableSessionId, signal)
+    const detail = await boundedRead(signal, request => client.sessionDetail(basket.tableSessionId, request)).catch(() => null)
     if (signal?.aborted) return 'cancelled'
-    if (detail.kind !== 'ok') return 'sessionUnavailable'
+    if (detail?.kind !== 'ok') return 'sessionUnavailable'
     if (detail.value.session.status !== 'Ordering') return 'sessionLocked'
-    const menu = await client.sessionMenu(basket.tableSessionId, signal)
+    const menu = await boundedRead(signal, request => client.sessionMenu(basket.tableSessionId, request)).catch(() => null)
     if (signal?.aborted) return 'cancelled'
-    if (menu.kind !== 'ok') return 'catalogUnavailable'
+    if (menu?.kind !== 'ok') return 'catalogUnavailable'
     if (menu.value.masterDataVersion !== basket.sessionMasterDataVersion) return 'catalogChanged'
     return basketSelectionProblem(basket, menu.value)
   }
@@ -80,8 +83,8 @@ export function createBasketSubmission(client: Client, factory: IDBFactory | und
     active.add(tableSessionId)
     try {
       if (signal?.aborted) return { kind: 'blocked', reason: 'cancelled' }
-      let basket: BasketRecord | null
-      try { basket = await baskets.load(scope(tableSessionId)) } catch { return { kind: 'blocked', reason: 'storageUnavailable' } }
+      let basket = await load(tableSessionId, signal)
+      if (signal?.aborted) return { kind: 'blocked', reason: 'cancelled' }
       if (!basket) return { kind: 'blocked', reason: 'missingBasket' }
       if (basket.basketId !== version.basketId || basket.revision !== version.revision) return { kind: 'blocked', reason: 'staleBasket' }
       if (basket.pendingPrice || basket.draftPrices?.some(entry => entry?.invalid)) return { kind: 'blocked', reason: 'draftPriceRejected' }
@@ -91,7 +94,7 @@ export function createBasketSubmission(client: Client, factory: IDBFactory | und
         if (action === 'submit') return { kind: 'pending', requestId }
         const checked = await recovery.recover(requestId, signal)
         if (checked.result.kind !== 'noDurableResult' || action === 'recover') return await finish(basket, checked)
-        const entry = await journal.load(client.scope, requestId)
+        const entry = await boundedRead(signal, () => journal.load(client.scope, requestId))
         if (!entry || entry.state === 'resolved') return { kind: 'pending', requestId, result: checked.result }
         const reason = await preflight(basket, signal)
         if (reason) return { kind: 'blocked', reason, requestId }
@@ -101,6 +104,7 @@ export function createBasketSubmission(client: Client, factory: IDBFactory | und
       if (basket.lines.length === 0) return { kind: 'blocked', reason: 'emptyBasket' }
       const reason = await preflight(basket, signal)
       if (reason) return { kind: 'blocked', reason }
+      if (signal?.aborted) return { kind: 'blocked', reason: 'cancelled' }
       let command
       try { command = client.snapshot(client.prepareSubmitOrder(tableSessionId, basketWireLines(basket))) } catch { return { kind: 'blocked', reason: 'invalidRequest' } }
       try { basket = await baskets.stage(scope(tableSessionId), version, command) } catch { return { kind: 'blocked', reason: 'localWriteFailed' } }
@@ -110,11 +114,11 @@ export function createBasketSubmission(client: Client, factory: IDBFactory | und
       return await finish(basket, await recovery.retry(command.requestId, signal))
     } catch {
       // A storage/adapter exception is never a durable rejection and never permits a replacement ID.
-      return { kind: 'blocked', reason: 'storageUnavailable', ...(currentRequestId ? { requestId: currentRequestId } : {}) }
+      return { kind: 'blocked', reason: signal?.aborted ? 'cancelled' : 'storageUnavailable', ...(currentRequestId ? { requestId: currentRequestId } : {}) }
     } finally { active.delete(tableSessionId) }
   }
   return {
-    load: (tableSessionId: string) => baskets.load(scope(tableSessionId)),
+    load,
     submit: (tableSessionId: string, expected: BasketVersion, signal?: AbortSignal) => run(tableSessionId, expected, 'submit', signal),
     recover: (tableSessionId: string, expected: BasketVersion, signal?: AbortSignal) => run(tableSessionId, expected, 'recover', signal),
     retry: (tableSessionId: string, expected: BasketVersion, signal?: AbortSignal) => run(tableSessionId, expected, 'retry', signal),
