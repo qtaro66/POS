@@ -1,3 +1,4 @@
+import { historyRead } from './historyRead.ts'
 import { useEffect, useRef, useState } from 'react'
 import type { createOrderingClient } from '../api/orderingClient.ts'
 import type { CancelledBillDetail } from '../api/cancelledBillHistoryContracts.ts'
@@ -9,7 +10,7 @@ function Evidence({ read, subject }: { read: Read; subject: CancelledBillDetail 
   const active = useRef<AbortController | null>(null), lock = useRef(false), seen = useRef(new Set<string>())
   useEffect(() => {
     const abort = new AbortController(); active.current = abort; lock.current = false
-    void read(subject, {}, abort.signal).then(result => { if (abort.signal.aborted) return; if (result.kind !== 'ok') throw new Error(); seen.current.clear(); setState({ owner: read, page: parseCancelledBillDraftPrices(result.value, subject), error: '' }); setBusy(false) }).catch(() => { if (!abort.signal.aborted) { setState({ owner: read, page: null, error: 'ยังอ่านประวัติอนุมัติราคาก่อนส่งไม่ได้ กรุณาอ่านใหม่' }); setBusy(false) } })
+    void historyRead(abort.signal, signal => read(subject, {}, signal)).then(result => { if (abort.signal.aborted) return; if (result.kind !== 'ok') throw new Error(); seen.current.clear(); setState({ owner: read, page: parseCancelledBillDraftPrices(result.value, subject), error: '' }); setBusy(false) }).catch(() => { if (!abort.signal.aborted) { setState({ owner: read, page: null, error: 'ยังอ่านประวัติอนุมัติราคาก่อนส่งไม่ได้ กรุณาอ่านใหม่' }); setBusy(false) } })
     return () => { abort.abort(); active.current?.abort() }
   }, [read, subject])
   const current = state?.owner === read ? state : null, page = current?.page
@@ -17,7 +18,7 @@ function Evidence({ read, subject }: { read: Read; subject: CancelledBillDetail 
     const cursor = page?.nextCursor; if (!page || !cursor || lock.current) return
     lock.current = true; setBusy(true); const abort = new AbortController(); active.current = abort
     try {
-      const result = await read(subject, { cursor }, abort.signal); if (abort.signal.aborted) return
+      const result = await historyRead(abort.signal, signal => read(subject, { cursor }, signal)); if (abort.signal.aborted) return
       if (result.kind !== 'ok') throw new Error(); const next = parseCancelledBillDraftPrices(result.value, subject)
       if (seen.current.has(cursor) || next.nextCursor === cursor || next.items.some(item => page.items.some(old => old.actionRequestId === item.actionRequestId))) throw new Error()
       seen.current.add(cursor); setState({ owner: read, page: { ...next, items: [...page.items, ...next.items] }, error: '' })

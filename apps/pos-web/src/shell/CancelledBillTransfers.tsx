@@ -1,3 +1,4 @@
+import { historyRead } from './historyRead.ts'
 import { CancelledTransferPrint } from './CancelledTransferPrint.tsx'
 import { useEffect, useRef, useState } from 'react'
 import type { createOrderingClient } from '../api/orderingClient.ts'
@@ -9,7 +10,7 @@ function Source({ read, subject, print, attempts, copies, copyAttempts }: Props)
   const alive = useRef(true), lock = useRef(false), continuation = useRef<AbortController | null>(null), seen = useRef(new Set<string>())
   useEffect(() => {
     alive.current = true; const abort = new AbortController()
-    void read(subject, {}, abort.signal).then(result => { if (abort.signal.aborted) return; if (result.kind !== 'ok') throw new Error(); seen.current.clear(); lock.current = false; setState({ owner: read, page: parseCancelledBillTransfers(result.value, subject, {}), error: '' }); setBusy(false) }).catch(() => { if (!abort.signal.aborted) { setState({ owner: read, page: null, error: 'ยังอ่านหลักฐานการย้ายของบิลยกเลิกไม่ได้ กรุณาอ่านใหม่' }); setBusy(false) } })
+    void historyRead(abort.signal, signal => read(subject, {}, signal)).then(result => { if (abort.signal.aborted) return; if (result.kind !== 'ok') throw new Error(); seen.current.clear(); lock.current = false; setState({ owner: read, page: parseCancelledBillTransfers(result.value, subject, {}), error: '' }); setBusy(false) }).catch(() => { if (!abort.signal.aborted) { setState({ owner: read, page: null, error: 'ยังอ่านหลักฐานการย้ายของบิลยกเลิกไม่ได้ กรุณาอ่านใหม่' }); setBusy(false) } })
     return () => { alive.current = false; abort.abort(); continuation.current?.abort() }
   }, [read, subject])
   const current = state?.owner === read ? state : null, page = current?.page
@@ -17,7 +18,7 @@ function Source({ read, subject, print, attempts, copies, copyAttempts }: Props)
     const cursor = page?.nextCursor; if (!page || !cursor || lock.current) return
     lock.current = true; setBusy(true); const abort = new AbortController(); continuation.current = abort
     try {
-      const result = await read(subject, { cursor }, abort.signal); if (!alive.current || abort.signal.aborted) return
+      const result = await historyRead(abort.signal, signal => read(subject, { cursor }, signal)); if (!alive.current || abort.signal.aborted) return
       if (result.kind !== 'ok') throw new Error(); const next = parseCancelledBillTransfers(result.value, subject, {})
       if (seen.current.has(cursor) || next.nextCursor === cursor || next.items.some(item => page.items.some(old => old.transferRequestId === item.transferRequestId))) throw new Error()
       seen.current.add(cursor); setState({ owner: read, page: { ...next, items: [...page.items, ...next.items] }, error: '' })

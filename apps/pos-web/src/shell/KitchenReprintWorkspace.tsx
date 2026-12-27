@@ -1,3 +1,4 @@
+import { historyRead } from './historyRead.ts'
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import type { createOrderingClient } from '../api/orderingClient.ts'
 import { parseKitchenReprintReceipt, parseKitchenReprintStatus, type KitchenReprintReceipt, type KitchenReprintStatus, type KitchenReprintTarget } from '../api/kitchenReprintContracts.ts'
@@ -57,7 +58,7 @@ function Connected({ port, children, journal: suppliedJournal }: { port: Kitchen
     const current = () => mounted.current && generation.current === epoch && !controller.signal.aborted
     inFlight.current = true; setBusy(true); setError('')
     try {
-      const result = await port.kitchenReprintStatus(entry.commandRequestId, controller.signal)
+      const result = await historyRead(controller.signal, signal => port.kitchenReprintStatus(entry.commandRequestId, signal))
       if (!current()) return
       if (result.kind !== 'ok') { setError(uncertainMessage); return }
       const parsed = parseKitchenReprintStatus(result.value, port.kitchenReprintScope.branchId, entry.commandRequestId, entry.target)

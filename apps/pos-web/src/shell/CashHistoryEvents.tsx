@@ -1,3 +1,4 @@
+import { historyRead } from './historyRead.ts'
 import { useEffect, useRef, useState } from 'react'
 import type { OrderingReadClient } from '../ordering/readController.ts'
 import { parseCashHistoryEventPage, type CashHistoryEvent, type CashHistoryEventPage, type CashHistoryEventSource, type CashHistoryProductionCounts } from '../api/cashHistoryEventContracts.ts'
@@ -29,7 +30,7 @@ function Source({ read, requestId, tableSessionId, branchId, source, onInspectOr
   const continuation = useRef<AbortController | null>(null)
   useEffect(() => {
     const abort = new AbortController()
-    if (read) void read(requestId, { source, limit: 20 }, abort.signal).then(result => {
+    if (read) void historyRead(abort.signal, signal => read(requestId, { source, limit: 20 }, signal)).then(result => {
       if (abort.signal.aborted) return
       let page: CashHistoryEventPage | null = null
       try { if (result.kind === 'ok') page = parseCashHistoryEventPage(result.value, branchId, requestId, { source, limit: 20 }, tableSessionId) } catch { /* Invalid evidence remains unavailable. */ }
@@ -40,14 +41,15 @@ function Source({ read, requestId, tableSessionId, branchId, source, onInspectOr
   const current = snapshot?.owner === read ? snapshot : null, page = current?.page
   async function more() {
     if (!read || !page?.nextCursor || moreLoading) return
+    const cursor = page.nextCursor
     continuation.current?.abort()
     const abort = new AbortController(); continuation.current = abort; setMoreState({ owner: read, loading: true, error: '' })
     try {
-      const result = await read(requestId, { source, limit: 20, cursor: page.nextCursor }, abort.signal)
+      const result = await historyRead(abort.signal, signal => read(requestId, { source, limit: 20, cursor }, signal))
       if (abort.signal.aborted) return
       if (result.kind !== 'ok') throw new Error('Evidence unavailable')
-      const next = parseCashHistoryEventPage(result.value, branchId, requestId, { source, limit: 20, cursor: page.nextCursor }, tableSessionId)
-      if (next.nextCursor === page.nextCursor || next.events.some(event => page.events.some(previous => previous.eventId === event.eventId))) throw new Error('Invalid continuation')
+      const next = parseCashHistoryEventPage(result.value, branchId, requestId, { source, limit: 20, cursor }, tableSessionId)
+      if (next.nextCursor === cursor || next.events.some(event => page.events.some(previous => previous.eventId === event.eventId))) throw new Error('Invalid continuation')
       setSnapshot({ owner: read, page: { ...next, events: [...page.events, ...next.events] } })
     } catch { if (!abort.signal.aborted) setMoreState({ owner: read, loading: false, error: 'ยังอ่านหลักฐานหน้าถัดไปไม่ได้ กรุณาอ่านหลักฐานใหม่' }) }
     finally { if (!abort.signal.aborted) setMoreState(previous => previous?.owner === read ? { ...previous, loading: false } : previous) }

@@ -1,3 +1,4 @@
+import { historyRead } from './historyRead.ts'
 import { TableChangeHistory } from './TableChangeHistory.tsx'
 import { CancelledBillDraftPrices } from './CancelledBillDraftPrices.tsx'
 import { CancelledBillAdjustments } from './CancelledBillAdjustments.tsx'
@@ -44,14 +45,14 @@ function Results({ port, criteria }: { port: CancelledBillHistoryPort; criteria:
   const read = port.cancelledBills
   useEffect(() => {
     alive.current = true; const abort = new AbortController(); listAbort.current = abort
-    void read(criteria, undefined, abort.signal).then(value => { if (alive.current && !abort.signal.aborted) { setPage(value); setBusy(false) } }).catch(() => { if (alive.current && !abort.signal.aborted) { setError('อ่านประวัติบิลยกเลิกไม่ได้ กรุณาอ่านใหม่'); setBusy(false) } })
+    void historyRead(abort.signal, signal => read(criteria, undefined, signal)).then(value => { if (alive.current && !abort.signal.aborted) { setPage(value); setBusy(false) } }).catch(() => { if (alive.current && !abort.signal.aborted) { setError('อ่านประวัติบิลยกเลิกไม่ได้ กรุณาอ่านใหม่'); setBusy(false) } })
     return () => { alive.current = false; abort.abort(); listAbort.current?.abort(); detailAbort.current?.abort() }
   }, [read, criteria])
   async function more() {
     const cursor = page?.nextCursor; if (!page || !cursor || lock.current || busy) return
     lock.current = true; setBusy(true); setError(''); const abort = new AbortController(); listAbort.current = abort
     try {
-      const value = await read(page.criteria, cursor, abort.signal)
+      const value = await historyRead(abort.signal, signal => read(page.criteria, cursor, signal))
       if (!alive.current || abort.signal.aborted) return
       const ids = new Set(page.items.map(item => item.command.commandRequestId))
       if (JSON.stringify(value.criteria) !== JSON.stringify(page.criteria) || value.items.length === 0 || cursors.current.has(cursor) || value.nextCursor === cursor || value.items.some(item => ids.has(item.command.commandRequestId))) throw new Error('Repeated cancelled history page.')
@@ -63,7 +64,7 @@ function Results({ port, criteria }: { port: CancelledBillHistoryPort; criteria:
     detailAbort.current?.abort(); const abort = new AbortController(); detailAbort.current = abort; const current = ++sequence.current
     setSelected(item.command.commandRequestId); setDetail(null); setDetailBusy(true); setDetailError('')
     try {
-      const value = await port.cancelledBillDetail(item.command.commandRequestId, abort.signal)
+      const value = await historyRead(abort.signal, signal => port.cancelledBillDetail(item.command.commandRequestId, signal))
       if (!alive.current || current !== sequence.current || abort.signal.aborted) return
       if (JSON.stringify(value.receipt) !== JSON.stringify(item)) throw new Error('Changed historical cancellation.')
       setDetail(value)

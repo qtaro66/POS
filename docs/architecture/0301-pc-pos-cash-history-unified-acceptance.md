@@ -96,3 +96,6 @@ it does not implement all CodeQL data-flow/regex/escaping checks or certify remo
 CodeQL success. Antigravity must push the correction and check required CI again.
 The original42-case native contract, old report compatibility,720s .NET budget
 and CI timeouts remain unchanged.
+
+See [transaction history read recovery](0330-pc-pos-transaction-history-read-recovery.md)
+for the combined 275-case Edge run and read-only report check.

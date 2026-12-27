@@ -1,3 +1,4 @@
+import { historyRead } from './historyRead.ts'
 import { CancelledBillPrintEvidence, type CancelledBillPrintPort } from './CancelledBillPrintEvidence.tsx'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { createOrderingClient } from '../api/orderingClient.ts'
@@ -11,14 +12,14 @@ function Source({ port, subject, query }: { port: Port; subject: CancelledBillDe
   const alive = useRef(true), lock = useRef(false), nextAbort = useRef<AbortController | null>(null), detailAbort = useRef<AbortController | null>(null), generation = useRef(0), seen = useRef(new Set<string>())
   useEffect(() => {
     alive.current = true; const abort = new AbortController()
-    void port.cancelledBillOrders(subject, query, abort.signal).then(result => { if (abort.signal.aborted) return; if (result.kind !== 'ok') throw new Error(); setPage(parseCancelledBillOrderPage(result.value, subject, query)); setError(''); seen.current.clear(); lock.current = false; setDetail(null); setSelected(null); setOwner(port); setBusy(false) }).catch(() => { if (!abort.signal.aborted) { setPage(null); setDetail(null); setSelected(null); setError('ยังอ่านออร์เดอร์ของบิลยกเลิกไม่ได้ กรุณาอ่านใหม่'); setOwner(port); setBusy(false) } })
+    void historyRead(abort.signal, signal => port.cancelledBillOrders(subject, query, signal)).then(result => { if (abort.signal.aborted) return; if (result.kind !== 'ok') throw new Error(); setPage(parseCancelledBillOrderPage(result.value, subject, query)); setError(''); seen.current.clear(); lock.current = false; setDetail(null); setSelected(null); setOwner(port); setBusy(false) }).catch(() => { if (!abort.signal.aborted) { setPage(null); setDetail(null); setSelected(null); setError('ยังอ่านออร์เดอร์ของบิลยกเลิกไม่ได้ กรุณาอ่านใหม่'); setOwner(port); setBusy(false) } })
     return () => { alive.current = false; abort.abort(); nextAbort.current?.abort(); detailAbort.current?.abort() }
   }, [port, subject, query])
   async function more() {
     const cursor = page?.nextCursor; if (!page || !cursor || lock.current) return
     lock.current = true; setBusy(true); const abort = new AbortController(); nextAbort.current = abort
     try {
-      const result = await port.cancelledBillOrders(subject, { ...query, cursor }, abort.signal); if (!alive.current || abort.signal.aborted) return
+      const result = await historyRead(abort.signal, signal => port.cancelledBillOrders(subject, { ...query, cursor }, signal)); if (!alive.current || abort.signal.aborted) return
       if (result.kind !== 'ok') throw new Error(); const next = parseCancelledBillOrderPage(result.value, subject, query)
       if (next.items.length === 0 || seen.current.has(cursor) || next.nextCursor === cursor || next.items.some(item => page.items.some(old => old.snapshotId === item.snapshotId))) throw new Error()
       seen.current.add(cursor); setPage({ ...next, items: [...page.items, ...next.items] })
@@ -29,7 +30,7 @@ function Source({ port, subject, query }: { port: Port; subject: CancelledBillDe
     detailAbort.current?.abort(); const abort = new AbortController(); detailAbort.current = abort; const current = ++generation.current
     setSelected(item.snapshotId); setDetail(null); setDetailError('')
     try {
-      const result = await port.cancelledBillOrderDetail(subject, item.snapshotId, abort.signal); if (!alive.current || abort.signal.aborted || current !== generation.current) return
+      const result = await historyRead(abort.signal, signal => port.cancelledBillOrderDetail(subject, item.snapshotId, signal)); if (!alive.current || abort.signal.aborted || current !== generation.current) return
       if (result.kind !== 'ok') throw new Error(); const value = parseCancelledBillOrderDetail(result.value, subject, item.snapshotId)
       if (JSON.stringify(value.snapshot) !== JSON.stringify(item)) throw new Error(); setDetail(value)
     } catch { if (alive.current && !abort.signal.aborted && current === generation.current) setDetailError('ยังอ่านรายละเอียดออร์เดอร์นี้ไม่ได้ กรุณาเลือกใหม่') }

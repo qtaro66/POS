@@ -1,0 +1,94 @@
+# Recover stalled reads in transaction history
+
+D18.8 requires read-only access to the branch's recorded transactions, including
+related orders, payments, cancellations, transfers, adjustments and print evidence.
+D18.4 requires the lock screen to hide the previous operator's information.
+
+## Observable behavior
+
+A transport can ignore cancellation or throw before returning a promise. Both
+previously left some panels waiting indefinitely. A hanging page could keep
+navigation busy, and returning to the same cash reader could expose a previous
+selection before its replacement had loaded.
+
+Use the existing ten-second System read deadline independently for each GET.
+The caller owns the lifetime of its selection. A separate request controller
+handles the deadline. Disposing the selection cancels the request immediately
+and suppresses publication. A deadline cancels the request while the selection
+is still current, so the caller can show its existing unavailable state and
+release busy controls. A later resolution or rejection cannot publish new
+evidence. A timeout gives no diagnosis of the Branch, the network or a device.
+
+| Observation | What the operator can do after a timeout |
+| --- | --- |
+| Cash or cancelled bill search | Refresh the applied criteria. Unsubmitted edits remain separate. An unavailable list does not imply zero results. |
+| Selected receipt or original cash order | Read the same detail again without reloading the list. An absent cash detail reader is shown as unavailable. |
+| Cancelled bill or original cancelled order | Select the same recorded identifier again. Closing the detail retires its request. |
+| Shift, receipt, events, prices, adjustments, transfers and table changes | Read the affected section again. Verified details in independent sections remain available. |
+| Original print jobs, copies and send attempts | Read the existing evidence again. Display the recorded status without sending a job or inferring a physical outcome. |
+| Additional pages | Keep the existing continuation policy. Lists retain their verified rows for an explicit retry or restart. Kitchen-copy history and its attempts hide incomplete results and require a fresh first page. |
+| Pending kitchen copy | Keep the pending identifier and the restriction on resubmission. An explicit status check uses the existing GET for that identifier. Only a valid matching status may clear the recovery entry. |
+
+Each continuation captures its original cursor. Busy and error states cannot
+authorize a write. Changing the cash list or detail reader starts a fresh
+results view, including when an earlier reader returns. The current scope still
+owns form edits. Changing operators or locking the screen disposes that scope.
+The cancelled-event adapter also checks cancellation before projecting a late
+result. Existing subject, branch, amount, cursor, permission and PIN checks
+remain in place.
+
+The boundary covers the history reads and pending kitchen-copy status lookup.
+There is no new deadline for POSTs or local journal operations. No automatic
+retry, command replay, new API, financial rule, migration, dependency or CI
+budget is introduced. A transport that ignores cancellation can keep running
+internally. The UI is free to move on when its own wait ends.
+
+## Verification on one clean commit
+
+The UI tests exercise the 9,999 and 10,000 ms boundary, ports that ignore
+abort, immediate exceptions, delayed results and cancellation on replacement.
+They check stale values, explicit retries, draft isolation, timer cleanup,
+access to late fields and the pending kitchen-copy journal.
+
+TransactionHistoryAcceptance manifest 1 uses report schema 1. It reuses the
+existing native runner definitions. The cash and cancelled suite names gain
+distinct prefixes in this combined plan to disambiguate History and Dates.
+The three original manifests and their historical reports keep their identities.
+
+| Source | Cases |
+| --- | ---: |
+| [Cash history search](0301-pc-pos-cash-history-unified-acceptance.md) | 42 |
+| [Cancelled history](0303-pc-pos-cancelled-history-unified-acceptance.md) | 112 |
+| [Movement history](0296-pc-pos-movement-history-acceptance.md) | 97 |
+| ReadRecovery | 24 |
+| **Full acceptance** | **275** |
+
+Run from the repository root on Windows with Edge and installed dependencies.
+Serialize native runs on the shared loopback port. Each new run needs a fresh
+ignored JSON path. The last command also checks lint, build, dependency audits
+and the non-hardware test suite.
+
+~~~powershell
+pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeTransactionHistoryAcceptance.ps1 -ListCases
+pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeTransactionHistoryAcceptance.ps1 -Suites ReadRecovery -ReportPath .handoff/history-focused.json
+pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeTransactionHistoryAcceptance.ps1 -ReportPath .handoff/history-full.json
+pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeTransactionHistoryAcceptance.ps1 -CheckReport .handoff/history-full.json
+pwsh tools/verify.ps1 -Quiet
+~~~
+
+The native host uses disposable Branch fixtures. The new cases hold real,
+authenticated GET responses in Edge with the production timeout intact. They
+exercise list, detail and continuation recovery, independent evidence panels,
+order and print history, replaced selections, navigation and lock. They compare
+business, payment, print, drawer, audit and outbox data before and after the
+reads. Only explicit lock can end the employee session during observation.
+The tests do not exercise physical equipment or certify a live outage.
+
+Only one uninterrupted full run on the same clean commit can pass. The native
+engine checkpoints completed cases and preserves the remaining count after a
+failure. The report check reads the canonical file, validates the ordered
+manifest and current checkout, and performs no builds or browser actions.
+Partial and separate reports cannot be combined or relabelled as full evidence.
+
+D21.3 requires explicit user approval before merge for the payment, printing
+and security-sensitive parts of this read lifecycle. Remote CI remains separate.

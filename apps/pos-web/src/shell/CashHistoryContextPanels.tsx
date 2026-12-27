@@ -1,3 +1,4 @@
+import { historyRead } from './historyRead.ts'
 import { useEffect, useState } from 'react'
 import type { QueryResult } from '../api/orderingClient.ts'
 import type { CashHistoryItem } from '../api/cashHistoryContracts.ts'
@@ -13,7 +14,7 @@ function useEvidence<T>(read: Reader<T>, branchId: string, item: CashHistoryItem
   const [state, setState] = useState<{ owner: Reader<T>; branch: string; item: CashHistoryItem; revision: number; value: T | null } | null>(null)
   useEffect(() => {
     const abort = new AbortController()
-    if (read) void read(item.requestId, abort.signal).then(result => {
+    if (read) void historyRead(abort.signal, signal => read(item.requestId, signal)).then(result => {
       if (abort.signal.aborted) return
       let value: T | null = null
       try { if (result.kind === 'ok') value = parse(result.value, branchId, item.requestId, item) } catch { /* Invalid evidence stays unavailable. */ }
