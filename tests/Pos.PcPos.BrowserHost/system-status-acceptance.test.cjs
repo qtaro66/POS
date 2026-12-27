@@ -31,7 +31,7 @@ test('dirty entry or provenance drift invalidates complete System claims',()=>{
  assert.throws(()=>fake(a.plan(),{provenance:()=>({commit,clean:false}),write:()=>assert.fail('No dirty report')}))
  for(const when of['build','case']){let drift=false;const{report}=fake(a.plan(),{provenance:()=>drift?{commit:'b'.repeat(40),clean:true}:provenance(),build:()=>{if(when==='build')drift=true;return true},run:e=>{drift=true;return run(e)}});assert.equal(report.State,'ProvenanceChanged');assert.equal(report.FullAcceptancePassed,false)}
 })
-test('Home148 and other status manifests cannot substitute for System120',()=>{
+test('Home168 and other status manifests cannot substitute for System120',()=>{
  const home=require('./home-operations-acceptance.cjs'),system=fake().report,old=home.execute(home.plan(),{provenance,write:r=>home.assertReport(r),build:()=>true,run});assert(old.FullAcceptancePassed);assert.throws(()=>a.assertReport(old));assert.throws(()=>home.assertReport(system));for(const patch of[{Suite:'HomeOperationsAcceptance'},{ManifestVersion:2},{Passed:93},{Assertions:0},{FullAcceptancePassed:false}])assert.throws(()=>a.assertReport({...system,...patch}))
 })
 test('Node and PowerShell discovery agree on120 cases without fixtures or a report',()=>{
