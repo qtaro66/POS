@@ -1,8 +1,8 @@
 # Recover bounded System and Home read observations
 
-Current acceptance is manifest4 Full106: the94 cases described here plus
-DrawerRecovery12. See [drawer read recovery](0327-pc-pos-drawer-read-recovery.md).
-Manifest3 Full94 remains historical evidence; use current Full106/CheckReport.
+Current acceptance is manifest5 Full120: the94 cases described here plus
+DrawerRecovery12 and ReportRecovery14. See [report read recovery](0328-pc-pos-report-read-recovery.md).
+Manifest3 Full94 remains historical evidence; use current Full120/CheckReport.
 
 D18.10/D18.5 status panels must distinguish unreadable observations from recorded
 empty data and actual network/device health. After PR541, Print Attention, Outbox,

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { systemRead } from './systemReadDeadline.ts'
 import type { StoreCashSummary, StoreCashTotals, StoreLifecycleState, StoreShiftEntry, StoreWorkspace, StoreTableTotals } from '../api/storeLifecycleContracts.ts'
 import type { OrderingReadClient } from '../ordering/readController.ts'
 
@@ -54,36 +55,39 @@ export function StoreShiftTimeline({ port, sourceState, onOpenReport, onLock }: 
   const [closing, setClosing] = useState<StoreShiftEntry | null>(null)
   const [closingPhase, setClosingPhase] = useState<'loading' | 'ready' | 'unavailable'>('loading')
   const [refresh, setRefresh] = useState(0)
+  const [closingRevision, setClosingRevision] = useState(0)
   const closingDialog = useRef<HTMLDialogElement>(null)
   const readWorkspace = port.storeLifecycleWorkspace
   const readClosing = port.storeShiftClosing
 
   useEffect(() => {
     if (!readWorkspace) return
+    let active = true
     const abort = new AbortController()
     setPhase('loading')
     setWorkspace(null)
-    void readWorkspace(abort.signal).then(result => {
-      if (abort.signal.aborted) return
+    void systemRead(abort, () => readWorkspace(abort.signal)).then(result => {
+      if (!active) return
       if (result.kind === 'ok') { setWorkspace(result.value); setPhase('ready') }
       else setPhase('unavailable')
-    }).catch(() => { if (!abort.signal.aborted) setPhase('unavailable') })
-    return () => abort.abort()
+    }).catch(() => { if (active) setPhase('unavailable') })
+    return () => { active = false; abort.abort() }
   }, [readWorkspace, sourceState, refresh])
 
   useEffect(() => {
     if (!viewing || !readClosing) return
+    let active = true
     const abort = new AbortController()
     setClosing(null)
     setClosingPhase('loading')
     if (closingDialog.current && !closingDialog.current.open) closingDialog.current.showModal()
-    void readClosing(viewing.storeId, viewing.shiftId, abort.signal).then(result => {
-      if (abort.signal.aborted) return
+    void systemRead(abort, () => readClosing(viewing.storeId, viewing.shiftId, abort.signal)).then(result => {
+      if (!active) return
       if (result.kind === 'ok' && result.value.closing) { setClosing(result.value); setClosingPhase('ready') }
       else setClosingPhase('unavailable')
-    }).catch(() => { if (!abort.signal.aborted) setClosingPhase('unavailable') })
-    return () => abort.abort()
-  }, [readClosing, viewing])
+    }).catch(() => { if (active) setClosingPhase('unavailable') })
+    return () => { active = false; abort.abort() }
+  }, [readClosing, viewing, closingRevision])
 
   if (!readWorkspace) return null
   const currentStore = workspace?.stores.find(store => store.storeSessionId === workspace.current?.storeSessionId)
@@ -91,7 +95,7 @@ export function StoreShiftTimeline({ port, sourceState, onOpenReport, onLock }: 
   const selectedClosing = closing?.storeSessionId === viewing?.storeId && closing?.shiftId === viewing?.shiftId ? closing : null
   const recorded = selectedClosing?.closing
   const count = workspace?.stores.reduce((sum, store) => sum + store.shifts.length, 0)
-  return <section className="panel store-timeline" aria-labelledby="store-timeline-title">
+  return <section className="panel store-timeline" aria-labelledby="store-timeline-title" aria-busy={phase === 'loading'}>
     <header><h3 id="store-timeline-title">กะในวันธุรกิจ</h3><button className="refresh-button" onClick={() => setRefresh(value => value + 1)} disabled={phase === 'loading'}>อ่านประวัติกะอีกครั้ง</button></header>
     {phase === 'loading' && <p role="status">กำลังอ่านประวัติกะ</p>}
     {phase === 'unavailable' && <p role="alert">ยังอ่านประวัติกะไม่ได้</p>}
@@ -118,8 +122,9 @@ export function StoreShiftTimeline({ port, sourceState, onOpenReport, onLock }: 
         </li>
       ))}</ol>
     </>}
-    {viewing && <dialog ref={closingDialog} className="store-dialog" aria-labelledby="recorded-closing-title" onCancel={() => setViewing(null)}>
+    {viewing && <dialog ref={closingDialog} className="store-dialog" aria-labelledby="recorded-closing-title" aria-busy={closingPhase === 'loading'} onCancel={() => setViewing(null)}>
       <h2 id="recorded-closing-title">ผลปิดกะที่บันทึกไว้</h2>
+      <button type="button" disabled={!readClosing} onClick={() => setClosingRevision(value => value + 1)}>อ่านผลปิดกะอีกครั้ง</button>
       {onLock && <button type="button" className="refresh-button" aria-label="ล็อกหน้าจอจากหน้าต่างผลปิดกะ" onClick={onLock}>ล็อกหน้าจอ</button>}
       {closingPhase === 'loading' && <p role="status">กำลังอ่านผลปิดกะ</p>}
       {closingPhase === 'unavailable' && <p role="alert">ยังอ่านผลปิดกะนี้ไม่ได้</p>}

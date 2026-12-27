@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { systemRead } from './systemReadDeadline.ts'
 import type { ClosingReportQueueStatus } from '../api/closingReportContracts.ts'
 import type { OrderingReadClient } from '../ordering/readController.ts'
 
@@ -9,20 +10,21 @@ export function ClosingReportQueue({ read, scopeKey, refreshKey }: { read: Reade
   const [revision, setRevision] = useState(0)
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
   useEffect(() => {
+    let active = true
     const abort = new AbortController()
     if (read) {
-      void read(abort.signal).then(result => {
-        if (!abort.signal.aborted) setSnapshot({ scopeKey, reader: read, refreshKey, revision, value: result.kind === 'ok' ? result.value : null })
+      void systemRead(abort, () => read(abort.signal)).then(result => {
+        if (active) setSnapshot({ scopeKey, reader: read, refreshKey, revision, value: result.kind === 'ok' ? result.value : null })
       }).catch(() => {
-        if (!abort.signal.aborted) setSnapshot({ scopeKey, reader: read, refreshKey, revision, value: null })
+        if (active) setSnapshot({ scopeKey, reader: read, refreshKey, revision, value: null })
       })
     }
-    return () => abort.abort()
+    return () => { active = false; abort.abort() }
   }, [read, scopeKey, refreshKey, revision])
   const current = snapshot?.scopeKey === scopeKey && snapshot.reader === read && snapshot.refreshKey === refreshKey && snapshot.revision === revision
   const value = current ? snapshot.value : null
   const loading = !!read && !current
-  return <section className="panel store-state" aria-label="รายงานปิดกะและปิดร้านรอส่ง">
+  return <section className="panel store-state" aria-label="รายงานปิดกะและปิดร้านรอส่ง" aria-busy={loading}>
     <header className="page-header"><h3>รายงานปิดกะและปิดร้านรอส่ง</h3>
       <button className="refresh-button" disabled={!read || loading} onClick={() => setRevision(previous => previous + 1)}>ตรวจสอบคิวรายงาน</button></header>
     {loading ? <p>กำลังอ่านคิวรายงาน</p> : !value ? <p>ยังอ่านคิวรายงานไม่ได้ ไม่สามารถยืนยันสถานะการส่งได้</p> : <>

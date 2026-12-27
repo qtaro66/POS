@@ -1,5 +1,9 @@
 # Bounded read recovery for drawer observations
 
+Current acceptance is manifest5 Full120: all106 cases described here plus
+ReportRecovery14. See [report read recovery](0328-pc-pos-report-read-recovery.md).
+Manifest4 Full106 is historical; use current Full120/current-clean CheckReport.
+
 After PR542, four drawer GET readers could remain loading indefinitely if a
 transport ignored abort: configuration readiness, operator/terminal history,
 operator audit-delivery summary and request-specific audit-delivery detail.
