@@ -1,3 +1,4 @@
+import { boundedRead } from '../shell/systemReadDeadline.ts'
 import { validateCommandReceipt, type createOrderingClient, type CommandQueryResult, type CommandResult, type CommandSnapshot, type PreparedCommand } from '../api/orderingClient.ts'
 import type { CommandJournal } from './commandJournal.ts'
 
@@ -17,7 +18,14 @@ export function createCommandRecovery(client: Client, journal: CommandJournal) {
     catch { return { result, recoveryRecorded: false } }
   }
   async function lookup(command: CommandSnapshot, signal?: AbortSignal): Promise<RecoveryOutcome<CommandQueryResult>> {
-    const result = await client.commandStatus(command.requestId, signal)
+    let result: CommandQueryResult
+    try {
+      result = await boundedRead(signal, request => client.commandStatus(command.requestId, request))
+      signal?.throwIfAborted()
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === 'AbortError')) throw error
+      return { result: { kind: 'unavailable', reason: signal?.aborted ? 'aborted' : 'timeout' }, recoveryRecorded: true }
+    }
     if (result.kind === 'durable') {
       try { validateCommandReceipt(result.response, command) }
       catch { return { result: { kind: 'unavailable', reason: 'protocol' }, recoveryRecorded: true } }
@@ -33,11 +41,14 @@ export function createCommandRecovery(client: Client, journal: CommandJournal) {
       return record(snapshot, await client.execute(command, signal))
     },
     async recover(requestId: string, signal?: AbortSignal) {
-      return lookup((await load(requestId)).command, signal)
+      const saved = await boundedRead(signal, () => load(requestId))
+      return lookup(saved.command, signal)
     },
-    async retry(requestId: string, signal?: AbortSignal): Promise<RecoveryOutcome<CommandResult | CommandQueryResult>> {
-      const saved = await load(requestId), snapshot = saved.command
-      const checked = await lookup(snapshot, signal)
+    // A table view can retire the preflight GET without cancelling a POST that already started.
+    async retry(requestId: string, signal?: AbortSignal, lookupSignal = signal): Promise<RecoveryOutcome<CommandResult | CommandQueryResult>> {
+      const saved = await boundedRead(lookupSignal, () => load(requestId)), snapshot = saved.command
+      const checked = await lookup(snapshot, lookupSignal)
+      if (lookupSignal?.aborted) return { result: { kind: 'unavailable', reason: 'aborted' }, recoveryRecorded: true }
       // NoDurableResult is unresolved. Only this explicit retry call permits a POST.
       if (checked.result.kind !== 'noDurableResult' || saved.state === 'resolved') return checked
       const command = client.restore(snapshot)

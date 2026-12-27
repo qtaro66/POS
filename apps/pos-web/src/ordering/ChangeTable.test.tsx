@@ -176,7 +176,7 @@ describe('change table with preserved session and global command recovery', () =
     const storage = harness()
     vi.spyOn(storage.port.factory, 'open').mockImplementation(() => { throw new Error('Unavailable') })
     render(<ChangeTable port={storage.port} detail={detail} refresh={vi.fn()} />)
-    await screen.findByText('อ่านคำขอย้ายโต๊ะค้างไม่ได้ กรุณาเปิดหน้านี้ใหม่')
+    await screen.findByText('อ่านคำขอย้ายโต๊ะค้างไม่ได้ กรุณาลองอ่านอีกครั้ง')
     expect(screen.queryByLabelText('โต๊ะปลายทาง')).toBeNull(); expect(storage.calls).toHaveLength(0)
   })
   it('hides new move controls while payment is locked and validates restored destination/version/reason', () => {

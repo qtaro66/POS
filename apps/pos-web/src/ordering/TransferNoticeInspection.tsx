@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useTransferRead } from './useTransferRead.ts'
 import type { createOrderingClient } from '../api/orderingClient.ts'
 import type { TransferNoticeReference } from './transferNoticeReference.ts'
 import { TransferNoticeAttempts } from './TransferNoticeAttempts.tsx'
@@ -6,23 +6,11 @@ import { NoticeReprint } from './NoticeReprint.tsx'
 import { TransferNoticeCopies } from './TransferNoticeCopies.tsx'
 
 type Client = ReturnType<typeof createOrderingClient>
-type Result = Awaited<ReturnType<Client['transferNoticeInspection']>>
 const states = { Connecting: 'กำลังเชื่อมต่อ ยังไม่มีหลักฐานเริ่มส่ง', Dispatching: 'เริ่มส่งแล้ว', PrintDispatched: 'ส่งงานแล้ว ยังไม่ยืนยันใบพิมพ์', Failed: 'ส่งไม่สำเร็จก่อนเริ่มส่ง', Unknown: 'ไม่ทราบผล ห้ามส่งซ้ำเอง' }
 export function TransferNoticeInspection({ client, reference, printJobId, station, copy = false }: { client: Client; reference: TransferNoticeReference; printJobId: string; station: string; copy?: boolean }) {
   const key = JSON.stringify([reference.requestId, reference.tableSessionId, printJobId])
-  const [view, setView] = useState<{ owner: Client; key: string; loading: boolean; failed?: boolean; result?: Result }>()
-  const generation = useRef(0), pending = useRef<AbortController | null>(null)
-  useEffect(() => () => { generation.current++; pending.current?.abort() }, [client, key])
-  const current = view?.owner === client && view.key === key ? view : undefined
-  async function inspect() {
-    pending.current?.abort()
-    const controller = new AbortController(), token = ++generation.current
-    pending.current = controller; setView({ owner: client, key, loading: true })
-    try {
-      const result = await client.transferNoticeInspection(reference.requestId, reference.tableSessionId, printJobId, controller.signal)
-      if (!controller.signal.aborted && token === generation.current) setView({ owner: client, key, loading: false, result })
-    } catch { if (!controller.signal.aborted && token === generation.current) setView({ owner: client, key, loading: false, failed: true }) }
-  }
+  const { current, run: inspect } = useTransferRead(client, key, signal =>
+    client.transferNoticeInspection(reference.requestId, reference.tableSessionId, printJobId, signal))
   const detail = current?.result?.kind === 'ok' ? current.result.value : undefined
   const attempt = detail?.latestAttempt
   return <div>

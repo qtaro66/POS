@@ -199,7 +199,7 @@ export function SentOrdersWorkspace({ client, branchLabel, preview, onLock, reco
                 onClick={() => { void controller.selectSession(table.tableSessionId) }}>
                 <strong>{table.tableId}</strong><span>{sessionLabels[table.status]}</span></button>)}</div>)}
           </section>}
-          {!inSession && ordering && !preview && <OpenRegisteredTable port={ordering} refreshVersion={floorRefresh} onOpened={async sessionId => {
+          {!inSession && ordering && !preview && <OpenRegisteredTable key={'open:' + reportScope} port={ordering} refreshVersion={floorRefresh} onOpened={async sessionId => {
             setTableFilter(undefined)
             await controller.refresh()
             await controller.selectSession(sessionId)

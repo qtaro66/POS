@@ -26,7 +26,7 @@ quantity and avoiding duplicate notice jobs. A fault injected into second-hop
 lineage insertion rolls back its session versions/statuses, line projections,
 audit/cloud records, command and notices while preserving the first hop.
 
-The default real Edge matrix grows from9 to13 cases:
+The original nine Edge cases gained four transfer chain cases.
 
 | Case | Complete flow |
 | --- | --- |
@@ -50,9 +50,10 @@ master version. Restart reuses the same temporary database. The Node runner
 explicitly sets the mode per case, keeps existing isolation/watchdog/cleanup,
 and uses ReadOnly SQLite inspection; only Branch writes business fixture data.
 
-Run the full matrix through Test-EdgeTransferItems.ps1 (use -ListCases for all13
-canonical names). A focused four-case run is iteration evidence only. Handoff
-requires complete same-commit clean13-case evidence and full verify.ps1 -Quiet
-PASS on the final clean commit. D21.3 review applies to cash/printing acceptance;
-retain applicable approval and all required remote checks before Antigravity
-merges. Back Office/Stock add-on and hardware acceptance scope are unchanged.
+Run the full matrix through `Test-EdgeTransferItems.ps1`. Use `-ListCases` for
+the current manifest, including [table read recovery](0331-pc-pos-table-operation-read-recovery.md).
+A focused four-case run is iteration evidence only. Handoff requires a full
+matrix and passing `pwsh tools/verify.ps1 -Quiet` on the same clean final commit.
+D21.3 review applies to cash and printing acceptance. Retain applicable approval
+and all required remote checks before Antigravity merges. Back Office and Stock
+add-ons and hardware acceptance remain separate.

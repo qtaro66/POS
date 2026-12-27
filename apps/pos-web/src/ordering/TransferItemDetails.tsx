@@ -1,23 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useTransferRead } from './useTransferRead.ts'
 import type { createOrderingClient } from '../api/orderingClient.ts'
 import type { TransferHistoryEntry } from '../api/transferItemsHistoryContracts.ts'
 
 type Client = Pick<ReturnType<typeof createOrderingClient>, 'transferItemDetails'>
 const money = (value: number) => value.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 export function TransferItemDetails({ client, entry }: { client: Client; entry: TransferHistoryEntry }) {
-  type Result = Awaited<ReturnType<Client['transferItemDetails']>>
-  const [view, setView] = useState<{ owner: Client; parent: TransferHistoryEntry; loading: boolean; result?: Result; failed?: boolean }>()
-  const generation = useRef(0), pending = useRef<AbortController | null>(null)
-  useEffect(() => () => { generation.current++; pending.current?.abort() }, [client, entry])
-  const current = view?.owner === client && view.parent === entry ? view : undefined
-  async function read() {
-    pending.current?.abort(); const controller = new AbortController(), epoch = ++generation.current; pending.current = controller
-    setView({ owner: client, parent: entry, loading: true })
-    try {
-      const result = await client.transferItemDetails(entry, controller.signal)
-      if (!controller.signal.aborted && epoch === generation.current) setView({ owner: client, parent: entry, loading: false, result })
-    } catch { if (!controller.signal.aborted && epoch === generation.current) setView({ owner: client, parent: entry, loading: false, failed: true }) }
-  }
+  const { current, run: read } = useTransferRead(client, entry, signal => client.transferItemDetails(entry, signal))
   const details = current?.result?.kind === 'ok' ? current.result.value : undefined
   return <section aria-label="รายละเอียดรายการที่ย้าย">
     <button disabled={current?.loading} onClick={() => { void read() }}>ตรวจรายละเอียดรายการที่ย้าย</button>
