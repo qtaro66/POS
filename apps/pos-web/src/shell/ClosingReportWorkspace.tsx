@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { systemRead } from './systemReadDeadline.ts'
 import type { OrderingReadClient } from '../ordering/readController.ts'
 import type { ClosingLifecycleFilter, ClosingReportDelivery, ClosingReportDetail, ClosingReportFailure, ClosingReportFilter, ClosingReportItem, ClosingReportPage, ClosingReportQuery, ClosingReportState } from '../api/closingReportWorkspaceContracts.ts'
 import type { StoreCashTotals } from '../api/storeLifecycleContracts.ts'
@@ -14,17 +15,21 @@ const money = (amount: number) => amount.toLocaleString('th-TH', { minimumFracti
 const date = new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok' })
 function Time({ value }: { value: string }) { return <time dateTime={value}>{date.format(new Date(value))}</time> }
 export function ClosingReportDeliveryStatus({ read }: { read: Port['closingReportDelivery'] }) {
-  const [snapshot, setSnapshot] = useState<{ reader: typeof read; value: ClosingReportDelivery | null } | null>(null)
+  const [revision, setRevision] = useState(0)
+  const [snapshot, setSnapshot] = useState<{ reader: typeof read; revision: number; value: ClosingReportDelivery | null } | null>(null)
   useEffect(() => {
+    let active = true
     const abort = new AbortController()
-    if (read) void read(abort.signal).then(result => {
-      if (!abort.signal.aborted) setSnapshot({ reader: read, value: result.kind === 'ok' ? result.value : null })
-    }).catch(() => { if (!abort.signal.aborted) setSnapshot({ reader: read, value: null }) })
-    return () => abort.abort()
-  }, [read])
-  const value = snapshot && snapshot.reader === read ? snapshot.value : null
-  return <aside className="closing-report-delivery" aria-label="การส่งรายงานอัตโนมัติ">
-    {value ? <><p>{value.deliveryEnabled ? 'ตั้งค่าเปิดส่งรายงานอัตโนมัติสำหรับสาขานี้' : 'ยังไม่ได้เปิดส่งรายงานอัตโนมัติสำหรับสาขานี้'}</p>
+    if (read) void systemRead(abort, () => read(abort.signal)).then(result => {
+      if (active) setSnapshot({ reader: read, revision, value: result.kind === 'ok' ? result.value : null })
+    }).catch(() => { if (active) setSnapshot({ reader: read, revision, value: null }) })
+    return () => { active = false; abort.abort() }
+  }, [read, revision])
+  const current = snapshot && snapshot.reader === read && snapshot.revision === revision ? snapshot : null
+  const value = current?.value
+  return <aside className="closing-report-delivery" aria-label="การส่งรายงานอัตโนมัติ" aria-busy={!!read && !current}>
+    <button type="button" disabled={!read} onClick={() => setRevision(value => value + 1)}>อ่านการตั้งค่าตัวส่งอีกครั้ง</button>
+    {!!read && !current ? <p role="status">กำลังอ่านการตั้งค่าตัวส่ง</p> : value ? <><p>{value.deliveryEnabled ? 'ตั้งค่าเปิดส่งรายงานอัตโนมัติสำหรับสาขานี้' : 'ยังไม่ได้เปิดส่งรายงานอัตโนมัติสำหรับสาขานี้'}</p>
       <p>ตรวจสอบการตั้งค่าเมื่อ <Time value={value.asOf} /> · การเปิดตัวส่งไม่ได้ยืนยันว่าส่วนกลางพร้อมใช้งาน</p></> : <p>ยังตรวจสอบการตั้งค่าตัวส่งไม่ได้ ไม่สามารถยืนยันการส่งอัตโนมัติ</p>}
   </aside>
 }
@@ -77,18 +82,21 @@ function Totals({ value, title }: { value: StoreCashTotals; title: string }) {
 }
 function Detail({ requestId, read, close }: { requestId: string; read: Port['closingReportDetail']; close: () => void }) {
   const [preview, setPreview] = useState(false)
-  const [snapshot, setSnapshot] = useState<{ reader: typeof read; value: ClosingReportDetail | null; missing: boolean } | null>(null)
+  const [revision, setRevision] = useState(0)
+  const [snapshot, setSnapshot] = useState<{ reader: typeof read; revision: number; value: ClosingReportDetail | null; missing: boolean } | null>(null)
   useEffect(() => {
+    let active = true
     const abort = new AbortController()
-    if (read) void read(requestId, abort.signal).then(result => {
-      if (!abort.signal.aborted) setSnapshot({ reader: read, value: result.kind === 'ok' ? result.value : null, missing: result.kind === 'notFound' })
-    }).catch(() => { if (!abort.signal.aborted) setSnapshot({ reader: read, value: null, missing: false }) })
-    return () => abort.abort()
-  }, [read, requestId])
-  const current = snapshot?.reader === read ? snapshot : null
+    if (read) void systemRead(abort, () => read(requestId, abort.signal)).then(result => {
+      if (active) setSnapshot({ reader: read, revision, value: result.kind === 'ok' ? result.value : null, missing: result.kind === 'notFound' })
+    }).catch(() => { if (active) setSnapshot({ reader: read, revision, value: null, missing: false }) })
+    return () => { active = false; abort.abort() }
+  }, [read, requestId, revision])
+  const current = snapshot && snapshot.reader === read && snapshot.revision === revision ? snapshot : null
   const saved = current?.value?.snapshot
-  return <section className="closing-report-detail" aria-label="รายงานปิดที่บันทึกไว้">
+  return <section className="closing-report-detail" aria-label="รายงานปิดที่บันทึกไว้" aria-busy={!!read && !current}>
     <header className="page-header"><h4>รายงานปิดที่บันทึกไว้</h4><button onClick={close}>ปิดรายละเอียดรายงาน</button></header>
+    <button type="button" disabled={!read} onClick={() => setRevision(value => value + 1)}>อ่านรายงานนี้อีกครั้ง</button>
     {!current && read ? <p role="status">กำลังอ่านรายงานที่บันทึกไว้</p> : !saved ? <p role="alert">{current?.missing ? 'ไม่พบรายงานนี้ในสาขา' : 'ยังอ่านรายงานนี้ไม่ได้ กรุณาตรวจสอบรายการอีกครั้ง'}</p> : <>
       <button type="button" aria-pressed={preview} onClick={() => setPreview(value => !value)}>{preview ? 'กลับมุมมองรายละเอียดรายงาน' : 'เปิดตัวอย่างเอกสารรายงาน'}</button>
       <article className={preview ? 'closing-report-document' : undefined} aria-label={preview ? 'ตัวอย่างเอกสารรายงานปิด' : 'รายละเอียดที่บันทึก ณ เวลาปิด'}>
@@ -125,12 +133,13 @@ function ReportList({ port, query }: { port: Port; query: ClosingReportQuery }) 
   const moreError = moreState?.reader === read ? moreState?.error : ''
   const more = useRef<AbortController | null>(null)
   useEffect(() => {
+    let active = true
     const abort = new AbortController()
     more.current = null
-    if (read) void read(query, abort.signal).then(result => {
-      if (!abort.signal.aborted) setSnapshot({ reader: read, page: result.kind === 'ok' ? result.value : null })
-    }).catch(() => { if (!abort.signal.aborted) setSnapshot({ reader: read, page: null }) })
-    return () => { abort.abort(); more.current?.abort() }
+    if (read) void systemRead(abort, () => read(query, abort.signal)).then(result => {
+      if (active) setSnapshot({ reader: read, page: result.kind === 'ok' ? result.value : null })
+    }).catch(() => { if (active) setSnapshot({ reader: read, page: null }) })
+    return () => { active = false; abort.abort(); more.current?.abort(); more.current = null }
   }, [query, read])
   const current = snapshot?.reader === read ? snapshot : null
   const page = current?.page
@@ -141,14 +150,14 @@ function ReportList({ port, query }: { port: Port; query: ClosingReportQuery }) 
     more.current = abort
     setMoreState({ reader: read, loading: true, error: '' })
     try {
-      const result = await read({ ...query, cursor: page.nextCursor }, abort.signal)
-      if (abort.signal.aborted) return
+      const result = await systemRead(abort, () => read({ ...query, cursor: page.nextCursor! }, abort.signal))
+      if (more.current !== abort) return
       if (result.kind !== 'ok' || result.value.branchId !== page.branchId || result.value.nextCursor === page.nextCursor || result.value.items.some(item => page.items.some(previous => previous.requestId === item.requestId))) {
         setMoreState({ reader: read, loading: false, error: 'ยังอ่านหน้าถัดไปไม่ได้ กรุณาตรวจสอบรายการใหม่' }); return
       }
       setSnapshot({ reader: read, page: { ...result.value, asOf: page.asOf, items: [...page.items, ...result.value.items] } })
-    } catch { if (!abort.signal.aborted) setMoreState({ reader: read, loading: false, error: 'ยังอ่านหน้าถัดไปไม่ได้ กรุณาลองใหม่' }) }
-    finally { if (!abort.signal.aborted) setMoreState(previous => previous?.reader === read ? { ...previous, loading: false } : previous) }
+    } catch { if (more.current === abort) setMoreState({ reader: read, loading: false, error: 'ยังอ่านหน้าถัดไปไม่ได้ กรุณาลองใหม่' }) }
+    finally { if (more.current === abort) { more.current = null; setMoreState(previous => previous?.reader === read ? { ...previous, loading: false } : previous) } }
   }
   return <>
     {!current && read ? <p role="status">กำลังอ่านรายการรายงาน</p> : !page ? <p role={read ? 'alert' : undefined}>ยังอ่านรายการรายงานไม่ได้ กรุณาตรวจสอบรายการอีกครั้ง</p> : <>

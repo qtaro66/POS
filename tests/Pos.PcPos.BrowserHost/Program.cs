@@ -23,6 +23,9 @@ if (args.Length is < 1 or > 2 || !File.Exists(Path.Combine(args[0], "index.html"
 
 var alternate = Environment.GetEnvironmentVariable("POS_BROWSER_ALTERNATE_BRANCH") == "1";
 var historyFixture = Environment.GetEnvironmentVariable("POS_BROWSER_HISTORY_FIXTURE") == "1";
+var reportRecoveryFixture = Environment.GetEnvironmentVariable("POS_BROWSER_REPORT_RECOVERY_FIXTURE") == "1";
+if (reportRecoveryFixture && (historyFixture || alternate || args.Length != 2))
+{ throw new ArgumentException("Report recovery requires a fresh disposable default Branch."); }
 var noticeCopyFixture = Environment.GetEnvironmentVariable("POS_BROWSER_NOTICE_COPY_FIXTURE") == "1";
 var priceOverrideFixture = Environment.GetEnvironmentVariable("POS_BROWSER_PRICE_OVERRIDE_FIXTURE") == "1";
 var draftPriceFixture = Environment.GetEnvironmentVariable("POS_BROWSER_DRAFT_PRICE_FIXTURE") == "1";
@@ -98,6 +101,7 @@ try
         await new SqliteTableRegistryStore(database).ApplyAsync(
             new TableRegistry(1, branch, "TEST", fixtureTables.ToArray()),
             CancellationToken.None);
+        if (reportRecoveryFixture) { await ReportReadRecoveryFixture.SeedAsync(database, branch, Employee); }
         if (historyFixture)
         {
             await CashHistoryFixture.SeedAsync(database, branch, Employee,
@@ -210,7 +214,7 @@ try
         await permissions.ApplyAsync(content, CancellationToken.None);
     }
     builder.Services.AddSingleton(permissions);
-    if (persistent && !historyFixture && !noticeCopyFixture && Environment.GetEnvironmentVariable("POS_BROWSER_CASH_SHIFT_SEARCH_CASE") is null && Environment.GetEnvironmentVariable("POS_BROWSER_CASH_DATE_SCOPE_CASE") is null)
+    if (persistent && !historyFixture && !reportRecoveryFixture && !noticeCopyFixture && Environment.GetEnvironmentVariable("POS_BROWSER_CASH_SHIFT_SEARCH_CASE") is null && Environment.GetEnvironmentVariable("POS_BROWSER_CASH_DATE_SCOPE_CASE") is null)
     {
         const string delivery = "BranchCloudOutboxDelivery:";
         builder.Configuration[delivery + "Enabled"] = "true";
