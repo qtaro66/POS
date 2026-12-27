@@ -1,5 +1,8 @@
 # Discount browser acceptance
 
+For the current read deadlines, retry behavior and expanded browser suites,
+see [order entry and pricing recovery](0332-pc-pos-order-entry-read-recovery.md).
+
 The discount workflow is exercised by real headless Microsoft Edge against the
 isolated HTTPS Branch host and its real temporary SQLite database. The fixture
 uses the existing production endpoints, browser bundle, device/employee login,

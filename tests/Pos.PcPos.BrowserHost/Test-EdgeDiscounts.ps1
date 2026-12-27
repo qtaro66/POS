@@ -1,13 +1,13 @@
 [CmdletBinding()]
 param(
-    [ValidateNotNullOrEmpty()][string[]]$Cases = @('Flow', 'LostResponse', 'UnsentReplay', 'BranchRestart', 'DeniedPin', 'StaleVersion', 'OwnerIsolation', 'MalformedRecovery'),
+    [ValidateNotNullOrEmpty()][string[]]$Cases = @('Flow', 'LostResponse', 'UnsentReplay', 'BranchRestart', 'DeniedPin', 'StaleVersion', 'OwnerIsolation', 'MalformedRecovery', 'DiscountLookup', 'DiscountAbsent', 'DiscountLock'),
     [switch]$ListCases,
     [ValidateNotNullOrEmpty()][string]$ReportPath
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$allowed = @('Flow', 'LostResponse', 'UnsentReplay', 'BranchRestart', 'DeniedPin', 'StaleVersion', 'OwnerIsolation', 'MalformedRecovery')
+$allowed = @('Flow', 'LostResponse', 'UnsentReplay', 'BranchRestart', 'DeniedPin', 'StaleVersion', 'OwnerIsolation', 'MalformedRecovery', 'DiscountLookup', 'DiscountAbsent', 'DiscountLock')
 if (-not $Cases.Count -or @($Cases | Where-Object { $_ -cnotin $allowed }).Count -or
     @($Cases | Select-Object -Unique).Count -ne $Cases.Count) { throw 'Select unique canonical discount cases.' }
 if ($ListCases) { $Cases; return }

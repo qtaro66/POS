@@ -1,5 +1,9 @@
 const { randomUUID, createHash } = require('node:crypto')
-async function execute({ page, setup, login, api, button, check, rows, fingerprint, result, startHost, stopHost }) {
+const { createReadProbe, orderCases } = require('./browser-order-read-recovery.cjs')
+async function execute({ page, setup, login, api, button, check, rows, fingerprint, result, startHost, stopHost, origin }) {
+  const probe = createReadProbe({ page, origin, button, result, check, fingerprint })
+  const unsent = result.Case === 'UnsentReplay' || result.Case === 'DraftAbsent'
+  const resume = async () => { await login(setup, false); await enter() }
   const path = '/api/v1/ordering/draft-price-authorizations', pin = '000001', posts = [], reads = [], orders = []
   let intercept = null
   const price = (index = 1) => page.getByRole('region', { name: `ราคาตะกร้ารายการ ${index}`, exact: true })
@@ -37,7 +41,8 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     const saved = await basket(), body = route.request().postDataJSON(), stored = await local()
     check(saved?.pendingRequestId === body.context.requestId && stored.commands.some(entry => entry.command.requestId === body.context.requestId && JSON.stringify(JSON.parse(entry.command.body)) === JSON.stringify(body)), 'priced-order-frozen-before-post')
     check(safe(stored) && body.lines.every(line => !('unitPrice' in line) && !('draftLineId' in line) && !('receipt' in line)), 'submit-only-approval-id-not-price')
-    if (result.Case === 'SubmitLostResponse') { check((await route.fetch()).status() === 200, 'order-accepted-before-loss'); await route.abort('failed'); return }
+    if (result.Case.startsWith('Retry') && orders.length === 1) return route.abort('failed')
+    if (result.Case === 'SubmitLostResponse' || result.Case === 'SubmitRecovery') { check((await route.fetch()).status() === 200, 'order-accepted-before-loss'); await route.abort('failed'); return }
     return route.continue()
   })
   async function enter() { await page.getByRole('button', { name: /^A01 / }).click(); await button('เปิดหน้ารายการ').click() }
@@ -123,10 +128,14 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     }
     await prepare(); const rejected = page.waitForResponse(r => new URL(r.url()).pathname === path && r.status() === 409); await send(); await rejected
     await page.getByText('ข้อมูลโต๊ะหรือราคาเปลี่ยนแล้ว อ่านข้อมูลล่าสุดก่อนเริ่มคำสั่งใหม่', { exact: true }).waitFor(); check(!(await basket()).pendingPrice, 'known-rejection-retires-only-original-intent'); await change('30'); await submit()
-  } else if (result.Case === 'SubmitLostResponse') {
+  } else if (orderCases.includes(result.Case)) {
+    await probe.order({ change, basket, local, orders, posts, submitOrder: submit, resume, rows })
+  } else if (result.Case === 'SubmitLostResponse' || result.Case === 'SubmitRecovery') {
     result.Phase = 'lost-submit-response'; await change('20'); await button('ส่งออเดอร์ 1 รายการ').click(); await page.getByText('ยังไม่ทราบผลยืนยัน ห้ามสร้างออร์เดอร์ใหม่แทนคำขอเดิม', { exact: true }).waitFor()
     const saved = await basket(); check(!!saved.pendingRequestId && orders.length === 1 && rows('draft_price_consumptions').length === 1, 'lost-order-keeps-original-grant-bound-journal')
-    await page.reload(); await login(setup, false); await enter(); check(posts.length === 1 && orders.length === 1 && reads.length === 0, 'reload-never-resends-approval-or-order'); await button('ตรวจสอบผลคำขอเดิม').click(); await page.getByRole('status').filter({ hasText: 'สาขารับออร์เดอร์แล้ว' }).first().waitFor()
+    await page.reload(); await login(setup, false); await enter(); check(posts.length === 1 && orders.length === 1 && reads.length === 0, 'reload-never-resends-approval-or-order')
+    if (result.Case === 'SubmitRecovery') await probe.acceptedOrder({ id: saved.pendingRequestId, local })
+    await button('ตรวจสอบผลคำขอเดิม').click(); await page.getByRole('status').filter({ hasText: 'สาขารับออร์เดอร์แล้ว' }).first().waitFor()
     check(!(await basket()) && (await local()).commands.length === 0 && posts.length === 1 && orders.length === 1, 'owner-command-get-clears-priced-order-without-repost')
   } else if (result.Case === 'RejectedSubmission' || result.Case.startsWith('Head')) {
     result.Phase = 'rejected-old-grant'; const approved = await change('20')
@@ -163,6 +172,7 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
         check((await api('GET', headPath))?.status === 404 && fingerprint() === before, 'foreign-owner-head-hidden-read-only')
         await button('ล็อกหน้าจอ').click(); await login(setup, false); await enter()
       }
+      if (result.Case === 'HeadLookup') await probe.head({ path: headPath, local, review })
       result.Phase = 'head-explicit-preview'; const before = fingerprint(), postCount = posts.length, orderCount = orders.length
       const observation = page.waitForResponse(r => new URL(r.url()).pathname === headPath)
       await inspect(); check((await observation).status() === 200, 'head-observation-success'); result.Phase = 'head-review-render'; await review().waitFor(); check(fingerprint() === before && (await basket()).draftPrices[0].invalid === true && await page.getByLabel('PIN ผู้อนุมัติราคาตะกร้า').count() === 0 && posts.length === postCount && orders.length === orderCount, 'head-preview-read-only-no-pin-no-adoption')
@@ -181,6 +191,7 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
           const count = reads.length; await page.reload(); await login(setup, false); await enter()
           check(reads.length === count && await review().count() === 0 && (await basket()).draftPrices[0].invalid === true, 'preview-not-persisted-or-replayed'); await inspect(); await review().waitFor()
         }
+        if (result.Case === 'HeadConfirm') await probe.head({ path: headPath, local, review })
         result.Phase = 'head-confirm'; const unchanged = fingerprint(), count = reads.length; await button('ยืนยันรับราคาล่าสุดกับรายการเดิม').click(); await review().waitFor({ state: 'detached' })
         check(fingerprint() === unchanged && reads.length === count + 1 && !(await basket()).draftPrices[0].invalid && (await basket()).draftPrices[0].receipt.effectiveUnitPrice === (result.Case === 'HeadChanged' ? 30 : 25), 'explicit-confirm-rechecks-and-only-updates-local-price')
         await submit(); check(rows('order_lines')[0].unit_price === (result.Case === 'HeadChanged' ? '30' : '25'), 'normal-submit-uses-reconciled-head')
@@ -188,7 +199,7 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     }
   } else {
     result.Phase = 'uncertain-price'
-    intercept = async route => { if (result.Case !== 'UnsentReplay') check((await route.fetch()).status() === 200, 'price-committed-before-loss'); await route.abort('failed') }
+    intercept = async route => { if (!unsent) check((await route.fetch()).status() === 200, 'price-committed-before-loss'); await route.abort('failed') }
     await prepare(); await send(); await page.getByText('ยังยืนยันผลราคาไม่ได้ เก็บคำสั่งเดิมไว้แล้ว กรุณาตรวจผลก่อนส่งออเดอร์', { exact: true }).waitFor(); intercept = null
     const original = (await basket()).pendingPrice
     check(!!original && safe(await local()) && posts.length === 1 && await button('ส่งออเดอร์ 1 รายการ').isDisabled(), 'unknown-price-blocks-new-send')
@@ -204,8 +215,15 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
       const before = fingerprint(); await getPending(); await page.getByText('ยังยืนยันผลราคาไม่ได้ เก็บคำสั่งเดิมไว้แล้ว กรุณาตรวจผลก่อนส่งออเดอร์', { exact: true }).waitFor()
       check((await basket()).pendingPrice.commandRequestId === original.commandRequestId && fingerprint() === before && posts.length === 1, 'corrupt-response-keeps-original-without-repair'); await page.unroute('**' + path + '/*')
     }
+    if (['DraftLookup', 'DraftAbsent', 'DraftLock'].includes(result.Case)) {
+      await probe.pendingPrice({
+        path, command: original, action: 'ตรวจผลราคาตะกร้าที่ค้าง',
+        error: 'ยังยืนยันผลราคาไม่ได้ เก็บคำสั่งเดิมไว้แล้ว กรุณาตรวจผลก่อนส่งออเดอร์',
+        retryPin: '🔑 ใช้ PIN ใหม่กับคำสั่งราคาเดิม', local, resume,
+      })
+    }
     result.Phase = 'explicit-price-recovery'; const before = fingerprint(), recovered = await getPending(); check(fingerprint() === before && recovered.request().postData() === null, 'price-get-is-read-only-and-pin-free')
-    if (result.Case === 'UnsentReplay') {
+    if (unsent) {
       check(recovered.status() === 404 && (await basket()).pendingPrice.commandRequestId === original.commandRequestId && posts.length === 1, '404-never-posts-or-retires'); const response = page.waitForResponse(r => new URL(r.url()).pathname === path && r.status() === 200); await retry(); await accepted(await response); check(JSON.stringify(posts[1].postDataJSON().command) === JSON.stringify(original), 'retry-keeps-id-version-line-price-reason')
     } else { await accepted(recovered); check(posts.length === 1, 'accepted-recovery-does-not-repeat-price-post') }
     await submit()

@@ -1,5 +1,9 @@
 const { randomUUID, createHash } = require('node:crypto')
-async function execute({ page, setup, login, api, button, check, rows, fingerprint, result, startHost, stopHost }) {
+const { createReadProbe } = require('./browser-order-read-recovery.cjs')
+async function execute({ page, setup, login, api, button, check, rows, fingerprint, result, startHost, stopHost, origin }) {
+  const probe = createReadProbe({ page, origin, button, result, check, fingerprint })
+  const unsent = result.Case === 'UnsentReplay' || result.Case === 'PriceAbsent'
+  const resume = async () => { await login(setup, false) }
   const path = '/api/v1/ordering/tables/price-overrides', approverPin = '000001', posts = [], reads = []
   const panel = () => page.getByRole('region', { name: 'เปลี่ยนราคารายการที่ส่งแล้ว', exact: true })
   const control = name => panel().getByRole('button', { name, exact: true })
@@ -132,9 +136,9 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     await change('30'); check(rows('price_override_commands').length === 2 && posts.length === 2, 'fresh-version-explicit-new-command')
   } else {
     result.Phase = 'uncertain-command'
-    intercept = async route => { if (result.Case !== 'UnsentReplay') check((await route.fetch()).status() === 200, 'accepted-before-lost-response'); await route.abort('failed') }
+    intercept = async route => { if (!unsent) check((await route.fetch()).status() === 200, 'accepted-before-lost-response'); await route.abort('failed') }
     await prepare(); await send(); await panel().getByText('ยังยืนยันผลราคาไม่ได้ ตรวจผลคำสั่งเดิมก่อน ห้ามสร้างคำสั่งทดแทน', { exact: true }).waitFor(); intercept = null
-    const saved = (await journal())[0].intent, expectedRows = result.Case === 'UnsentReplay' ? 0 : 1
+    const saved = (await journal())[0].intent, expectedRows = unsent ? 0 : 1
     check(posts.length === 1 && rows('price_override_commands').length === expectedRows && safe(await journal()), 'uncertainty-keeps-pin-free-original')
     if (result.Case === 'BranchRestart') { result.Phase = 'branch-restart'; await stopHost(); setup = await startHost(); check(!!setup, 'branch-restarted-with-same-database') }
     if (result.Case === 'OwnerIsolation') {
@@ -151,9 +155,16 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
       const before = fingerprint(); await getPending(); await panel().getByText('อ่านผลราคาไม่ได้ เก็บคำสั่งเดิมไว้แล้ว กรุณาตรวจใหม่', { exact: true }).waitFor()
       check((await journal()).length === 1 && posts.length === 1 && fingerprint() === before, 'corrupt-response-no-repair-or-new-command'); await page.unroute('**' + path + '/*')
     }
+    if (['PriceLookup', 'PriceAbsent', 'PriceLock'].includes(result.Case)) {
+      await probe.pendingPrice({
+        path, command: saved, action: 'ตรวจผลเปลี่ยนราคาที่ค้าง',
+        error: 'อ่านผลราคาไม่ได้ เก็บคำสั่งเดิมไว้แล้ว กรุณาตรวจใหม่',
+        retryPin: '🔑 ตรวจยืนยันราคาเดิมกับสาขา', local: journal, resume,
+      })
+    }
     result.Phase = 'explicit-owner-recovery'; const before = fingerprint(), recovered = await getPending()
     check(fingerprint() === before && recovered.request().postData() === null, 'get-recovery-is-pin-free-read-only')
-    if (result.Case === 'UnsentReplay') {
+    if (unsent) {
       check(recovered.status() === 404 && posts.length === 1 && rows('price_override_commands').length === 0, '404-does-not-post-or-retire')
       const response = page.waitForResponse(r => new URL(r.url()).pathname === path && r.status() === 200); await retry(); await accepted(await response)
       check(posts.length === 2 && JSON.stringify(posts[1].postDataJSON().command) === JSON.stringify(saved), 'explicit-retry-preserves-original-id-target-version-value')

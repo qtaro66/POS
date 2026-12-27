@@ -1,5 +1,8 @@
 # PC POS persistent basket editor controller
 
+For the current read deadlines, retry behavior and expanded browser suites,
+see [order entry and pricing recovery](0332-pc-pos-order-entry-read-recovery.md).
+
 Connect basket persistence and PR #281's submission coordinator through a
 subscribable controller for the upcoming table editor. Bind each instance to one
 authenticated client and table session; derive captured owner scope internally.

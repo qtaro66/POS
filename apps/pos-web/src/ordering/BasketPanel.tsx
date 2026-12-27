@@ -32,12 +32,13 @@ export function BasketPanel({ controller, onEditLine, editing = false }: {
   const busy = state.activity !== 'idle' || state.phase !== 'ready'
   const editable = !busy && state.issue === null && !state.basket?.pendingRequestId && !state.basket?.pendingPrice && !state.priceHead
   const lines = state.basket?.lines ?? [], outcome = state.outcome
+  const unreadable = state.issue === 'storageUnavailable' && !state.basket
   const status = outcome?.kind === 'durable' ? outcome.response.result.status === 'BranchAccepted' ? s.accepted : s.rejected
     : outcome?.kind === 'pending' ? s.pending : outcome?.kind === 'blocked' ? submissionBlockLabels[outcome.reason] : null
   const menu = state.menu && (!state.basket || state.menu.masterDataVersion === state.basket.sessionMasterDataVersion) ? state.menu : null
   const items = new Map(menu?.items.map(item => [item.sellableItemId, item]) ?? [])
   return <section className="basket-panel" aria-labelledby={headingId} aria-busy={busy}>
-    <header className="basket-heading"><div><h2 id={headingId}>{s.title} ({lines.length})</h2>{state.detail && <p>โต๊ะ: {state.detail.session.tableId}</p>}</div>
+    <header className="basket-heading"><div><h2 id={headingId}>{s.title} ({unreadable ? '—' : lines.length})</h2>{state.detail && <p>โต๊ะ: {state.detail.session.tableId}</p>}</div>
       <button onClick={() => { void controller.refresh() }} disabled={busy}>{s.refresh}</button></header>
     <fieldset className="basket-fulfillment" disabled={!editable}><legend>{s.next}</legend>
       {(['DineIn', 'Takeaway'] as const).map(type => <label key={type}><input type="radio" name={`${headingId}-fulfillment`} checked={state.newFulfillment === type} onChange={() => { controller.setNewFulfillment(type) }} />{type === 'DineIn' ? s.dineIn : s.takeaway}</label>)}</fieldset>
@@ -48,9 +49,9 @@ export function BasketPanel({ controller, onEditLine, editing = false }: {
     <DraftPriceRecovery controller={controller} state={state} />
     {status && <div ref={result} className={`basket-result ${outcome?.kind === 'durable' ? outcome.response.result.status === 'BranchAccepted' ? 'accepted' : 'rejected' : ''}`} tabIndex={-1} role="status"><strong>{status}</strong>
       {outcome?.kind === 'durable' && <><p>Request ID: {outcome.requestId}</p>{!outcome.localApplied && <p>{s.localWarning}</p>}</>}
-      {outcome?.kind === 'blocked' && outcome.requestId && <p>Request ID: {outcome.requestId}</p>}</div>}
+      {(outcome?.kind === 'blocked' || outcome?.kind === 'pending' && unreadable) && outcome.requestId && <p>Request ID: {outcome.requestId}</p>}</div>}
     <div className="basket-lines" role="region" aria-label="รายการในตะกร้า" tabIndex={0}>
-      {state.phase === 'ready' && !lines.length && <p className="basket-empty">{s.empty}</p>}
+      {state.phase === 'ready' && !unreadable && !lines.length && <p className="basket-empty">{s.empty}</p>}
       {(['DineIn', 'Takeaway'] as const).map(type => {
         const matching = lines.map((line, index) => ({ line, index })).filter(row => row.line.fulfillmentType === type)
         if (!matching.length) return null
@@ -87,6 +88,6 @@ export function BasketPanel({ controller, onEditLine, editing = false }: {
       {state.basket?.pendingRequestId && <><p className="basket-notice">{(!outcome || outcome.kind === 'blocked') && <>{s.pending}<br /></>}Request ID: {state.basket.pendingRequestId}</p>
         <button disabled={busy} onClick={() => { void controller.recover() }}>{s.check}</button><button disabled={busy} onClick={() => { void controller.retry() }}>{s.retry}</button></>}
       {editing && <p role="status">กรุณายืนยันหรือยกเลิกการแก้ตัวเลือกก่อนส่งออเดอร์</p>}
-      {!state.basket?.pendingRequestId && <button className="basket-submit" disabled={!editable || !lines.length || editing || state.basket?.draftPrices?.some(entry => entry?.invalid)} onClick={() => { void controller.submit() }}>ส่งออเดอร์ {lines.length} รายการ</button>}</footer>
+      {!state.basket?.pendingRequestId && <button className="basket-submit" disabled={!editable || !lines.length || editing || state.basket?.draftPrices?.some(entry => entry?.invalid)} onClick={() => { void controller.submit() }}>ส่งออเดอร์ {unreadable ? '—' : lines.length} รายการ</button>}</footer>
   </section>
 }

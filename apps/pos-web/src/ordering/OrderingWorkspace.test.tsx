@@ -224,7 +224,9 @@ describe('PC POS complete ordering workspace', () => {
     await user.click(await screen.findByRole('button', { name: 'เปิดหน้ารายการ' }))
     await screen.findByText(editorIssueLabels.storageUnavailable)
     expect(screen.queryByRole('button', { name: 'เลือกเมนู น้ำเปล่า' })).toBeNull()
-    expect((screen.getByRole('button', { name: 'ส่งออเดอร์ 0 รายการ' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.queryByText(bs.empty)).toBeNull()
+    expect(screen.getByRole('tab', { name: 'ตะกร้า (—)' })).toBeDefined()
+    expect((screen.getByRole('button', { name: 'ส่งออเดอร์ — รายการ' }) as HTMLButtonElement).disabled).toBe(true)
     expect(fixture.state.postedBodies).toHaveLength(0)
   })
 

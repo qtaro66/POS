@@ -1,9 +1,9 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { IDBFactory } from 'fake-indexeddb'
-import { expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { createOrderingClient } from '../api/orderingClient.ts'
-import { parseDraftPriceReceipt, validateDraftPriceCommand, type DraftPriceCommand, type DraftPriceReceipt } from '../api/draftPriceContracts.ts'
+import { DraftPriceRejected, parseDraftPriceReceipt, validateDraftPriceCommand, type DraftPriceCommand, type DraftPriceReceipt } from '../api/draftPriceContracts.ts'
 import type { SessionMenu } from '../api/orderingContracts.ts'
 import { createBasketEditor } from './basketEditor.ts'
 import { createBasketStore } from './basketStore.ts'
@@ -13,6 +13,8 @@ import { BasketPanel } from './BasketPanel.tsx'
 import { previewDetail } from './preview.ts'
 import { orderingDatabaseName } from './orderingDatabase.ts'
 import { parseDraftPriceHead } from '../api/draftPriceHeadContracts.ts'
+
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 
 const identity = { serviceOrigin: 'https://branch.test', branchId: 'BRANCH', deviceId: 'DEVICE', employeeId: 'EMPLOYEE', deviceCredential: 'v1.device', employeeSessionToken: 'v1.session' }
 const scope = { serviceOrigin: identity.serviceOrigin, branchId: identity.branchId, deviceId: identity.deviceId, employeeId: identity.employeeId, tableSessionId: 'S-A04' }
@@ -215,4 +217,85 @@ it('ignores late latest-head reads after owner/controller replacement and does n
 })
 it('shows an explicit price comparison with no PIN and clears the invalid marker only after confirmation', async () => {
   const h = harness(); await invalidHead(h); newerHead(h); render(<BasketPanel controller={h.editor} />); await screen.findByRole('button', { name: 'ตรวจราคาล่าสุดจากสาขารายการ 1' }); await waitFor(() => expect((screen.getByRole('button', { name: 'ตรวจราคาล่าสุดจากสาขารายการ 1' }) as HTMLButtonElement).disabled).toBe(false)); fireEvent.click(screen.getByRole('button', { name: 'ตรวจราคาล่าสุดจากสาขารายการ 1' })); const review = await screen.findByRole('region', { name: 'ราคาอนุมัติล่าสุดจากสาขา' }); expect(within(review).getByText(/ราคาในเครื่อง 20.00 → สาขาล่าสุด 25.00/)).toBeDefined(); expect(screen.queryByLabelText('PIN ผู้อนุมัติราคาตะกร้า')).toBeNull(); expect((await h.store.load(scope))!.draftPrices![0]!.invalid).toBe(true); fireEvent.click(within(review).getByRole('button', { name: 'ยืนยันรับราคาล่าสุดกับรายการเดิม' })); await screen.findByText('ราคาอนุมัติ 25.00 บาทต่อหน่วย · ผู้อนุมัติ APPROVER'); expect((await h.store.load(scope))!.draftPrices![0]!.invalid).toBeUndefined()
+})
+
+it.each(['lost', 'unsent'])('an expired %s draft price lookup cannot apply a grant or enable a fresh PIN', async mode => {
+  const h = harness()
+  await start(h)
+  h.state.mode = mode
+  await approve(h)
+  const before = (await h.store.load(scope))!
+  const readPrice = h.client.readDraftPrice
+  let resume!: () => void
+  const late = new Promise<void>(resolve => { resume = resolve })
+  const read = vi.spyOn(h.client, 'readDraftPrice').mockImplementationOnce(async intent => {
+    const result = await readPrice(intent)
+    await late
+    return result
+  })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const pending = h.editor.recoverPrice()
+  await vi.advanceTimersByTimeAsync(9999)
+  expect(h.editor.getSnapshot().activity).toBe('recoveringPrice')
+  await vi.advanceTimersByTimeAsync(1)
+  expect(read.mock.calls[0][1]?.aborted).toBe(true)
+  await pending
+  resume()
+  await vi.advanceTimersByTimeAsync(20000)
+  await h.editor.retryPrice('999999')
+  expect(h.editor.getSnapshot()).toMatchObject({ activity: 'idle', basket: before, priceNotFound: false })
+  expect(await h.editor.submit()).toBeNull()
+  expect(await h.store.load(scope)).toEqual(before)
+  expect(read).toHaveBeenCalledOnce()
+  await h.editor.recoverPrice()
+  expect(read.mock.calls.map(call => call[0])).toEqual([before.pendingPrice, before.pendingPrice])
+  expect(h.editor.getSnapshot().priceNotFound).toBe(mode === 'unsent')
+  expect(h.editor.getSnapshot().basket?.pendingPrice).toEqual(mode === 'unsent' ? before.pendingPrice : undefined)
+  expect(h.calls.filter(call => call.init.method === 'POST')).toHaveLength(1)
+})
+
+it('a lookup error cannot retire a pending price as a definitive POST rejection', async () => {
+  const h = harness()
+  await start(h)
+  h.state.mode = 'lost'
+  await approve(h)
+  const before = await h.store.load(scope)
+  vi.spyOn(h.client, 'readDraftPrice').mockRejectedValueOnce(new DraftPriceRejected('TableVersionConflict', true))
+  await h.editor.recoverPrice()
+  expect(await h.store.load(scope)).toEqual(before)
+  expect(h.editor.getSnapshot().priceNotFound).toBe(false)
+  expect(await h.editor.submit()).toBeNull()
+})
+
+it.each(['inspect', 'confirm'])('a timed out %s read cannot install a different price or consume the invalid marker', async phase => {
+  const h = harness()
+  await invalidHead(h)
+  const before = (await h.store.load(scope))!, latest = newerHead(h)
+  const inspect = () => h.editor.inspectPriceHead(0, before)
+  if (phase === 'confirm') await inspect()
+  const review = h.editor.getSnapshot().priceHead
+  const current = h.client.readDraftPriceHead
+  let resume!: () => void
+  const late = new Promise<void>(resolve => { resume = resolve })
+  const read = vi.spyOn(h.client, 'readDraftPriceHead').mockImplementationOnce(async old => {
+    const snapshot = await current(old)
+    await late
+    return snapshot
+  })
+  const writes = h.calls.filter(call => call.init.method === 'POST').length
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const pending = phase === 'inspect' ? inspect() : h.editor.acceptPriceHead()
+  await vi.advanceTimersByTimeAsync(10000)
+  expect(read.mock.calls[0][1]?.aborted).toBe(true)
+  await pending
+  resume()
+  await vi.advanceTimersByTimeAsync(10000)
+  expect(h.editor.getSnapshot()).toMatchObject({ activity: 'idle', priceHead: review })
+  expect(await h.store.load(scope)).toEqual(before)
+  expect(read).toHaveBeenCalledOnce()
+  if (phase === 'inspect') await inspect()
+  expect(h.editor.getSnapshot().priceHead?.value.receipt).toEqual(latest)
+  await h.editor.acceptPriceHead()
+  expect((await h.store.load(scope))?.draftPrices?.[0]?.receipt).toEqual(latest)
+  expect(h.calls.filter(call => call.init.method === 'POST')).toHaveLength(writes)
 })

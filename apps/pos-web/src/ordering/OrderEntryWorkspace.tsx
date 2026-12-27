@@ -13,6 +13,7 @@ export function OrderEntryWorkspace({ port, sessionId, sent, onAccepted }: {
 }) {
   const controller = useMemo(() => createBasketEditor(port.client, sessionId, port.factory), [port.client, port.factory, sessionId])
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot)
+  const lineCount = state.issue === 'storageUnavailable' && !state.basket ? '—' : state.basket?.lines.length ?? 0
   const [tab, setTab] = useState<'basket' | 'sent'>('basket')
   const editSequence = useRef(0)
   const [edit, setEdit] = useState<{ owner: typeof controller; target: DraftLineEdit; trigger: HTMLButtonElement; id: number } | null>(null)
@@ -40,7 +41,7 @@ export function OrderEntryWorkspace({ port, sessionId, sent, onAccepted }: {
         }
       }}>
         {(['basket', 'sent'] as const).map(value => <button key={value} id={`${id}-${value}-tab`} data-tab={value} role="tab" aria-selected={tab === value}
-          aria-controls={`${id}-${value}-panel`} tabIndex={tab === value ? 0 : -1} onClick={() => setTab(value)}>{value === 'basket' ? `ตะกร้า (${state.basket?.lines.length ?? 0})` : 'ส่งแล้ว'}</button>)}
+          aria-controls={`${id}-${value}-panel`} tabIndex={tab === value ? 0 : -1} onClick={() => setTab(value)}>{value === 'basket' ? `ตะกร้า (${lineCount})` : 'ส่งแล้ว'}</button>)}
       </div>
       <div className="entry-tab-panel" role="tabpanel" hidden={tab !== 'basket'} id={`${id}-basket-panel`} aria-labelledby={`${id}-basket-tab`}><BasketPanel controller={controller}
         editing={activeEdit !== null} onEditLine={(target, trigger) => { setTab('basket'); setEdit({ owner: controller, target, trigger, id: ++editSequence.current }) }} /></div>

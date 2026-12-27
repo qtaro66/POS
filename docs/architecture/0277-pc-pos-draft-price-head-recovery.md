@@ -1,5 +1,8 @@
 # PC POS latest draft-price recovery
 
+For the current read deadlines, retry behavior and expanded browser suites,
+see [order entry and pricing recovery](0332-pc-pos-order-entry-read-recovery.md).
+
 An unsent basket can retain an older immutable approval after another browser on
 the same owner/device/session/draft slot replaces it. A rejected SubmitOrder keeps
 that association marked invalid. The employee can now inspect the latest Branch
