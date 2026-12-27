@@ -1,3 +1,4 @@
+import { historyRead } from './historyRead.ts'
 import { CashHistoryPrintEvidence } from './CashHistoryPrintEvidence.tsx'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { OrderingReadClient } from '../ordering/readController.ts'
@@ -7,19 +8,23 @@ type Read = OrderingReadClient['cashHistoryProductionOrders']
 type DetailRead = OrderingReadClient['cashHistoryProductionOrderDetail']
 interface Props { reprintsRead?: OrderingReadClient['cashHistoryKitchenReprints']; reprintAttemptsRead?: OrderingReadClient['cashHistoryKitchenReprintAttempts']; printRead?: OrderingReadClient['cashHistoryPrintEvidence']; attemptsRead?: OrderingReadClient['cashHistoryPrintAttempts']; read: Read; detailRead: DetailRead; branchId: string; requestId: string; tableSessionId: string; focus?: { orderLineId: string; revision: number } }
 function Detail({ read, item, branchId, requestId, tableSessionId, printRead, attemptsRead, reprintsRead, reprintAttemptsRead }: { reprintsRead?: Props['reprintsRead']; reprintAttemptsRead?: Props['reprintAttemptsRead']; printRead?: Props['printRead']; attemptsRead?: Props['attemptsRead']; read: DetailRead; item: CashHistoryProductionItem; branchId: string; requestId: string; tableSessionId: string }) {
+  const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState<{ owner: DetailRead; detail: CashHistoryProductionDetail | null } | null>(null)
   useEffect(() => {
     const abort = new AbortController()
-    if (read) void read(requestId, item.snapshotId, abort.signal).then(result => {
+    if (read) void historyRead(abort.signal, signal => read(requestId, item.snapshotId, signal)).then(result => {
       if (abort.signal.aborted) return
       let detail: CashHistoryProductionDetail | null = null
       try { if (result.kind === 'ok') { const parsed = parseCashHistoryProductionDetail(result.value, branchId, requestId, item.snapshotId, tableSessionId); if (JSON.stringify(parsed.snapshot) === JSON.stringify(item)) detail = parsed } } catch { /* Invalid source remains unavailable. */ }
       setState({ owner: read, detail })
     }).catch(() => { if (!abort.signal.aborted) setState({ owner: read, detail: null }) })
     return () => abort.abort()
-  }, [read, item, branchId, requestId, tableSessionId])
+  }, [read, item, branchId, requestId, tableSessionId, attempt])
   const current = state?.owner === read ? state : null
-  return <section aria-label="รายละเอียดงานผลิตเดิม"><h5>ข้อมูลรายการตอนส่ง</h5>{!current ? <p role="status">กำลังอ่านข้อมูลตอนส่ง</p> : !current.detail ? <p role="alert">ยังอ่านข้อมูลตอนส่งนี้ไม่ได้ ยอดชำระที่บันทึกยังคงเดิม</p> : <>
+  return <section aria-label="รายละเอียดงานผลิตเดิม"><h5>ข้อมูลรายการตอนส่ง</h5>{!current ? <p role="status">กำลังอ่านข้อมูลตอนส่ง</p> : !current.detail ? <>
+    <p role="alert">ยังอ่านข้อมูลตอนส่งนี้ไม่ได้ ยอดชำระที่บันทึกยังคงเดิม</p>
+    <button type="button" onClick={() => { setState(null); setAttempt(n => n + 1) }}>อ่านรายละเอียดงานผลิตนี้ใหม่</button>
+  </> : <>
     <p>รหัสโต๊ะตอนส่ง {item.tableId} · สถานีเดิม {item.productionStationId} · ชุดออเดอร์ {item.orderBatchId}</p><p>คำขอส่งเดิม {item.submittedRequestId} · บันทึกเมื่อ <time dateTime={item.submittedAt}>{dates.format(new Date(item.submittedAt))}</time></p>
     <ol>{current.detail.lines.map(line => <li key={line.orderLineId}><h6 className="cash-history-recorded-text">{line.displayName}</h6><p>รหัสรายการ {line.orderLineId} · ลำดับเดิม {line.lineSequence}</p><p>จำนวนตอนส่ง {line.quantity} · {line.fulfillmentType === 'DineIn' ? 'ทานที่ร้าน' : 'กลับบ้าน'}</p>
       {line.options.length > 0 && <ul>{line.options.map((o, index) => <li key={index} className="cash-history-recorded-text">{o.displayName} ×{o.quantityPerItem} ต่อหน่วย</li>)}</ul>}{line.comment !== null && <p className="cash-history-recorded-text">หมายเหตุเดิม: {line.comment}</p>}</li>)}</ol>
@@ -34,7 +39,7 @@ function Results({ read, detailRead, branchId, requestId, tableSessionId, query,
   const moreLoading = moreState !== null && moreState.owner === read && moreState.loading
   useEffect(() => {
     const abort = new AbortController()
-    if (read) void read(requestId, query, abort.signal).then(result => {
+    if (read) void historyRead(abort.signal, signal => read(requestId, query, signal)).then(result => {
       if (abort.signal.aborted) return
       let page: CashHistoryProductionPage | null = null
       try { if (result.kind === 'ok') page = parseCashHistoryProductionPage(result.value, branchId, requestId, query, tableSessionId) } catch { /* Invalid source remains unavailable. */ }
@@ -45,13 +50,14 @@ function Results({ read, detailRead, branchId, requestId, tableSessionId, query,
   const current = state?.owner === read ? state : null, page = current?.page
   async function more() {
     if (!read || !page?.nextCursor || moreLoading) return
+    const cursor = page.nextCursor
     const abort = new AbortController(); continuation.current = abort; setMoreState({ owner: read, loading: true, error: '' })
     try {
-      const result = await read(requestId, { ...query, cursor: page.nextCursor }, abort.signal)
+      const result = await historyRead(abort.signal, signal => read(requestId, { ...query, cursor }, signal))
       if (abort.signal.aborted) return
       if (result.kind !== 'ok') throw new Error('Unavailable')
       const next = parseCashHistoryProductionPage(result.value, branchId, requestId, query, tableSessionId)
-      if (next.nextCursor === page.nextCursor || next.items.some(i => page.items.some(old => old.snapshotId === i.snapshotId))) throw new Error('Invalid continuation')
+      if (next.nextCursor === cursor || next.items.some(i => page.items.some(old => old.snapshotId === i.snapshotId))) throw new Error('Invalid continuation')
       setState({ owner: read, page: { ...next, items: [...page.items, ...next.items] } })
     } catch { if (!abort.signal.aborted) setMoreState({ owner: read, loading: false, error: 'ยังอ่านงานผลิตเดิมเพิ่มเติมไม่ได้ กรุณาอ่านใหม่' }) }
     finally { if (!abort.signal.aborted) setMoreState(old => old?.owner === read ? { ...old, loading: false } : old) }

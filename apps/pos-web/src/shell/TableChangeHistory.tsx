@@ -1,3 +1,4 @@
+import { historyRead } from './historyRead.ts'
 import { TableChangePrint } from './TableChangePrint.tsx'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { createOrderingClient } from '../api/orderingClient.ts'
@@ -10,7 +11,7 @@ function Source({ subject, read, print, attempts, copies, copyAttempts }: Source
   const alive = useRef(true), lock = useRef(false), continuation = useRef<AbortController | null>(null), seen = useRef(new Set<string>())
   useEffect(() => {
     alive.current = true; const abort = new AbortController()
-    void read(subject, {}, abort.signal).then(result => { if (abort.signal.aborted) return; if (result.kind !== 'ok') throw new Error(); seen.current.clear(); lock.current = false; setState({ owner: read, page: parseTableChangeHistory(result.value, subject), error: false }); setBusy(false) }).catch(() => { if (!abort.signal.aborted) { setState({ owner: read, page: null, error: true }); setBusy(false) } })
+    void historyRead(abort.signal, signal => read(subject, {}, signal)).then(result => { if (abort.signal.aborted) return; if (result.kind !== 'ok') throw new Error(); seen.current.clear(); lock.current = false; setState({ owner: read, page: parseTableChangeHistory(result.value, subject), error: false }); setBusy(false) }).catch(() => { if (!abort.signal.aborted) { setState({ owner: read, page: null, error: true }); setBusy(false) } })
     return () => { alive.current = false; abort.abort(); continuation.current?.abort() }
   }, [read, subject])
   const current = state?.owner === read ? state : null, page = current?.page
@@ -18,7 +19,7 @@ function Source({ subject, read, print, attempts, copies, copyAttempts }: Source
     const cursor = page?.nextCursor; if (!page || !cursor || lock.current) return
     lock.current = true; setBusy(true); const abort = new AbortController(); continuation.current = abort
     try {
-      const result = await read(subject, { cursor }, abort.signal); if (!alive.current || abort.signal.aborted) return
+      const result = await historyRead(abort.signal, signal => read(subject, { cursor }, signal)); if (!alive.current || abort.signal.aborted) return
       if (result.kind !== 'ok') throw new Error(); const next = parseTableChangeHistory(result.value, subject, { cursor }), prior = page.items.at(-1), first = next.items[0]
       if (seen.current.has(cursor) || next.nextCursor === cursor || next.boundaryVersion !== page.boundaryVersion || next.items.some(item => page.items.some(old => old.requestId === item.requestId || old.transferEventId === item.transferEventId)) || prior && first && (first.tableVersion >= prior.tableVersion || first.destinationTableId !== prior.sourceTableId)) throw new Error()
       seen.current.add(cursor); setState({ owner: read, page: { ...next, items: [...page.items, ...next.items] }, error: false })

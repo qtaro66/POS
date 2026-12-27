@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import type { QueryResult } from '../api/orderingClient.ts'
@@ -111,4 +111,36 @@ it('explains unavailable legacy capabilities and empty copy history without manu
   await userEvent.click(await panel().findByRole('button', { name: 'ดูครั้งที่พยายามส่งสำเนานี้' }))
   expect(attemptPanel().getByText(/ยังไม่เชื่อมต่อครั้งที่พยายามส่งสำเนา/)).toBeTruthy()
   expect(attemptPanel().queryByText(/สถานะที่อ่าน:/)).toBeNull()
+})
+
+it.each(['copies', 'attempts'])('retires incomplete kitchen %s on timeout until an explicit first-page refresh', async kind => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    const copies = kind === 'copies', read = reader(), attempts = attemptsReader()
+    if (copies) read.mockResolvedValueOnce(ok(copyPage([copyEntry()], 'cursor'))).mockImplementationOnce(() => new Promise(() => {}))
+    else attempts.mockResolvedValueOnce(ok(copyAttempts(copyEntry(), 'cursor'))).mockImplementationOnce(() => new Promise(() => {}))
+    render(<CashHistoryKitchenReprints {...props} read={read} attemptsRead={attempts} />)
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    if (!copies) {
+      fireEvent.click(panel().getByRole('button', { name: 'ดูครั้งที่พยายามส่งสำเนานี้' }))
+      await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    }
+    const area = copies ? panel : attemptPanel
+    const more = copies ? 'อ่านสำเนาครัวเพิ่มเติม' : 'อ่านครั้งที่พยายามส่งสำเนาเพิ่มเติม'
+    const refresh = copies ? 'อ่านประวัติสำเนาครัวใหม่' : 'อ่านครั้งที่พยายามส่งสำเนาใหม่'
+    const record = copies ? /ผู้ขอ requester/ : /ครั้งที่ 3 · ไม่ทราบผล/
+    expect(area().getByText(record)).toBeTruthy()
+    fireEvent.click(area().getByRole('button', { name: more }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(10000) })
+    expect(area().getByRole('alert')).toBeTruthy()
+    expect(area().queryByText(record)).toBeNull()
+    expect(copies ? read.mock.calls[1][3]?.aborted : attempts.mock.calls[1][4]?.aborted).toBe(true)
+    expect(copies ? read : attempts).toHaveBeenCalledTimes(2)
+    fireEvent.click(area().getByRole('button', { name: refresh }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(copies ? read.mock.calls[2][2] : attempts.mock.calls[2][3]).toEqual({ limit: 20 })
+    expect(area().getByText(record)).toBeTruthy()
+    expect(area().queryByRole('button', { name: /^(ส่งซ้ำ|พิมพ์|ลองส่ง)/ })).toBeNull()
+    expect(vi.getTimerCount()).toBe(0)
+  } finally { vi.useRealTimers() }
 })

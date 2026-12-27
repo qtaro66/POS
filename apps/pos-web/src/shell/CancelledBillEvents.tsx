@@ -7,6 +7,7 @@ import { CashHistoryEvents } from './CashHistoryEvents.tsx'
 export function CancelledBillEvents({ read, subject }: { read: ReturnType<typeof createOrderingClient>['cancelledBillEvents']; subject: CancelledBillDetail }) {
   const adapter = useMemo(() => async (_id: string, query: CashHistoryEventQuery = {}, signal?: AbortSignal) => {
     const result = await read(subject, query, signal)
+    signal?.throwIfAborted()
     if (result.kind !== 'ok') return result
     const { commandRequestId, ...page } = result.value
     return { kind: 'ok' as const, value: { ...page, cashRequestId: commandRequestId, events: [...page.events] } }

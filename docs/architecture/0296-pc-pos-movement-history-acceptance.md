@@ -41,3 +41,6 @@ API/schema/migration/dependency or confirmed business decision. Physical evidenc
 stays deferred. Changes to printing evidence and test execution must surface
 D21.3 approval before Antigravity merges. Local final exact-clean native/full gate
 PASS is mandatory; Antigravity retains all GitHub workflow ownership.
+
+See [transaction history read recovery](0330-pc-pos-transaction-history-read-recovery.md)
+for the combined 275-case Edge run and read-only report check.

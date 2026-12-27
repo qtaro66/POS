@@ -1,3 +1,4 @@
+import { historyRead } from './historyRead.ts'
 import { appendRecordedNoticeRows } from '../api/recordedNoticePagination.ts'
 import { TableChangeCopies } from './TableChangeCopies.tsx'
 import { useEffect, useRef, useState } from 'react'
@@ -13,7 +14,7 @@ function Attempts({ subject, transfer, read, proof, job }: { subject: TableChang
   const alive = useRef(true), pending = useRef<AbortController | null>(null), lock = useRef(false), seen = useRef(new Set<string>())
   useEffect(() => {
     alive.current = true; const abort = new AbortController()
-    void read(subject, transfer, proof, job, {}, abort.signal).then(result => { if (abort.signal.aborted) return; if (result.kind !== 'ok') throw new Error(); seen.current.clear(); lock.current = false; setState({ owner: read, page: parseTableChangePrintAttempts(result.value, subject, transfer, proof, job), error: false }); setBusy(false) }).catch(() => { if (!abort.signal.aborted) { setState({ owner: read, page: null, error: true }); setBusy(false) } })
+    void historyRead(abort.signal, signal => read(subject, transfer, proof, job, {}, signal)).then(result => { if (abort.signal.aborted) return; if (result.kind !== 'ok') throw new Error(); seen.current.clear(); lock.current = false; setState({ owner: read, page: parseTableChangePrintAttempts(result.value, subject, transfer, proof, job), error: false }); setBusy(false) }).catch(() => { if (!abort.signal.aborted) { setState({ owner: read, page: null, error: true }); setBusy(false) } })
     return () => { alive.current = false; abort.abort(); pending.current?.abort() }
   }, [subject, transfer, proof, job, read])
   const current = state?.owner === read ? state : null, page = current?.page
@@ -21,7 +22,7 @@ function Attempts({ subject, transfer, read, proof, job }: { subject: TableChang
     const cursor = page?.history.nextCursor; if (!page || !cursor || lock.current) return
     lock.current = true; setBusy(true); const abort = new AbortController(); pending.current = abort
     try {
-      const result = await read(subject, transfer, proof, job, { cursor }, abort.signal); if (!alive.current || abort.signal.aborted) return
+      const result = await historyRead(abort.signal, signal => read(subject, transfer, proof, job, { cursor }, signal)); if (!alive.current || abort.signal.aborted) return
       if (result.kind !== 'ok') throw new Error(); const next = parseTableChangePrintAttempts(result.value, subject, transfer, proof, job, { cursor })
       const items = appendRecordedNoticeRows(page.history, next.history, cursor, seen.current, item => [item.printAttemptId])
       seen.current.add(cursor); setState({ owner: read, page: { ...next, history: { ...next.history, items } }, error: false })
@@ -38,7 +39,7 @@ function Source({ subject, transfer, read, attempts, copies, copyAttempts }: Pro
   const [state, setState] = useState<{ owner: typeof read; proof: TableChangePrintEvidence | null } | null>(null)
   useEffect(() => {
     const abort = new AbortController()
-    void read(subject, transfer, abort.signal).then(result => { if (abort.signal.aborted) return; if (result.kind !== 'ok') throw new Error(); setState({ owner: read, proof: parseTableChangePrint(result.value, subject, transfer) }) }).catch(() => { if (!abort.signal.aborted) setState({ owner: read, proof: null }) })
+    void historyRead(abort.signal, signal => read(subject, transfer, signal)).then(result => { if (abort.signal.aborted) return; if (result.kind !== 'ok') throw new Error(); setState({ owner: read, proof: parseTableChangePrint(result.value, subject, transfer) }) }).catch(() => { if (!abort.signal.aborted) setState({ owner: read, proof: null }) })
     return () => abort.abort()
   }, [subject, transfer, read])
   const current = state?.owner === read ? state : null

@@ -123,3 +123,6 @@ check, audit suppression or threshold/budget change is added. Build all workspac
 and regenerate complete112 native evidence on the corrected clean final commit;
 round1 native/full reports are retained only as prior evidence. Dependency/security
 changes also require D21.3 approval before Antigravity merges.
+
+See [transaction history read recovery](0330-pc-pos-transaction-history-read-recovery.md)
+for the combined 275-case Edge run and read-only report check.

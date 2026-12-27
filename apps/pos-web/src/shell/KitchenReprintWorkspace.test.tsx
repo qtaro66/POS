@@ -172,3 +172,34 @@ describe('single-line kitchen copy workspace', () => {
     } finally { random.mockRestore() }
   })
 })
+
+it('keeps the pending copy journal on status timeout and permits only a status GET on retry', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    const client = port(), entry = { formatVersion: 1 as const, scope, commandRequestId: commandId, target }
+    const store = journal(entry)
+    let finish!: (result: QueryResult<KitchenReprintStatus>) => void
+    const read = vi.mocked(client.kitchenReprintStatus)
+    read.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    render(<KitchenReprintWorkspace port={client} journal={store}>{action}</KitchenReprintWorkspace>)
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    const retry = () => screen.getByRole('button', { name: 'ตรวจสถานะพิมพ์ครัวซ้ำ' }) as HTMLButtonElement
+    await act(async () => { await vi.advanceTimersByTimeAsync(9999) })
+    expect(retry().disabled).toBe(true)
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    expect(read.mock.calls[0][1]?.aborted).toBe(true)
+    expect(screen.getByText('ยังยืนยันผลคำขอพิมพ์ซ้ำไม่ได้ ห้ามสั่งซ้ำ')).toBeTruthy()
+    expect((open() as HTMLButtonElement).disabled).toBe(true)
+    expect(retry().disabled).toBe(false)
+    await act(async () => { finish(status()); await vi.advanceTimersByTimeAsync(10000) })
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(store.clear).not.toHaveBeenCalled()
+    expect(await store.load()).toEqual(entry)
+    fireEvent.click(retry())
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(read.mock.calls.map(call => call[0])).toEqual([commandId, commandId])
+    expect(store.clear).toHaveBeenCalledWith(commandId)
+    expect(client.kitchenReprint).not.toHaveBeenCalled()
+    expect(store.add).not.toHaveBeenCalled()
+  } finally { vi.useRealTimers() }
+})

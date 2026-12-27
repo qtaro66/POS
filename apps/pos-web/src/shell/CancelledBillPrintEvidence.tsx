@@ -1,3 +1,4 @@
+import { historyRead } from './historyRead.ts'
 import { useEffect, useRef, useState } from 'react'
 import type { createOrderingClient } from '../api/orderingClient.ts'
 import type { CancelledBillDetail } from '../api/cancelledBillHistoryContracts.ts'
@@ -11,14 +12,14 @@ function Attempts({ port, subject, order, job }: { port: CancelledBillPrintPort;
   const alive = useRef(true), lock = useRef(false), continuation = useRef<AbortController | null>(null), cursors = useRef(new Set<string>())
   useEffect(() => {
     alive.current = true; const abort = new AbortController()
-    void port.cancelledBillPrintAttempts(subject, order, job, {}, abort.signal).then(result => { if (abort.signal.aborted) return; if (result.kind !== 'ok') throw new Error(); setPage(parseCancelledBillPrintAttempts(result.value, subject, order, job, {})); setBusy(false) }).catch(() => { if (!abort.signal.aborted) { setError('ยังอ่านประวัติการส่งงานนี้ไม่ได้ กรุณาอ่านหลักฐานใหม่'); setBusy(false) } })
+    void historyRead(abort.signal, signal => port.cancelledBillPrintAttempts(subject, order, job, {}, signal)).then(result => { if (abort.signal.aborted) return; if (result.kind !== 'ok') throw new Error(); setPage(parseCancelledBillPrintAttempts(result.value, subject, order, job, {})); setBusy(false) }).catch(() => { if (!abort.signal.aborted) { setError('ยังอ่านประวัติการส่งงานนี้ไม่ได้ กรุณาอ่านหลักฐานใหม่'); setBusy(false) } })
     return () => { alive.current = false; abort.abort(); continuation.current?.abort() }
   }, [port, subject, order, job])
   async function more() {
     const cursor = page?.nextCursor; if (!page || !cursor || lock.current) return
     lock.current = true; setBusy(true); const abort = new AbortController(); continuation.current = abort
     try {
-      const result = await port.cancelledBillPrintAttempts(subject, order, job, { cursor }, abort.signal); if (!alive.current || abort.signal.aborted) return
+      const result = await historyRead(abort.signal, signal => port.cancelledBillPrintAttempts(subject, order, job, { cursor }, signal)); if (!alive.current || abort.signal.aborted) return
       if (result.kind !== 'ok') throw new Error(); const next = parseCancelledBillPrintAttempts(result.value, subject, order, job, {})
       if (cursors.current.has(cursor) || next.nextCursor === cursor || next.items.some(item => page.items.some(old => old.printAttemptId === item.printAttemptId || old.attemptNumber === item.attemptNumber))) throw new Error()
       cursors.current.add(cursor); setPage({ ...next, items: [...page.items, ...next.items] })
@@ -31,7 +32,7 @@ function Source({ port, subject, order }: { port: CancelledBillPrintPort; subjec
   const [state, setState] = useState<{ owner: CancelledBillPrintPort; evidence: Evidence | null } | null>(null)
   useEffect(() => {
     const abort = new AbortController()
-    void port.cancelledBillPrintEvidence(subject, order, abort.signal).then(result => { if (abort.signal.aborted) return; if (result.kind !== 'ok') throw new Error(); setState({ owner: port, evidence: parseCancelledBillPrintEvidence(result.value, subject, order) }) }).catch(() => { if (!abort.signal.aborted) setState({ owner: port, evidence: null }) })
+    void historyRead(abort.signal, signal => port.cancelledBillPrintEvidence(subject, order, signal)).then(result => { if (abort.signal.aborted) return; if (result.kind !== 'ok') throw new Error(); setState({ owner: port, evidence: parseCancelledBillPrintEvidence(result.value, subject, order) }) }).catch(() => { if (!abort.signal.aborted) setState({ owner: port, evidence: null }) })
     return () => abort.abort()
   }, [port, subject, order])
   const current = state?.owner === port ? state : null, job = current?.evidence?.job

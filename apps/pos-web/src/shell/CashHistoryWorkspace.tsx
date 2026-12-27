@@ -1,3 +1,4 @@
+import { historyRead } from './historyRead.ts'
 import { TableChangeHistory } from './TableChangeHistory.tsx'
 import { CashTransfers } from './CashTransfers.tsx'
 import { CashPriceHistory } from './CashPriceHistory.tsx'
@@ -40,20 +41,24 @@ function Bill({ value, onInspectOrderLine }: { value: CashHistoryBill; onInspect
   </section>
 }
 function Detail({ item, read, tableChangeCopiesRead, tableChangeCopyAttemptsRead, tableChangesPrint, tableChangesAttempts, tableChangesRead, copiesRead, copyAttemptsRead, transferPrintRead, transferAttemptsRead, transferRead, priceRead, eventsRead, productionRead, productionDetailRead, shiftRead, receiptRead, printRead, printAttemptsRead, reprintsRead, reprintAttemptsRead }: { tableChangeCopiesRead: Port['tableChangeCopies']; tableChangeCopyAttemptsRead: Port['tableChangeCopyAttempts']; tableChangesPrint: Port['tableChangePrint']; tableChangesAttempts: Port['tableChangePrintAttempts']; tableChangesRead: Port['tableChangeHistory']; copiesRead: Port['cashTransferCopies']; copyAttemptsRead: Port['cashTransferCopyAttempts']; transferPrintRead: Port['cashTransferPrint']; transferAttemptsRead: Port['cashTransferPrintAttempts']; transferRead: Port['cashTransfers']; priceRead: Port['cashPriceHistory']; reprintsRead: Port['cashHistoryKitchenReprints']; reprintAttemptsRead: Port['cashHistoryKitchenReprintAttempts']; printRead: Port['cashHistoryPrintEvidence']; printAttemptsRead: Port['cashHistoryPrintAttempts']; shiftRead: Port['cashHistoryShiftContext']; receiptRead: Port['cashHistoryReceiptEvidence']; productionRead: Port['cashHistoryProductionOrders']; productionDetailRead: Port['cashHistoryProductionOrderDetail']; item: CashHistoryItem; read: Port['cashHistoryDetail']; eventsRead: Port['cashHistoryEvents'] }) {
+  const [attempt, setAttempt] = useState(0)
   const [focus, setFocus] = useState<{ orderLineId: string; revision: number } | undefined>(undefined)
   const [snapshot, setSnapshot] = useState<{ owner: typeof read; value: CashHistoryDetail | null } | null>(null)
   useEffect(() => {
     const abort = new AbortController()
-    if (read) void read(item.requestId, abort.signal).then(result => {
+    if (read) void historyRead(abort.signal, signal => read(item.requestId, signal)).then(result => {
       if (!abort.signal.aborted) setSnapshot({ owner: read, value: result.kind === 'ok' && same(item, result.value.transaction) ? result.value : null })
     }).catch(() => { if (!abort.signal.aborted) setSnapshot({ owner: read, value: null }) })
     return () => abort.abort()
-  }, [item, read])
+  }, [item, read, attempt])
   const current = snapshot?.owner === read ? snapshot : null
   const detail = current?.value, value = detail?.transaction
   return <section aria-label="รายละเอียดธุรกรรมเงินสด" className="cash-history-detail">
     <h3>รายละเอียดที่บันทึกไว้</h3>
-    {!current ? <p role="status">กำลังอ่านรายละเอียดธุรกรรม</p> : !value || !detail ? <p role="alert">ยังอ่านรายละเอียดนี้ไม่ได้ กรุณาค้นหาใหม่</p> : <>
+    {!read ? <p>ยังไม่เชื่อมต่อรายละเอียดธุรกรรม</p> : !current ? <p role="status">กำลังอ่านรายละเอียดธุรกรรม</p> : !value || !detail ? <>
+      <p role="alert">ยังอ่านรายละเอียดนี้ไม่ได้ กรุณาค้นหาใหม่</p>
+      <button type="button" onClick={() => { setSnapshot(null); setAttempt(n => n + 1) }}>อ่านรายละเอียดธุรกรรมนี้ใหม่</button>
+    </> : <>
       <h4>{value.receiptNumber}</h4><p>ชำระเงินสดสำเร็จ · วันธุรกิจ {value.businessDate}</p>
       <dl className="store-attribution"><div><dt>บันทึกเมื่อ</dt><dd><Time value={value.capturedAt} /></dd></div>
         <div><dt>รับเงินสด</dt><dd>{money(value.tenderedAmount)} บาท</dd></div><div><dt>ยอดชำระที่มีผล</dt><dd>{money(value.appliedAmount)} บาท</dd></div>
@@ -84,7 +89,7 @@ function Results({ port, query }: { port: Port; query: CashHistoryQuery }) {
   const continuation = useRef<AbortController | null>(null)
   useEffect(() => {
     const abort = new AbortController()
-    if (read) void read(query, abort.signal).then(result => {
+    if (read) void historyRead(abort.signal, signal => read(query, signal)).then(result => {
       if (!abort.signal.aborted) setSnapshot({ owner: read, page: result.kind === 'ok' ? result.value : null })
     }).catch(() => { if (!abort.signal.aborted) setSnapshot({ owner: read, page: null }) })
     return () => { abort.abort(); continuation.current?.abort() }
@@ -92,11 +97,12 @@ function Results({ port, query }: { port: Port; query: CashHistoryQuery }) {
   const current = snapshot?.owner === read ? snapshot : null, page = current?.page
   async function more() {
     if (!read || !page?.nextCursor || moreState.loading) return
+    const cursor = page.nextCursor
     const abort = new AbortController(); continuation.current = abort; setMoreState({ loading: true, error: '' })
     try {
-      const result = await read({ ...query, cursor: page.nextCursor }, abort.signal)
+      const result = await historyRead(abort.signal, signal => read({ ...query, cursor }, signal))
       if (abort.signal.aborted) return
-      if (result.kind !== 'ok' || result.value.branchId !== page.branchId || result.value.businessDate !== page.businessDate || result.value.nextCursor === page.nextCursor ||
+      if (result.kind !== 'ok' || result.value.branchId !== page.branchId || result.value.businessDate !== page.businessDate || result.value.nextCursor === cursor ||
         result.value.items.some(item => page.items.some(previous => previous.requestId === item.requestId))) {
         setMoreState({ loading: false, error: 'ยังอ่านหน้าถัดไปไม่ได้ กรุณาค้นหาใหม่' }); return
       }
@@ -134,6 +140,10 @@ function Results({ port, query }: { port: Port; query: CashHistoryQuery }) {
   </section>{selected && page ? <Detail key={selected.requestId} item={selected} read={port.cashHistoryDetail} tableChangesRead={port.tableChangeHistory} tableChangesPrint={port.tableChangePrint} tableChangeCopiesRead={port.tableChangeCopies} tableChangeCopyAttemptsRead={port.tableChangeCopyAttempts} tableChangesAttempts={port.tableChangePrintAttempts} copiesRead={port.cashTransferCopies} copyAttemptsRead={port.cashTransferCopyAttempts} transferPrintRead={port.cashTransferPrint} transferAttemptsRead={port.cashTransferPrintAttempts} transferRead={port.cashTransfers} priceRead={port.cashPriceHistory} eventsRead={port.cashHistoryEvents} productionRead={port.cashHistoryProductionOrders} productionDetailRead={port.cashHistoryProductionOrderDetail} shiftRead={port.cashHistoryShiftContext} receiptRead={port.cashHistoryReceiptEvidence} printRead={port.cashHistoryPrintEvidence} printAttemptsRead={port.cashHistoryPrintAttempts} reprintsRead={port.cashHistoryKitchenReprints} reprintAttemptsRead={port.cashHistoryKitchenReprintAttempts} /> : <p className="cash-history-detail">เลือกรายการเพื่อดูรายละเอียดที่บันทึกไว้</p>}</div>
 }
 function Workspace({ port }: { port: Port }) {
+  const [source, setSource] = useState({ list: port.cashHistory, detail: port.cashHistoryDetail, revision: 0 })
+  if (source.list !== port.cashHistory || source.detail !== port.cashHistoryDetail) {
+    setSource({ list: port.cashHistory, detail: port.cashHistoryDetail, revision: source.revision + 1 })
+  }
   const [dateMode, setDateMode] = useState<'Today' | 'Date' | 'All'>('Today')
   const [day, setDay] = useState(''), [receipt, setReceipt] = useState(''), [table, setTable] = useState('')
   const [employee, setEmployee] = useState(''), [store, setStore] = useState(''), [shift, setShift] = useState('')
@@ -169,7 +179,7 @@ function Workspace({ port }: { port: Port }) {
       <button type="submit">ค้นหาธุรกรรม</button><button type="button" onClick={() => { setDateMode('Today'); setEmployee(''); setStore(''); setShift(''); setDay(''); setReceipt(''); setTable(''); setRecordedTable(''); setBatch(''); setMethod('All'); setStatus('All'); setQuery({ limit: 20 }); setRevision(value => value + 1) }}>ล้างตัวกรองธุรกรรม</button>
     </form>
     {dirty && <p role="status">ยังไม่ได้ใช้ตัวกรองที่แก้ไข กดค้นหาธุรกรรมเพื่อเปลี่ยนผลลัพธ์ การอ่านประวัติใหม่ยังใช้เงื่อนไขเดิม</p>}
-    <Results key={JSON.stringify(query) + ':' + revision} port={port} query={query} />
+    <Results key={JSON.stringify([source.revision, query, revision])} port={port} query={query} />
   </section>
 }
 export function CashHistoryWorkspace({ port, scopeKey }: { port: Port; scopeKey: string }) { return <KitchenReprintWorkspace key={scopeKey} port={port.kitchenReprintScope && port.kitchenReprint && port.kitchenReprintStatus ? port as KitchenReprintPort : undefined}><Workspace port={port} />{port.cancelledBills && port.cancelledBillDetail && <CancelledBillHistory port={port as CancelledBillHistoryPort} scopeKey={scopeKey} />}</KitchenReprintWorkspace> }

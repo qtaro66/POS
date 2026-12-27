@@ -1,3 +1,4 @@
+import { historyRead } from './historyRead.ts'
 import { useEffect, useRef, useState } from 'react'
 import type { OrderingReadClient } from '../ordering/readController.ts'
 import type { CashHistoryProductionItem, CashHistoryProductionLine } from '../api/cashHistoryProductionContracts.ts'
@@ -17,7 +18,7 @@ function AttemptPanel({ attemptsRead: read, branchId, requestId, snapshot, origi
   const current = state !== null && state.owner === read && state.revision === revision ? state : null, page = current?.page
   useEffect(() => {
     const abort = new AbortController(); active.current = abort; inFlight.current = false
-    if (read) void read(requestId, snapshot.snapshotId, entry.receipt.requestId, { limit: 20 }, abort.signal).then(result => {
+    if (read) void historyRead(abort.signal, signal => read(requestId, snapshot.snapshotId, entry.receipt.requestId, { limit: 20 }, signal)).then(result => {
       if (abort.signal.aborted) return
       let parsed: CashHistoryKitchenReprintAttemptsPage | null = null
       try { if (result.kind === 'ok') parsed = parseCashHistoryKitchenReprintAttempts(result.value, branchId, requestId, snapshot.snapshotId, entry.receipt.requestId, { limit: 20 }, snapshot, originalJob, lines, entry) } catch { /* Invalid recorded attempts remain unavailable. */ }
@@ -27,13 +28,14 @@ function AttemptPanel({ attemptsRead: read, branchId, requestId, snapshot, origi
   }, [read, branchId, requestId, snapshot, originalJob, lines, entry, revision])
   async function more() {
     if (!read || !page?.nextCursor || inFlight.current) return
+    const cursor = page.nextCursor
     const abort = new AbortController(); active.current?.abort(); active.current = abort; inFlight.current = true; setBusyState({ owner: read, revision, value: true })
     try {
-      const result = await read(requestId, snapshot.snapshotId, entry.receipt.requestId, { limit: 20, cursor: page.nextCursor }, abort.signal)
+      const result = await historyRead(abort.signal, signal => read(requestId, snapshot.snapshotId, entry.receipt.requestId, { limit: 20, cursor }, signal))
       if (abort.signal.aborted) return
       if (result.kind !== 'ok') throw new Error('Unavailable')
       const next = parseCashHistoryKitchenReprintAttempts(result.value, branchId, requestId, snapshot.snapshotId, entry.receipt.requestId, { limit: 20 }, snapshot, originalJob, lines, entry)
-      if (!sameKitchenReprintHistoryEntry(next.entry, page.entry) || next.nextCursor !== null && next.nextCursor === page.nextCursor ||
+      if (!sameKitchenReprintHistoryEntry(next.entry, page.entry) || next.nextCursor !== null && next.nextCursor === cursor ||
         next.items.some(item => page.items.some(old => old.printAttemptId === item.printAttemptId || old.attemptNumber === item.attemptNumber))) throw new Error('Invalid continuation')
       setState({ owner: read, revision, page: { ...next, items: [...page.items, ...next.items] } })
     } catch { if (!abort.signal.aborted) setState({ owner: read, revision, page: null }) }
@@ -67,7 +69,7 @@ function Panel({ read, attemptsRead, branchId, requestId, snapshot, originalJob,
   const current = state !== null && state.owner === read && state.revision === revision ? state : null, page = current?.page
   useEffect(() => {
     const abort = new AbortController(); active.current = abort; continuation.current = false
-    if (read) void read(requestId, snapshot.snapshotId, { limit: 20 }, abort.signal).then(result => {
+    if (read) void historyRead(abort.signal, signal => read(requestId, snapshot.snapshotId, { limit: 20 }, signal)).then(result => {
       if (abort.signal.aborted) return
       let parsed: CashHistoryKitchenReprintPage | null = null
       try { if (result.kind === 'ok') parsed = parseCashHistoryKitchenReprintPage(result.value, branchId, requestId, snapshot.snapshotId, { limit: 20 }, snapshot, originalJob, lines) } catch { /* Saved evidence remains unavailable. */ }
@@ -77,14 +79,15 @@ function Panel({ read, attemptsRead, branchId, requestId, snapshot, originalJob,
   }, [read, branchId, requestId, snapshot, originalJob, lines, revision])
   async function more() {
     if (!read || !page?.nextCursor || continuation.current) return
+    const cursor = page.nextCursor
     continuation.current = true; setMoreState({ owner: read, revision, value: true })
     const abort = new AbortController(); active.current?.abort(); active.current = abort
     try {
-      const result = await read(requestId, snapshot.snapshotId, { limit: 20, cursor: page.nextCursor }, abort.signal)
+      const result = await historyRead(abort.signal, signal => read(requestId, snapshot.snapshotId, { limit: 20, cursor }, signal))
       if (abort.signal.aborted) return
       if (result.kind !== 'ok') throw new Error('Unavailable')
       const parsed = parseCashHistoryKitchenReprintPage(result.value, branchId, requestId, snapshot.snapshotId, { limit: 20 }, snapshot, originalJob, lines)
-      if (parsed.nextCursor !== null && parsed.nextCursor === page.nextCursor || parsed.items.some(item => page.items.some(old => old.receipt.requestId === item.receipt.requestId || old.receipt.reprintPrintJobId === item.receipt.reprintPrintJobId))) throw new Error('Invalid continuation')
+      if (parsed.nextCursor !== null && parsed.nextCursor === cursor || parsed.items.some(item => page.items.some(old => old.receipt.requestId === item.receipt.requestId || old.receipt.reprintPrintJobId === item.receipt.reprintPrintJobId))) throw new Error('Invalid continuation')
       setState({ owner: read, revision, page: { ...parsed, items: [...page.items, ...parsed.items] } })
     } catch { if (!abort.signal.aborted) setState({ owner: read, revision, page: null }) }
     finally { if (!abort.signal.aborted) { continuation.current = false; setMoreState({ owner: read, revision, value: false }) } }
