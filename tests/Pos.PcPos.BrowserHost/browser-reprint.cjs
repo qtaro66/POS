@@ -40,7 +40,7 @@ async function run(dist, caseName) {
   }
   function read(action) {
     const { DatabaseSync } = require('node:sqlite')
-    const db = new DatabaseSync(database, { readOnly: true })
+    const db = new DatabaseSync(database, { readOnly: true, timeout: 5000 })
     try { return action(db) } finally { db.close() }
   }
   function fingerprint(includeCopies = historyCase) {
