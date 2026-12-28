@@ -5,13 +5,16 @@ const { createInterface } = require('node:readline')
 const { resolve, join, dirname, basename } = require('node:path')
 const { tmpdir } = require('node:os')
 const { rm } = require('node:fs/promises')
+const { paymentCases, missingPayment, paymentRead } = require('./browser-cancellation-read-recovery.cjs')
 const { randomUUID } = require('node:crypto')
 const { chromium } = require('playwright')
 const closeAcceptance = require('./browser-close-acceptance.cjs')
 const changeTable = require('./browser-change-table.cjs')
 
 async function run(dist, scenario) {
-  const recoveryCase = ['LostResponse', 'Unsent', 'BranchRestart', 'StatusFailure', 'OwnerReplacement'].includes(scenario)
+  const readCase = paymentCases.includes(scenario)
+  const recoveryCase = readCase || ['LostResponse', 'Unsent', 'BranchRestart', 'StatusFailure', 'OwnerReplacement'].includes(scenario)
+  const unsent = ['Unsent', 'OwnerReplacement', ...missingPayment].includes(scenario)
   const terminalCase = ['SecondTerminal', 'ConcurrentCancel', 'StaleVersion', 'CashWins'].includes(scenario)
   const cashFaultCase = ['CashWrongOwner', 'CashWrongAmounts', 'CashMalformed200', 'CashMalformed409'].includes(scenario)
   const closeCase = ['CloseEmpty', 'CloseLost', 'CloseUnsent', 'CloseRestart'].includes(scenario)
@@ -275,7 +278,7 @@ async function run(dist, scenario) {
       }
     }
     if (recoveryCase) await page.route(pattern, async route => {
-      if (['LostResponse', 'BranchRestart', 'StatusFailure'].includes(scenario)) check((await route.fetch()).status(), 200)
+      if (!unsent) check((await route.fetch()).status(), 200)
       await route.abort()
     })
     if (!terminalHandled) {
@@ -289,7 +292,7 @@ async function run(dist, scenario) {
       await page.unroute(pattern)
       check(posts.length, 1)
       const original = posts[0]
-      const journal = await page.evaluate(() => new Promise((done, reject) => {
+      const local = () => page.evaluate(() => new Promise((done, reject) => {
         const open = indexedDB.open('pos-pc-ordering-journal', 2)
         open.onerror = () => reject(new Error('journal unavailable'))
         open.onsuccess = () => {
@@ -298,23 +301,44 @@ async function run(dist, scenario) {
           request.onerror = () => { db.close(); reject(new Error('journal unavailable')) }
         }
       }))
-      const saved = journal.filter(entry => entry.command.action === 'CancelPaymentRequest')
+      const saved = (await local()).filter(entry => entry.command.action === 'CancelPaymentRequest')
       check(saved.length, 1); check(saved[0].command.body, original)
       check(/deviceCredential|employeeSessionToken/.test(JSON.stringify(saved)), false)
       result.Phase = 'reload-recovery'
       if (scenario === 'BranchRestart') { await stop(); fixture = await start() }
       await page.reload()
       await signIn(scenario === 'OwnerReplacement' ? '000001' : fixture.pin)
-      await select()
+      if (!readCase) await select()
       if (scenario === 'OwnerReplacement') {
         await page.getByText('มีคำขอค้างของพนักงานเดิม กรุณาให้พนักงานเดิมเข้าสู่ระบบเพื่อตรวจผล', { exact: true }).waitFor()
         check(await button('ตรวจผลคำขอยกเลิกเดิม').count(), 0)
         check(posts.length, 1)
         await page.reload(); await signIn(fixture.pin); await select()
       }
+      check(trace, ['POST'])
+      let extraGets = 0
+      if (readCase) {
+        // Delivery retries run independently in this fixture. Compare every immutable outbox event field.
+        const fingerprint = () => JSON.stringify({
+          business: [
+            'table_sessions', 'order_batches', 'order_lines', 'cancel_payment_requests', 'bill_preview_snapshots',
+            'command_receipts', 'cash_sales', 'simulated_cash_receipt_jobs', 'table_session_audit',
+            'print_jobs', 'print_attempts', 'manual_drawer_events',
+          ].map(rows),
+          events: rows('cloud_sync_outbox').map(row => [
+            row.outbox_id, row.branch_id, row.request_id, row.table_session_id,
+            row.action, row.table_version, row.created_at, row.branch_sequence,
+          ]),
+        })
+        extraGets = await paymentRead({
+          page, origin, button, result, fingerprint, local, posts, trace, original, select,
+          resume: async () => { await signIn(fixture.pin); await select() },
+          check: (passed, phase) => { if (!passed) result.Phase = phase; check(passed, true) },
+        })
+      }
       await button('ตรวจผลคำขอยกเลิกเดิม').waitFor()
       check(posts.length, 1)
-      check(trace, ['POST'])
+      check(trace, ['POST', ...Array(extraGets).fill('GET')])
       check(await page.getByLabel('เงินสดที่รับ').count(), 0)
       if (scenario === 'StatusFailure') {
         await page.route('**/commands/*', route => route.abort())
@@ -326,15 +350,15 @@ async function run(dist, scenario) {
       }
       const checked = page.waitForResponse(response => response.url().includes('/api/v1/ordering/commands/'))
       await button('ตรวจผลคำขอยกเลิกเดิม').click()
-      check((await checked).status(), ['Unsent', 'OwnerReplacement'].includes(scenario) ? 404 : 200)
-      if (['Unsent', 'OwnerReplacement'].includes(scenario)) {
+      check((await checked).status(), unsent ? 404 : 200)
+      if (unsent) {
         const retried = page.waitForResponse(response => response.url().endsWith('/tables/cancel-payment-request'))
         await button('ยืนยันส่งคำขอเดิมซ้ำ').click()
         check((await retried).status(), 200)
         check(posts, [original, original])
       } else check(posts.length, 1)
-      check(trace, ['Unsent', 'OwnerReplacement'].includes(scenario) ? ['POST', 'GET', 'GET', 'POST']
-        : scenario === 'StatusFailure' ? ['POST', 'GET', 'GET'] : ['POST', 'GET'])
+      const resolution = unsent ? ['GET', 'GET', 'POST'] : scenario === 'StatusFailure' ? ['GET', 'GET'] : ['GET']
+      check(trace, ['POST', ...Array(extraGets).fill('GET'), ...resolution])
     }
     await button('ขอชำระเงิน').waitFor()
     check(rows('table_sessions')[0].status, 'Ordering')

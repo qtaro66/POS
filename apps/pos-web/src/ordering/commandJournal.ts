@@ -12,7 +12,7 @@ export interface CommandJournal {
 
 const scopeKey = (scope: CommandScope) => [scope.serviceOrigin, scope.branchId, scope.deviceId]
 const key = (command: CommandScope & { requestId: string }) => [...scopeKey(command), command.requestId]
-const same = (left: CommandSnapshot, right: CommandSnapshot) => JSON.stringify(left) === JSON.stringify(right)
+export const sameCommand = (left: CommandSnapshot, right: CommandSnapshot) => JSON.stringify(left) === JSON.stringify(right)
 
 export function readJournalEntry(value: unknown): JournalEntry {
   if (!value || typeof value !== 'object' || !('command' in value) || !('state' in value) || (value.state !== 'pending' && value.state !== 'resolved')) throw new Error('Invalid command journal entry.')
@@ -33,7 +33,7 @@ export function createCommandJournal(factory: IDBFactory | undefined = globalThi
       request.onsuccess = () => {
         try {
           const saved = readJournalEntry(request.result)
-          if (!same(saved.command, snapshot) || finalize && saved.state !== 'resolved') throw new Error('Unresolved or changed command.')
+          if (!sameCommand(saved.command, snapshot) || finalize && saved.state !== 'resolved') throw new Error('Unresolved or changed command.')
           if (finalize) {
             const bound = store.transaction.objectStore(basketsStore).index('request').count(key(snapshot))
             bound.onsuccess = () => { if (bound.result > 0) store.transaction.abort(); else store.delete(key(snapshot)) }
@@ -52,7 +52,7 @@ export function createCommandJournal(factory: IDBFactory | undefined = globalThi
         request.onsuccess = () => {
           try {
             if (request.result !== undefined) {
-              if (!same(readJournalEntry(request.result).command, snapshot)) throw new Error('Request identifier collision.')
+              if (!sameCommand(readJournalEntry(request.result).command, snapshot)) throw new Error('Request identifier collision.')
               result(false)
             } else { store.add({ command: snapshot, state: 'pending' }); result(true) }
           } catch { store.transaction.abort() }

@@ -1,14 +1,16 @@
 import { boundedRead } from '../shell/systemReadDeadline.ts'
 import { validateCommandReceipt, type createOrderingClient, type CommandQueryResult, type CommandResult, type CommandSnapshot, type PreparedCommand } from '../api/orderingClient.ts'
-import type { CommandJournal } from './commandJournal.ts'
+import { sameCommand, type CommandJournal } from './commandJournal.ts'
 
 type Client = ReturnType<typeof createOrderingClient>
+type Target = string | CommandSnapshot
 export interface RecoveryOutcome<T> { readonly result: T; readonly recoveryRecorded: boolean }
 
 /** Explicit calls only. Construction, reload and listing never send a mutation. */
 export function createCommandRecovery(client: Client, journal: CommandJournal) {
-  async function load(requestId: string) {
-    const saved = await journal.load(client.scope, requestId)
+  async function load(target: Target) {
+    const saved = await journal.load(client.scope, typeof target === 'string' ? target : target.requestId)
+    if (saved && typeof target !== 'string' && !sameCommand(saved.command, target)) throw new Error('Saved command changed.')
     if (!saved) throw new Error('Command recovery entry is missing.')
     return saved
   }
@@ -32,22 +34,32 @@ export function createCommandRecovery(client: Client, journal: CommandJournal) {
     }
     return record(command, result)
   }
+  async function inspect(target: Target, signal?: AbortSignal) {
+    const saved = await boundedRead(signal, () => load(target))
+    const checked = await lookup(saved.command, signal)
+    // An absence can authorize an explicit replay only while the displayed command is still pending.
+    if (typeof target !== 'string' && checked.result.kind === 'noDurableResult') {
+      const latest = await boundedRead(signal, () => load(target))
+      if (saved.state !== 'pending' || latest.state !== 'pending') throw new Error('Command already resolved.')
+    }
+    return { saved, checked }
+  }
   return {
     list: () => journal.list(client.scope),
-    async send(command: PreparedCommand, signal?: AbortSignal): Promise<RecoveryOutcome<CommandResult>> {
+    async send(command: PreparedCommand, signal?: AbortSignal, startSignal?: AbortSignal): Promise<RecoveryOutcome<CommandResult>> {
       const snapshot = client.snapshot(command)
       // Commit the request before any network operation. Never overwrite an existing ID.
       if (!await journal.add(snapshot)) throw new Error('Command already journaled; recover or explicitly retry it.')
+      startSignal?.throwIfAborted()
       return record(snapshot, await client.execute(command, signal))
     },
-    async recover(requestId: string, signal?: AbortSignal) {
-      const saved = await boundedRead(signal, () => load(requestId))
-      return lookup(saved.command, signal)
+    async recover(target: Target, signal?: AbortSignal) {
+      return (await inspect(target, signal)).checked
     },
     // A table view can retire the preflight GET without cancelling a POST that already started.
-    async retry(requestId: string, signal?: AbortSignal, lookupSignal = signal): Promise<RecoveryOutcome<CommandResult | CommandQueryResult>> {
-      const saved = await boundedRead(lookupSignal, () => load(requestId)), snapshot = saved.command
-      const checked = await lookup(snapshot, lookupSignal)
+    async retry(target: Target, signal?: AbortSignal, lookupSignal = signal): Promise<RecoveryOutcome<CommandResult | CommandQueryResult>> {
+      const { saved, checked } = await inspect(target, lookupSignal)
+      const snapshot = saved.command
       if (lookupSignal?.aborted) return { result: { kind: 'unavailable', reason: 'aborted' }, recoveryRecorded: true }
       // NoDurableResult is unresolved. Only this explicit retry call permits a POST.
       if (checked.result.kind !== 'noDurableResult' || saved.state === 'resolved') return checked
@@ -55,6 +67,9 @@ export function createCommandRecovery(client: Client, journal: CommandJournal) {
       return record(snapshot, await client.execute(command, signal))
     },
     // The caller must first apply the durable result to its own basket/workspace state.
-    async finalize(requestId: string) { await journal.finalize((await load(requestId)).command) },
+    async finalize(target: Target) {
+      // The journal compares the full snapshot and resolved state inside its delete transaction.
+      await journal.finalize(typeof target === 'string' ? (await load(target)).command : target)
+    },
   }
 }

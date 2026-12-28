@@ -70,3 +70,6 @@ replay, branch isolation, and injected outbox failure/rollback. Client tests cov
 confirmation, lost response, reload, explicit retry, owner isolation, wrong
 receipt state/version/session, and durable rejection. The final clean commit
 must pass the complete repository verification gate before READY.
+
+See [cancellation read recovery](0333-pc-pos-cancellation-read-recovery.md)
+for the ten-second read deadline, owner checks and explicit retry safeguards.

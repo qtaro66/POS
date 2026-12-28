@@ -80,3 +80,6 @@ Architecture0279 adds branch-wide read-only search/detail for this immutable unp
 cancellation evidence; the owner-only command recovery endpoint remains unchanged.
 Final READY requires full clean-commit verify and the real Edge cancellation matrix,
 plus existing draft-price and cancellation-payment/close-table regression coverage.
+
+[Cancellation read recovery](0333-pc-pos-cancellation-read-recovery.md)
+covers interrupted lookups and fresh PIN retries against the saved intent.
