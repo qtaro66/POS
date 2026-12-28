@@ -7,7 +7,8 @@ const { tmpdir } = require('node:os')
 const { existsSync } = require('node:fs')
 const { realpath, lstat, rm } = require('node:fs/promises')
 const { once } = require('node:events')
-const cases = ["OpenStore","OpenShift","CloseShift","CloseStore","PendingRetry","Retire","BusyCommand","BusyRetire","Recorded","RecordedLoading","SameEmployee","OtherEmployee","BranchRestart","Privacy"]
+const reads = require('./browser-store-read-recovery.cjs')
+const cases = ["OpenStore","OpenShift","CloseShift","CloseStore","PendingRetry","Retire","BusyCommand","BusyRetire","Recorded","RecordedLoading","SameEmployee","OtherEmployee","BranchRestart","Privacy", ...reads.cases]
 const origin = 'https://127.0.0.1:17443'
 async function bounded(promise) {
   let timer
@@ -70,7 +71,8 @@ async function run(dist, caseName) {
     page = await context.newPage(); page.setDefaultTimeout(20000); page.on('pageerror', () => errors.push(1))
     page.on('request', request => { if (new URL(request.url()).pathname.startsWith('/api/v1/ordering/')) headersPromise = request.allHeaders().then(all => ({ authorization: all.authorization, 'x-pos-employee-session': all['x-pos-employee-session'] })) })
     const execute = async () => {
-      await require('./browser-store-dialog-lock-scenarios.cjs').execute({ page, browser, setup, login, api, button, check, rows, fingerprint, result, origin, startHost, stopHost })
+      const scenario = reads.cases.includes(caseName) ? reads : require('./browser-store-dialog-lock-scenarios.cjs')
+      await scenario.execute({ page, browser, setup, login, api, button, check, rows, fingerprint, result, origin, startHost, stopHost })
       check(!errors.length && !external.length, 'isolated-browser')
     }
     await Promise.race([execute(), new Promise((_, reject) => { watchdog = setTimeout(() => reject(new Error()), 180000) })])

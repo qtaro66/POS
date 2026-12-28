@@ -598,6 +598,46 @@ test('lifecycle recovery uses authenticated target-scoped reads and retirement w
   assert.equal(urls[1], session.serviceOrigin + '/api/v1/ordering/store-lifecycle/requests/retire')
 })
 
+test('an already retired store request lookup cannot reach the transport', async () => {
+  const command = { requestId: 'REQUEST-1', storeSessionId: 'STORE-1', shiftId: 'SHIFT-1', operation: 'CloseShift' as const, cashAmount: null }
+  const owner = new AbortController()
+  let calls = 0
+  const client = createOrderingClient(session, { fetch: async () => {
+    calls++
+    return json({ status: 'Retired', result: null })
+  } })
+  owner.abort()
+  assert.deepEqual(await client.storeLifecycleRequestStatus(command, owner.signal), { reason: 'aborted' })
+  assert.equal(calls, 0)
+})
+
+test('retiring one store request GET aborts its transport and leaves the next GET and PIN retirement independent', async () => {
+  const command = { requestId: 'REQUEST/1', storeSessionId: 'STORE-1', shiftId: 'SHIFT-1', operation: 'CloseStore' as const, cashAmount: 0 }
+  const owner = new AbortController()
+  const calls: { path: string; init: RequestInit }[] = []
+  const client = createOrderingClient(session, { fetch: async (url, init) => {
+    calls.push({ path: url, init })
+    return json({ status: init.method === 'GET' ? 'NotFound' : 'Retired', result: null })
+  } })
+  const first = client.storeLifecycleRequestStatus(command, owner.signal)
+  owner.abort()
+  assert.equal(calls[0].init.signal?.aborted, true)
+  assert.deepEqual(await first, { reason: 'aborted' })
+  assert.deepEqual(await client.storeLifecycleRequestStatus(command, new AbortController().signal), { status: 200, body: { status: 'NotFound', result: null } })
+  assert.deepEqual(await client.retireStoreLifecycleRequest(command, '123456'), { status: 200, body: { status: 'Retired', result: null } })
+  assert.deepEqual(calls.map(c => c.init.method), ['GET', 'GET', 'POST'])
+  assert.equal(calls[0].path, calls[1].path)
+  for (const call of calls.slice(0, 2)) {
+    const uri = new URL(call.path)
+    assert.ok(uri.pathname.endsWith('/store-lifecycle/requests/REQUEST%2F1'))
+    assert.deepEqual(Object.fromEntries(uri.searchParams), { storeSessionId: 'STORE-1', shiftId: 'SHIFT-1', operation: 'CloseStore', cashAmount: '0' })
+    assert.equal(call.init.body, undefined)
+  }
+  assert.equal(calls[1].init.signal?.aborted, false)
+  assert.equal(calls[2].init.signal?.aborted, false)
+  assert.deepEqual(JSON.parse(calls[2].init.body as string), { ...command, pin: '123456' })
+})
+
 test('lifecycle recovery rejects changed immutable cash and unsupported retirement responses', async () => {
   const command = { requestId: 'R', storeSessionId: 'S', shiftId: 'H', operation: 'CloseStore' as const, cashAmount: 500 }
   const completed = { storeSessionId: 'S', activeShiftId: null, isClosed: true, businessDate: '2026-11-20', openingCashAmount: 500,
