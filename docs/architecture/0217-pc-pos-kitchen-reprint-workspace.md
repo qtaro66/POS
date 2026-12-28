@@ -38,6 +38,10 @@ attempt, which again requires a fresh PIN. UI ownership invalidates late
 responses after authenticated scope or client changes. Leaving the selected
 target closes its confirmation; durable pending intent remains recoverable.
 
+[Kitchen copy recovery](0335-pc-pos-kitchen-reprint-recovery.md) covers
+interrupted local reads, target verification before sending, and retaining
+a confirmed outcome through failed cleanup.
+
 ## Print outcomes and boundaries
 
 Show queue and observed job status separately from physical paper confirmation.

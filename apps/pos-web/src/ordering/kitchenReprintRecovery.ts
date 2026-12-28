@@ -6,7 +6,7 @@ export interface KitchenReprintRecoveryEntry { readonly formatVersion: 1; readon
 export interface KitchenReprintJournal {
   load(): Promise<KitchenReprintRecoveryEntry | null>
   add(command: { commandRequestId: string; target: KitchenReprintTarget }): Promise<void>
-  clear(commandRequestId: string): Promise<void>
+  clear(commandRequestId: string, expected: KitchenReprintTarget): Promise<void>
 }
 const object = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
 function invalid(): never { throw new Error('Kitchen reprint recovery unavailable.') }
@@ -24,16 +24,28 @@ export function readKitchenReprintRecovery(value: unknown, expectedScope: Kitche
   return Object.freeze({ formatVersion: 1, scope, commandRequestId: value.commandRequestId, target: validateKitchenReprintTarget(value.target) })
 }
 
+type Command = Pick<KitchenReprintRecoveryEntry, 'commandRequestId' | 'target'>
+
+/** Both targets must already be validated for this journal's owner. */
+export function sameKitchenReprintCommand(left: Command, right: Command): boolean {
+  const a = left.target, b = right.target
+  return left.commandRequestId === right.commandRequestId && a.cashRequestId === b.cashRequestId &&
+    a.snapshotId === b.snapshotId && a.originalPrintJobId === b.originalPrintJobId && a.orderLineId === b.orderLineId &&
+    a.tableSessionId === b.tableSessionId && a.orderBatchId === b.orderBatchId && a.productionStationId === b.productionStationId
+}
+
 /** Only a pending identifier/target is stored. A readwrite transaction serializes
  * competing tabs, and completes before the caller may send its one POST. */
-export function createKitchenReprintJournal(scope: KitchenReprintRecoveryScope, factory: IDBFactory | undefined = globalThis.indexedDB): KitchenReprintJournal {
+export function createKitchenReprintJournal(scope: KitchenReprintRecoveryScope, factory?: IDBFactory): KitchenReprintJournal {
   const owner = readScope(scope), key = [owner.serviceOrigin, owner.branchId, owner.deviceId, owner.employeeId]
   async function transact<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore, result: (value: T) => void) => void): Promise<T> {
-    if (!factory) invalid()
+    // Access to the browser getter itself can be denied. Retry it on an explicit reread.
+    const storage = factory ?? globalThis.indexedDB
+    if (!storage) invalid()
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
       let request: IDBOpenDBRequest
       let failed = false
-      try { request = factory.open('pos-kitchen-reprint-recovery', 1) } catch { reject(new Error('Kitchen reprint recovery unavailable.')); return }
+      try { request = storage.open('pos-kitchen-reprint-recovery', 1) } catch { reject(new Error('Kitchen reprint recovery unavailable.')); return }
       request.onupgradeneeded = () => { request.result.createObjectStore('pending') }
       request.onsuccess = () => { if (failed) request.result.close(); else resolve(request.result) }
       request.onerror = request.onblocked = () => { failed = true; reject(new Error('Kitchen reprint recovery unavailable.')) }
@@ -66,13 +78,16 @@ export function createKitchenReprintJournal(scope: KitchenReprintRecoveryScope, 
         }
       })
     },
-    async clear(commandRequestId) {
+    async clear(commandRequestId, expected) {
       if (!isKitchenReprintCommandId(commandRequestId)) invalid()
+      const target = validateKitchenReprintTarget(expected)
       await transact<void>('readwrite', store => {
         const read = store.get(key)
         read.onsuccess = () => {
           try {
-            if (read.result === undefined || readKitchenReprintRecovery(read.result, owner).commandRequestId !== commandRequestId) invalid()
+            // An earlier completion may have cleared the slot. Never delete a competing reservation.
+            if (read.result === undefined) return
+            if (!sameKitchenReprintCommand(readKitchenReprintRecovery(read.result, owner), { commandRequestId, target })) invalid()
             store.delete(key)
           } catch { store.transaction.abort() }
         }

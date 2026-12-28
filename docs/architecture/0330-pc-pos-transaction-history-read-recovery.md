@@ -27,7 +27,7 @@ evidence. A timeout gives no diagnosis of the Branch, the network or a device.
 | Shift, receipt, events, prices, adjustments, transfers and table changes | Read the affected section again. Verified details in independent sections remain available. |
 | Original print jobs, copies and send attempts | Read the existing evidence again. Display the recorded status without sending a job or inferring a physical outcome. |
 | Additional pages | Keep the existing continuation policy. Lists retain their verified rows for an explicit retry or restart. Kitchen-copy history and its attempts hide incomplete results and require a fresh first page. |
-| Pending kitchen copy | Keep the pending identifier and the restriction on resubmission. An explicit status check uses the existing GET for that identifier. Only a valid matching status may clear the recovery entry. |
+| [Pending kitchen copy](0335-pc-pos-kitchen-reprint-recovery.md) | Keep the pending identifier and the restriction on resubmission. An explicit status check uses the existing GET for that identifier. Only a valid matching status may clear the recovery entry. |
 
 Each continuation captures its original cursor. Busy and error states cannot
 authorize a write. Changing the cash list or detail reader starts a fresh

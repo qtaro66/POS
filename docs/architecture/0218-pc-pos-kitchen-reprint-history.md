@@ -25,6 +25,10 @@ attempt identity/number, status, retry observation and start/first-byte/finish
 times. It never exposes printer endpoints, leases, workers, raw exceptions,
 rendered bytes, credential material or a reusable authorization grant.
 
+The [command recovery panel](0335-pc-pos-kitchen-reprint-recovery.md) can
+reread a local entry while this independent history stays open. A row in
+the copy list cannot settle or authorize a pending command.
+
 ## Bounded and consistent traversal
 
 Both lists use newest recorded row position first, bounded limits and scoped

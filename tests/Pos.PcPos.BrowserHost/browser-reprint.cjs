@@ -8,7 +8,8 @@ const { tmpdir } = require('node:os')
 const { existsSync } = require('node:fs')
 const { realpath, lstat, rm } = require('node:fs/promises')
 
-const cases = ['Queue', 'RejectedPin', 'LostResponse', 'Unknown', 'HistoryPaging', 'HistoryReload', 'HistoryFailure']
+const { recoveryCases, exerciseRecovery } = require('./browser-reprint-recovery.cjs')
+const cases = ['Queue', 'RejectedPin', 'LostResponse', 'Unknown', 'HistoryPaging', 'HistoryReload', 'HistoryFailure', ...recoveryCases]
 const historyCases = new Set(['HistoryPaging', 'HistoryReload', 'HistoryFailure'])
 const origin = 'https://127.0.0.1:17443'
 const originalTables = ['cash_sales', 'cash_sale_open_shifts', 'simulated_cash_receipt_jobs', 'test_receipt_simulation_results',
@@ -31,7 +32,7 @@ async function run(dist, caseName) {
   const historyCase = historyCases.has(caseName)
   let browser, host, page, watchdog
   const external = [], pageErrors = [], badCache = [], writes = []
-  let posts = 0, statusReads = 0, historyReads = 0
+  let posts = 0, statusReads = 0, historyReads = 0, sessionEnds = 0
   const stage = phase => { result.Phase = phase }
   function check(value, code) {
     try { assert.ok(value, code) } catch (error) { stage('check-' + code.replace(/[^A-Za-z0-9._-]/g, '-').slice(0, 50)); throw error }
@@ -42,11 +43,11 @@ async function run(dist, caseName) {
     const db = new DatabaseSync(database, { readOnly: true })
     try { return action(db) } finally { db.close() }
   }
-  function fingerprint() {
+  function fingerprint(includeCopies = historyCase) {
     return read(db => {
       const rows = originalTables.map(table => [table, db.prepare('SELECT * FROM "' + table + '" ORDER BY rowid').all()])
-      rows.push(['print-jobs', db.prepare('SELECT * FROM print_jobs' + (historyCase ? '' : ' WHERE is_reprint=0') + ' ORDER BY rowid').all()])
-      if (historyCase) for (const table of ['kitchen_reprint_snapshots', 'kitchen_reprint_requests', 'kitchen_reprint_audit']) {
+      rows.push(['print-jobs', db.prepare('SELECT * FROM print_jobs' + (includeCopies ? '' : ' WHERE is_reprint=0') + ' ORDER BY rowid').all()])
+      if (includeCopies) for (const table of ['kitchen_reprint_snapshots', 'kitchen_reprint_requests', 'kitchen_reprint_audit']) {
         rows.push([table, db.prepare('SELECT * FROM "' + table + '" ORDER BY rowid').all()])
       }
       return createHash('sha256').update(JSON.stringify(rows)).digest('hex')
@@ -99,8 +100,8 @@ async function run(dist, caseName) {
     await page.getByLabel('PIN ผู้มีสิทธิ์พิมพ์ครัวซ้ำ', { exact: true }).fill(pin)
     await button('ยืนยันพิมพ์สำเนารายการนี้').click()
   }
-  async function assertJournalNoSecrets(pin) {
-    const saved = await page.evaluate(async () => {
+  async function journal() {
+    return page.evaluate(async () => {
       return await new Promise((resolveSaved, reject) => {
         const request = indexedDB.open('pos-kitchen-reprint-recovery')
         request.onerror = () => reject(new Error('Journal read failed'))
@@ -113,9 +114,13 @@ async function run(dist, caseName) {
         }
       })
     })
+  }
+  async function assertJournalNoSecrets(pin) {
+    const saved = await journal()
     check(saved.length === 1, 'one-pending-journal')
     const encoded = JSON.stringify(saved)
     check(!encoded.includes(pin) && !encoded.includes('Isolated browser copy acceptance') && !encoded.includes('"pin"') && !encoded.includes('"reason"'), 'journal-has-no-pin-or-reason')
+    return saved[0]
   }
   try {
     check(cases.includes(caseName) && existsSync(join(resolve(dist), 'index.html')), 'valid-arguments')
@@ -138,6 +143,7 @@ async function run(dist, caseName) {
       if (path.endsWith('/reprints') && request.method() === 'GET') historyReads++
       if (path.startsWith('/api/v1/ordering/') && request.method() !== 'GET') {
         if (path.endsWith('/reprints') && request.method() === 'POST') posts++
+        else if (path === '/api/v1/ordering/session/end' && request.method() === 'POST' && caseName.endsWith('Lock')) sessionEnds++
         else writes.push(1)
       }
     })
@@ -147,7 +153,17 @@ async function run(dist, caseName) {
     })
     await login(ready.pin, ready.link)
     const execute = async () => {
-      stage('open-history'); await openHistory(data)
+      stage('open-history')
+      if (recoveryCases.includes(caseName)) {
+        await exerciseRecovery({
+          page, origin, check, button, text, result, journal, assertJournalNoSecrets, copyCount, recovery,
+          login, openHistory, openForm, submit, ready, data, posts: () => posts, reads: () => statusReads,
+          fingerprint: () => fingerprint(true),
+          commandId: () => read(db => db.prepare('SELECT request_id FROM kitchen_reprint_requests').get().request_id),
+        })
+        return
+      }
+      await openHistory(data)
       if (historyCase) {
         stage('copy-history'); await copyRows().nth(19).waitFor()
         check(data.commands.length === 23 && await copyRows().count() === 20, 'bounded-history-first-page')
@@ -241,9 +257,14 @@ async function run(dist, caseName) {
         await button('ตรวจสถานะพิมพ์ครัวซ้ำ', recovery()).click()
         await text(recovery(), 'ไม่ทราบผล อาจมีกระดาษออกแล้ว ห้ามส่งซ้ำอัตโนมัติ')
       }
+    }
+    const verify = async () => {
+      await execute()
+      if (historyCase) return
       stage('invariants'); await pause(250)
       check(copyCount() === 1, 'one-accepted-copy')
-      check(posts === (caseName === 'RejectedPin' ? 2 : 1), 'only-explicit-posts')
+      check(posts === (['RejectedPin', 'RejectedCleanup'].includes(caseName) ? 2 : 1), 'only-explicit-posts')
+      check(sessionEnds === Number(caseName.endsWith('Lock')), 'session-end-only-for-explicit-lock')
       const records = read(db => ['kitchen_reprint_snapshots', 'kitchen_reprint_audit'].map(table => db.prepare('SELECT count(*) AS n FROM ' + table).get().n))
       check(records.every(count => count === 1), 'one-copy-snapshot-and-audit')
       const copy = read(db => ({ snapshot: db.prepare('SELECT * FROM kitchen_reprint_snapshots').get(), job: db.prepare('SELECT * FROM print_jobs WHERE is_reprint=1').get() }))
@@ -258,7 +279,7 @@ async function run(dist, caseName) {
       result.OriginalBusinessUnchanged = true; result.HardwareFree = true
       result.State = 'Passed'; stage('completed')
     }
-    await Promise.race([execute(), new Promise((_, reject) => { watchdog = setTimeout(() => reject(new Error('case-timeout')), 180000) })])
+    await Promise.race([verify(), new Promise((_, reject) => { watchdog = setTimeout(() => reject(new Error('case-timeout')), 180000) })])
   } catch {
     // Never publish Playwright call logs, request bodies or ephemeral fixture PINs.
     result.State = 'Failed'; process.exitCode = 1
