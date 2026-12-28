@@ -45,8 +45,10 @@ business reason and no login credentials.
 2. Only a matching reservation and a live action can start a POST. The
    [ten-second read deadline](0331-pc-pos-table-operation-read-recovery.md)
    applies separately to each local read and status GET. An expired or
-   abandoned read cannot advance an action. It adds no timer to IndexedDB
-   writes, the preview POST or either command POST.
+   abandoned read cannot advance an action. The PC clears the previous
+   warning when a check or replay starts. Both controls stay disabled
+   until that action finishes. The read deadline adds no timer to
+   IndexedDB writes, the preview POST or either command POST.
 3. An accepted receipt or definitive transfer rejection is distinct from
    retiring its local record. The delete transaction reads and compares the
    whole validated command again. An empty slot needs no work. An invalid

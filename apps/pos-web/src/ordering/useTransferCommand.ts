@@ -98,6 +98,9 @@ export function useTransferCommand<T extends Command, R>(journal: TransferComman
         if (!signal.aborted) setView({ kind: 'blocked', reason: 'save' })
         return
       }
+    } else {
+      // Do not show the previous lookup or submission failure as the result of this action.
+      setView({ kind: 'pending', intent })
     }
     if (mode !== 'read') {
       const saved = await boundedRead(signal, journal.load).catch(() => null)
