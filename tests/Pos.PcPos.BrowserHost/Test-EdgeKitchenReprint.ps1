@@ -1,13 +1,19 @@
 [CmdletBinding()]
 param(
-    [ValidateNotNullOrEmpty()][string[]]$Cases = @('Queue', 'RejectedPin', 'LostResponse', 'Unknown', 'HistoryPaging', 'HistoryReload', 'HistoryFailure'),
+    [ValidateNotNullOrEmpty()][string[]]$Cases,
     [switch]$ListCases,
     [ValidateNotNullOrEmpty()][string]$ReportPath
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$allowed = @('Queue', 'RejectedPin', 'LostResponse', 'Unknown', 'HistoryPaging', 'HistoryReload', 'HistoryFailure')
+$allowed = @(
+    'Queue', 'RejectedPin', 'LostResponse', 'Unknown', 'HistoryPaging', 'HistoryReload', 'HistoryFailure',
+    'JournalInitial', 'JournalRetry', 'JournalPending', 'ReservationTimeout', 'ReservationLeave', 'ReservationLock',
+    'StorageAdd', 'QueuedCleanup', 'RejectedCleanup', 'ObservedCleanup', 'CleanupRead',
+    'StatusTimeout', 'StatusAbsent', 'StatusForeign', 'StatusLeave', 'StatusLock', 'UnknownRefresh', 'PostLeave', 'PostLock'
+)
+if (-not $PSBoundParameters.ContainsKey('Cases')) { $Cases = $allowed }
 if (-not $Cases.Count -or @($Cases | Where-Object { $_ -cnotin $allowed }).Count -or
     @($Cases | Select-Object -Unique).Count -ne $Cases.Count) { throw 'Select unique canonical kitchen reprint cases.' }
 if ($ListCases) { $Cases; return }

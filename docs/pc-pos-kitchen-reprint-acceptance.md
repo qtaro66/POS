@@ -36,7 +36,7 @@ or worker. Read-only SQLite inspection may verify resulting records; all writes
 must go through the Branch API. Sanitized reports contain only case outcomes,
 counts and provenance, never request bodies or fixture PINs.
 
-Run the seven queue and history browser cases with:
+Run all 26 kitchen copy cases with an unused report path.
 
 ```powershell
 pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeKitchenReprint.ps1 -ReportPath .handoff/<exact-branch-directory>/edge-reprint.json
@@ -53,6 +53,18 @@ HistoryPaging, HistoryReload and HistoryFailure use 23 saved fixture copies.
 They check bounded traversal, original requester/approver attribution, plain-text
 reasons, attempt inspection, reload, and rejection of foreign/malformed replies.
 History browsing makes no POST and preserves all copy, audit and business rows.
+
+The [recovery scenarios](architecture/0335-pc-pos-kitchen-reprint-recovery.md)
+add the following checks to the seven original cases.
+
+| Cases | Checks |
+| --- | --- |
+| JournalInitial, JournalRetry, JournalPending | Withhold real read completion. Reread in place. Only an existing intent triggers a status GET. |
+| StorageAdd, ReservationTimeout, ReservationLeave, ReservationLock | Stop before POST on local failure, departure or lock. Require a fresh confirmation before the first copy. |
+| QueuedCleanup, RejectedCleanup, ObservedCleanup, CleanupRead | Fail local deletion or its recovery read. Preserve the known outcome. Recover locally without another POST. |
+| StatusTimeout, StatusLeave, StatusLock | Hold the authenticated GET after a lost reply. Preserve the exact entry through timeout or navigation. Recover with the original ID. |
+| StatusAbsent, StatusForeign, UnknownRefresh | Simulate a 404, changed original job or an interrupted refresh after an Unknown observation. Preserve the pending request or last confirmed result. |
+| PostLeave, PostLock | Leave while the genuine acceptance response is held. Reopen history and verify one saved job, one audit and no second command. |
 
 The existing Test-EdgeCashHistory.ps1 seven-case suite remains the read-only
 history regression. Run both on the final clean commit for handoff provenance.
