@@ -1,75 +1,69 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { boundedRead } from '../shell/systemReadDeadline.ts'
+import { useState, type FormEvent } from 'react'
 import type { createOrderingClient } from '../api/orderingClient.ts'
-import { validateNoticeCopyIntent, type NoticeCopyIntent, type NoticeCopyReceipt, type NoticeCopyTarget } from '../api/noticeReprintContracts.ts'
+import { validateNoticeCopyIntent, type NoticeCopyIntent, type NoticeCopyStatus, type NoticeCopyTarget } from '../api/noticeReprintContracts.ts'
 import { createNoticeCopyJournal } from './noticeReprintJournal.ts'
+import { useTransferCommand, useTransferOwnerKey } from './useTransferCommand.ts'
 
 type Client = ReturnType<typeof createOrderingClient>
-export function NoticeReprint({ client, target, factory }: { client: Client; target: NoticeCopyTarget; factory?: IDBFactory }) {
-  return <NoticeReprintForm key={JSON.stringify([client.noticeReprintScope, target])} client={client} target={target} factory={factory} />
+type Props = { client: Client; target: NoticeCopyTarget; factory?: IDBFactory }
+type Result = Pick<NoticeCopyStatus, 'receipt' | 'status'>
+
+export function NoticeReprint(props: Props) {
+  const owner = useTransferOwnerKey(props.client, props.factory)
+  return <NoticeReprintForm key={JSON.stringify([owner, props.client.noticeReprintScope, props.target])} {...props} />
 }
-function NoticeReprintForm({ client, target, factory }: { client: Client; target: NoticeCopyTarget; factory?: IDBFactory }) {
-  const key = JSON.stringify(target), journal = useMemo(() => createNoticeCopyJournal(client.noticeReprintScope, JSON.parse(key) as NoticeCopyTarget, factory), [client.noticeReprintScope, key, factory])
-  const [view, setView] = useState<{ owner: Client; key: string; loaded: boolean; pending: NoticeCopyIntent | null; receipt?: NoticeCopyReceipt; status?: string; error?: string; busy?: boolean }>()
-  const [reload, setReload] = useState(0)
-  const [reason, setReason] = useState(''), [inspected, setInspected] = useState(false), [risk, setRisk] = useState(false)
-  const generation = useRef(0), abort = useRef<AbortController | null>(null), inFlight = useRef(false)
-  const current = view?.owner === client && view.key === key ? view : undefined
-  useEffect(() => () => { generation.current++; abort.current?.abort() }, [client, key, journal])
-  useEffect(() => {
-    const owner = new AbortController()
-    void boundedRead(owner.signal, journal.load).then(pending => {
-      if (!owner.signal.aborted) setView({ owner: client, key, loaded: true, pending })
-    }).catch(() => {
-      if (!owner.signal.aborted) setView({ owner: client, key, loaded: false, pending: null, error: 'บันทึกกู้สถานะไม่พร้อม จึงยังส่งคำสั่งไม่ได้' })
-    })
-    return () => owner.abort()
-  }, [client, key, journal, reload])
-  async function execute(kind: 'new' | 'retry' | 'read') {
-    if (inFlight.current || !current?.loaded) return
-    inFlight.current = true; const token = ++generation.current, controller = new AbortController(); abort.current = controller
-    let pending = current.pending
-    const active = () => token === generation.current && !controller.signal.aborted
-    try {
-      setView({ ...current, busy: true, error: undefined })
-      if (kind === 'new') {
-        const intent = validateNoticeCopyIntent({ schemaVersion: 1, commandRequestId: crypto.randomUUID(), reason, printerInspected: inspected, duplicateRiskAccepted: risk })
-        await journal.add(intent); pending = intent
-        if (!active()) return
-        setView({ owner: client, key, loaded: true, pending, busy: true })
-      }
-      if (!pending) throw new Error('Missing command')
-      let receipt: NoticeCopyReceipt; let status: string
-      if (kind === 'read') {
-        const { commandRequestId } = pending
-        const result = await boundedRead(controller.signal, signal => client.noticeReprintStatus(commandRequestId, target, signal))
-        if (!active()) return
-        if (result.kind === 'notFound') { setView({ owner: client, key, loaded: true, pending, error: 'ยังไม่พบคำสั่งเดิม ตรวจสถานะหรือส่งคำสั่งเดิมอีกครั้งโดยยืนยันเอง' }); return }
-        receipt = result.value.receipt; status = result.value.status
-      } else { receipt = await client.queueNoticeReprint(target, pending, controller.signal); status = 'PrintQueued' }
-      if (!active()) return
-      await journal.clear(pending.commandRequestId)
-      if (active()) setView({ owner: client, key, loaded: true, pending: null, receipt, status })
-    } catch {
-      if (active()) setView({ owner: client, key, loaded: pending !== null, pending, error: pending ? 'ยังยืนยันผลคำสั่งไม่ได้ กรุณาตรวจคำสั่งเดิมก่อนทำรายการใหม่' : 'บันทึกกู้สถานะไม่พร้อม กรุณาโหลดหน้าใหม่ก่อนส่งคำสั่ง' })
-    } finally { inFlight.current = false; if (active()) setView(previous => previous ? { ...previous, busy: false } : previous) }
-  }
-  function submit(event: FormEvent) { event.preventDefault(); void execute('new') }
+
+function NoticeReprintForm({ client, target, factory }: Props) {
+  const [journal] = useState(() => createNoticeCopyJournal(client.noticeReprintScope, target, factory))
+  const { view, busy, submit, replay, read, reread } = useTransferCommand<NoticeCopyIntent, Result>(journal, {
+    async post(intent, signal) {
+      const receipt = await client.queueNoticeReprint(target, intent, signal)
+      return { receipt, status: 'PrintQueued' }
+    },
+    async lookup(intent, signal) {
+      const response = await client.noticeReprintStatus(intent.commandRequestId, target, signal)
+      return response.kind === 'ok' ? response.value : null
+    },
+  })
   return <section aria-label="พิมพ์สำเนาใบแจ้งย้ายที่ไม่ทราบผล">
     <h4>พิมพ์สำเนาใบแจ้งย้าย</h4><p>ตรวจเครื่องจริงก่อนยืนยัน สำเนาเป็นงานใหม่และอาจซ้ำกับกระดาษเดิม ใช้ผู้ล็อกอินปัจจุบันโดยไม่ต้องกรอก PIN เพิ่ม</p>
-    {current?.error && <p role="alert">{current.error}</p>}
-    {current?.receipt && <p role="status">บันทึกงานสำเนาแล้ว: {current.status} — ยังไม่ยืนยันว่ากระดาษออก</p>}
-    {current && !current.loaded && <button onClick={() => { setView(undefined); setReload(value => value + 1) }}>อ่านคำขอสำเนาอีกครั้ง</button>}
-    {current?.pending && <>
-      <p>มีคำสั่งสำเนาเดิมรอยืนยันผล</p>
-      <button disabled={current.busy} onClick={() => { void execute('read') }}>ตรวจสถานะคำสั่งสำเนาเดิม</button>
-      {!current.receipt && <button disabled={current.busy} onClick={() => { void execute('retry') }}>ส่งคำสั่งสำเนาเดิมอีกครั้ง</button>}
+    {view.kind === 'blocked' && <p role="alert">{view.reason === 'storage' ? 'บันทึกกู้สถานะไม่พร้อม จึงยังส่งคำสั่งไม่ได้' :
+      view.reason === 'save' ? 'บันทึกคำขอสำเนาไม่ได้ ยังไม่ได้ส่งคำสั่ง กรุณาอ่านคำขอในเครื่องอีกครั้ง' :
+        'ตรวจสอบคำขอสำเนาเดิมในเครื่องไม่ได้ จึงไม่ได้ส่งคำสั่ง กรุณาตรวจคำขอในแท็บอื่นแล้วอ่านอีกครั้ง'}</p>}
+    {view.kind === 'saving' && <p role="status">กำลังบันทึกและตรวจสอบคำขอสำเนา</p>}
+    {view.kind === 'resolved' && <>
+      <p role="status">บันทึกงานสำเนาแล้ว: {view.result.status} — ยังไม่ยืนยันว่ากระดาษออก</p>
+      {view.cleanup && !busy && <p role="alert">ยืนยันงานสำเนาแล้ว แต่ยังล้างคำขอในเครื่องไม่ได้ อ่านคำขออีกครั้งโดยไม่ส่งพิมพ์ซ้ำ</p>}
     </>}
-    {!current?.pending && !current?.receipt && <form onSubmit={submit}>
-      <label>เหตุผลพิมพ์สำเนาใบแจ้งย้าย<textarea maxLength={4096} required value={reason} disabled={current?.busy} onChange={event => setReason(event.target.value)} /></label>
-      <label><input type="checkbox" checked={inspected} disabled={current?.busy} onChange={event => setInspected(event.target.checked)} />ตรวจเครื่องพิมพ์จริงแล้ว</label>
-      <label><input type="checkbox" checked={risk} disabled={current?.busy} onChange={event => setRisk(event.target.checked)} />ยอมรับความเสี่ยงที่กระดาษอาจพิมพ์ซ้ำ</label>
-      <button disabled={!current?.loaded || current.busy || !reason.trim() || !inspected || !risk}>ยืนยันสร้างงานสำเนาใหม่</button>
-    </form>}
+    {(view.kind === 'blocked' || (view.kind === 'resolved' && view.cleanup)) &&
+      <button disabled={busy} onClick={reread}>อ่านคำขอสำเนาอีกครั้ง</button>}
+    {view.kind === 'pending' && <>
+      <p>มีคำสั่งสำเนาเดิมรอยืนยันผล</p>
+      <p>คำขอ {view.intent.commandRequestId} · เหตุผล {view.intent.reason}</p>
+      {view.issue && <p role="alert">{view.issue === 'notFound' ? 'ยังไม่พบคำสั่งเดิม ตรวจสถานะหรือส่งคำสั่งเดิมอีกครั้งโดยยืนยันเอง' : 'ยังยืนยันผลคำสั่งไม่ได้ กรุณาตรวจคำสั่งเดิมก่อนทำรายการใหม่'}</p>}
+      <button disabled={busy} onClick={read}>ตรวจสถานะคำสั่งสำเนาเดิม</button>
+      <button disabled={busy} onClick={replay}>ส่งคำสั่งสำเนาเดิมอีกครั้ง</button>
+    </>}
+    {(view.kind === 'ready' || view.kind === 'loading' || (view.kind === 'blocked' && view.reason === 'storage')) &&
+      <NoticeCopyDraft ready={view.kind === 'ready' && !busy} submit={submit} />}
   </section>
+}
+
+function NoticeCopyDraft({ ready, submit }: { ready: boolean; submit: (intent: NoticeCopyIntent) => void }) {
+  const [reason, setReason] = useState(''), [inspected, setInspected] = useState(false), [risk, setRisk] = useState(false)
+  const [invalid, setInvalid] = useState(false)
+  const valid = ready && !!reason.trim() && inspected && risk
+  function confirm(event: FormEvent) {
+    event.preventDefault()
+    if (!valid) return
+    try { submit(validateNoticeCopyIntent({ schemaVersion: 1, commandRequestId: crypto.randomUUID(), reason, printerInspected: inspected, duplicateRiskAccepted: risk })) }
+    catch { setInvalid(true) }
+  }
+  return <form onSubmit={confirm}>
+    {invalid && <p role="alert">สร้างคำขอสำเนาไม่ได้ กรุณาตรวจสอบเหตุผลอีกครั้ง</p>}
+    <label>เหตุผลพิมพ์สำเนาใบแจ้งย้าย<textarea maxLength={4096} required value={reason} onChange={event => { setReason(event.target.value); setInvalid(false) }} /></label>
+    <label><input type="checkbox" checked={inspected} onChange={event => setInspected(event.target.checked)} />ตรวจเครื่องพิมพ์จริงแล้ว</label>
+    <label><input type="checkbox" checked={risk} onChange={event => setRisk(event.target.checked)} />ยอมรับความเสี่ยงที่กระดาษอาจพิมพ์ซ้ำ</label>
+    <button disabled={!valid}>ยืนยันสร้างงานสำเนาใหม่</button>
+  </form>
 }

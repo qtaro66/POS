@@ -29,11 +29,11 @@ describe('notice copy contracts and durable intent', () => {
     const outcomes = await Promise.allSettled([first.add(intent()), second.add({ ...intent(), commandRequestId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' })])
     expect(outcomes.filter(result => result.status === 'fulfilled')).toHaveLength(1)
     const saved = (await first.load())!
-    await expect(first.clear(saved.commandRequestId === commandId ? 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' : commandId)).rejects.toThrow()
+    await expect(first.clear({ ...saved, commandRequestId: saved.commandRequestId === commandId ? 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' : commandId })).rejects.toThrow()
     expect(await createNoticeCopyJournal({ ...scope, employeeId: 'OTHER' }, target, factory).load()).toBeNull()
     expect(await createNoticeCopyJournal(scope, { ...target, printJobId: 'OTHER' }, factory).load()).toBeNull()
     expect(JSON.stringify(saved)).not.toMatch(/pin|credential|token/i)
-    await first.clear(saved.commandRequestId); expect(await second.load()).toBeNull()
+    await first.clear(saved); expect(await second.load()).toBeNull()
   })
   it('sends one authenticated no-PIN POST and keeps status reads separate', async () => {
     const calls: string[] = []

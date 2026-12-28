@@ -9,7 +9,9 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $allowed = @('Flow', 'LostResponse', 'UnsentReplay', 'BranchRestart', 'WholeMoveClose', 'RepeatedMoves', 'StalePreview', 'DuplicateReplay', 'HistoryPaging', 'OnwardTransfer', 'ReturnTransfer', 'OnwardLostResponse', 'OnwardBranchRestart',
     'OpenChoices', 'DestinationChoices', 'OpenLookup', 'OpenAbsent', 'MoveLookup', 'CloseLookup', 'TransferLookup',
-    'TransferHistory', 'TransferDetails', 'TransferFilter', 'NoticeStatus', 'NoticeInspection', 'NoticePages', 'CopyLookup', 'NoticeLock')
+    'TransferHistory', 'TransferDetails', 'TransferFilter', 'NoticeStatus', 'NoticeInspection', 'NoticePages', 'CopyLookup', 'NoticeLock',
+    'StorageAdd', 'ReservationTimeout', 'ReservationLock', 'ReplayTimeout', 'ReplayLock',
+    'PostCleanup', 'LookupCleanup', 'CleanupRead', 'PostLock', 'LookupLock', 'RejectedCleanup')
 if (-not $PSBoundParameters.ContainsKey('Cases')) { $Cases = $allowed }
 if (-not $Cases.Count -or @($Cases | Where-Object { $_ -cnotin $allowed }).Count -or
     @($Cases | Select-Object -Unique).Count -ne $Cases.Count) { throw 'Select unique canonical transfer items cases.' }

@@ -1,18 +1,9 @@
+const recovery = require('./browser-transfer-command-recovery.cjs')
 const { randomUUID } = require('node:crypto')
 
 async function execute({ page, browser, setup, login, api, button, check, rows, fingerprint, result, origin, startHost, stopHost }) {
   const scenario = result.Case, posts = []
-  const journal = () => page.evaluate(() => new Promise((resolve, reject) => {
-    const open = indexedDB.open('pos-notice-copy-recovery', 1)
-    open.onerror = () => reject(new Error('Journal unavailable'))
-    open.onsuccess = () => {
-      const db = open.result, transaction = db.transaction('pending', 'readonly'), request = transaction.objectStore('pending').getAll()
-      let entries
-      request.onsuccess = () => { entries = request.result }
-      transaction.oncomplete = () => { db.close(); resolve(entries) }
-      transaction.onerror = transaction.onabort = () => { db.close(); reject(new Error('Journal unavailable')) }
-    }
-  }))
+  const journal = () => recovery.pending(page, 'pos-notice-copy-recovery')
   const deferred = ['LostResponse', 'UnsentReplay', 'BranchRestart', 'EmployeeIsolation'].includes(scenario)
   result.Phase = 'login'; await login(setup, true)
   page.on('request', request => { if (request.method() === 'POST' && /\/notices\/[^/]+\/reprints$/.test(new URL(request.url()).pathname)) posts.push(request) })
@@ -44,42 +35,52 @@ async function execute({ page, browser, setup, login, api, button, check, rows, 
   result.Phase = 'inspect'; await inspect()
   check(await form().getByLabel('PIN', { exact: true }).count() === 0, 'no-fresh-pin')
   const send = form().getByRole('button', { name: 'ยืนยันสร้างงานสำเนาใหม่', exact: true })
-  check(await send.isDisabled(), 'copy-initially-guarded')
-  await form().getByLabel('เหตุผลพิมพ์สำเนาใบแจ้งย้าย').fill('Inspected synthetic printer')
-  await form().getByLabel('ตรวจเครื่องพิมพ์จริงแล้ว', { exact: true }).check(); check(await send.isDisabled(), 'risk-still-required')
-  await form().getByLabel('ยอมรับความเสี่ยงที่กระดาษอาจพิมพ์ซ้ำ', { exact: true }).check()
-  if (deferred) await page.route('**' + path, async route => {
-    if (scenario !== 'UnsentReplay') { const accepted = await route.fetch(); check(accepted.status() === 200, 'accepted-before-response-loss') }
-    await route.abort('failed')
-  })
-  result.Phase = 'queue'; await send.click()
-  if (deferred) {
-    await page.getByText('ยังยืนยันผลคำสั่งไม่ได้ กรุณาตรวจคำสั่งเดิมก่อนทำรายการใหม่', { exact: true }).waitFor()
-    await page.unroute('**' + path); check(posts.length === 1, 'one-initial-post')
-    const saved = await journal(); check(saved.length === 1 && saved[0].intent.commandRequestId === posts[0].postDataJSON().commandRequestId, 'durable-pending-intent')
-    check(!/"(?:pin|deviceCredential|employeeSessionToken)"/i.test(JSON.stringify(saved)), 'no-persisted-credentials')
-    check(rows('transfer_notice_reprints').length === (scenario === 'UnsentReplay' ? 0 : 1), 'lost-versus-unsent')
-    if (scenario === 'BranchRestart') { result.Phase = 'branch-restart'; await stopHost(); setup = await startHost(); check(!!setup, 'restarted-host') }
-    await page.reload(); await login(scenario === 'EmployeeIsolation' ? { ...setup, pin: '000001' } : setup, false)
-    if (scenario === 'EmployeeIsolation') {
-      result.Phase = 'employee-isolation'
-      check(await button('ตรวจสถานะใบแจ้งย้ายล่าสุด').count() === 0, 'foreign-notice-reference-hidden')
-      const hidden = await api('GET', '/api/v1/ordering/tables/change/notice-reprints/' + posts[0].postDataJSON().commandRequestId)
-      check(hidden?.status === 404, 'foreign-command-owner-hidden')
-      check(JSON.stringify(await journal()) === JSON.stringify(saved), 'foreign-login-preserves-owner-intent')
-      await page.reload(); await login(setup, false)
-    }
-    result.Phase = 'recover'; await inspect(); check(posts.length === 1, 'reload-never-posts')
-    await form().getByRole('button', { name: 'ตรวจสถานะคำสั่งสำเนาเดิม', exact: true }).click()
-    if (scenario === 'UnsentReplay') {
-      await page.getByText('ยังไม่พบคำสั่งเดิม ตรวจสถานะหรือส่งคำสั่งเดิมอีกครั้งโดยยืนยันเอง', { exact: true }).waitFor()
-      check(posts.length === 1 && rows('transfer_notice_reprints').length === 0, '404-keeps-pending-without-post')
-      await form().getByRole('button', { name: 'ส่งคำสั่งสำเนาเดิมอีกครั้ง', exact: true }).click()
-      await page.getByText(/บันทึกงานสำเนาแล้ว:/).waitFor(); check(posts.length === 2, 'explicit-replay-only')
-      check(posts[0].postData() === posts[1].postData(), 'same-saved-request-body')
-    } else { await page.getByText(/บันทึกงานสำเนาแล้ว:/).waitFor(); check(posts.length === 1, 'read-recovers-without-replay') }
-  } else await page.getByText(/บันทึกงานสำเนาแล้ว:/).waitFor()
+  async function prepare() {
+    await send.waitFor()
+    check(await send.isDisabled(), 'copy-initially-guarded')
+    await form().getByLabel('เหตุผลพิมพ์สำเนาใบแจ้งย้าย').fill('Inspected synthetic printer')
+    await form().getByLabel('ตรวจเครื่องพิมพ์จริงแล้ว', { exact: true }).check(); check(await send.isDisabled(), 'risk-still-required')
+    await form().getByLabel('ยอมรับความเสี่ยงที่กระดาษอาจพิมพ์ซ้ำ', { exact: true }).check()
+  }
+  await prepare()
+  if (recovery.cases.includes(scenario)) {
+    await recovery.exercise({ page, origin, button, check, result, rows, fingerprint, path, panel: form, posts, prepare, copy: true,
+      resume: async () => { await login(setup, false); await inspect() } })
+  } else {
+    if (deferred) await page.route('**' + path, async route => {
+      if (scenario !== 'UnsentReplay') { const accepted = await route.fetch(); check(accepted.status() === 200, 'accepted-before-response-loss') }
+      await route.abort('failed')
+    })
+    result.Phase = 'queue'; await send.click()
+    if (deferred) {
+      await page.getByText('ยังยืนยันผลคำสั่งไม่ได้ กรุณาตรวจคำสั่งเดิมก่อนทำรายการใหม่', { exact: true }).waitFor()
+      await page.unroute('**' + path); check(posts.length === 1, 'one-initial-post')
+      const saved = await journal(); check(saved.length === 1 && saved[0].intent.commandRequestId === posts[0].postDataJSON().commandRequestId, 'durable-pending-intent')
+      check(!/"(?:pin|deviceCredential|employeeSessionToken)"/i.test(JSON.stringify(saved)), 'no-persisted-credentials')
+      check(rows('transfer_notice_reprints').length === (scenario === 'UnsentReplay' ? 0 : 1), 'lost-versus-unsent')
+      if (scenario === 'BranchRestart') { result.Phase = 'branch-restart'; await stopHost(); setup = await startHost(); check(!!setup, 'restarted-host') }
+      await page.reload(); await login(scenario === 'EmployeeIsolation' ? { ...setup, pin: '000001' } : setup, false)
+      if (scenario === 'EmployeeIsolation') {
+        result.Phase = 'employee-isolation'
+        check(await button('ตรวจสถานะใบแจ้งย้ายล่าสุด').count() === 0, 'foreign-notice-reference-hidden')
+        const hidden = await api('GET', '/api/v1/ordering/tables/change/notice-reprints/' + posts[0].postDataJSON().commandRequestId)
+        check(hidden?.status === 404, 'foreign-command-owner-hidden')
+        check(JSON.stringify(await journal()) === JSON.stringify(saved), 'foreign-login-preserves-owner-intent')
+        await page.reload(); await login(setup, false)
+      }
+      result.Phase = 'recover'; await inspect(); check(posts.length === 1, 'reload-never-posts')
+      await form().getByRole('button', { name: 'ตรวจสถานะคำสั่งสำเนาเดิม', exact: true }).click()
+      if (scenario === 'UnsentReplay') {
+        await page.getByText('ยังไม่พบคำสั่งเดิม ตรวจสถานะหรือส่งคำสั่งเดิมอีกครั้งโดยยืนยันเอง', { exact: true }).waitFor()
+        check(posts.length === 1 && rows('transfer_notice_reprints').length === 0, '404-keeps-pending-without-post')
+        await form().getByRole('button', { name: 'ส่งคำสั่งสำเนาเดิมอีกครั้ง', exact: true }).click()
+        await page.getByText(/บันทึกงานสำเนาแล้ว:/).waitFor(); check(posts.length === 2, 'explicit-replay-only')
+        check(posts[0].postData() === posts[1].postData(), 'same-saved-request-body')
+      } else { await page.getByText(/บันทึกงานสำเนาแล้ว:/).waitFor(); check(posts.length === 1, 'read-recovers-without-replay') }
+    } else await page.getByText(/บันทึกงานสำเนาแล้ว:/).waitFor()
+  }
   const body = posts[0].postDataJSON()
+  await form().getByRole('button', { name: 'อ่านคำขอสำเนาอีกครั้ง', exact: true }).waitFor({ state: 'detached' })
   check((await journal()).length === 0, 'confirmed-intent-cleared')
   check(Object.keys(body).sort().join(',') === 'commandRequestId,duplicateRiskAccepted,printerInspected,reason,schemaVersion', 'exact-no-pin-contract')
   check(body.printerInspected && body.duplicateRiskAccepted, 'operator-acknowledgements')

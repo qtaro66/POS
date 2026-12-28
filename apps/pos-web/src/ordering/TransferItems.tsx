@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { boundedRead } from '../shell/systemReadDeadline.ts'
+import { useEffect, useRef, useState } from 'react'
+import { useTransferCommand, useTransferOwnerKey } from './useTransferCommand.ts'
 import type { OrderingEntryPort } from './OrderEntryWorkspace.tsx'
 import type { SessionDetail } from '../api/orderingContracts.ts'
 import { TransferItemsRejected, validateTransferItemsRequest, type TransferItemsPreview, type TransferItemsReceipt, type TransferItemsRequest, type TransferItemsTotals } from '../api/transferItemsContracts.ts'
@@ -8,10 +8,18 @@ import { createTransferItemsJournal } from './transferItemsJournal.ts'
 import { TransferNoticeStatus } from './TransferNoticeStatus.tsx'
 import { isTransferNoticeIdentifier } from '../api/transferNoticeContracts.ts'
 
-export function TransferItems({ port, detail, refresh }: { port: OrderingEntryPort; detail: SessionDetail | null; refresh: () => void }) {
-  return <TransferItemsScope key={JSON.stringify(port.client.noticeReprintScope)} port={port} detail={detail} refresh={refresh} />
+type Props = { port: OrderingEntryPort; detail: SessionDetail | null; refresh: () => void }
+type Outcome = { kind: 'accepted'; receipt: TransferItemsReceipt } | { kind: 'rejected' }
+
+export function TransferItems(props: Props) {
+  const owner = useTransferOwnerKey(props.port.client, props.port.factory)
+  return <TransferItemsScope key={JSON.stringify([owner, props.port.client.noticeReprintScope])} {...props} />
 }
-function TransferItemsScope({ port, detail, refresh }: { port: OrderingEntryPort; detail: SessionDetail | null; refresh: () => void }) {
+
+function TransferItemsScope({ port, detail, refresh }: Props) {
+  const { client } = port
+  const [journal] = useState(() => createTransferItemsJournal(client.noticeReprintScope, port.factory))
+  const selection = JSON.stringify([detail?.session.tableSessionId, detail?.session.tableVersion, detail?.session.status, detail?.hasOpenCancellationRequest])
   const scopeKey = 'pos-last-transfer-items:' + JSON.stringify(port.client.noticeReprintScope)
   const [last, setLast] = useState<{ requestId: string; tableSessionId: string } | null>(() => {
     try { const value = JSON.parse(sessionStorage.getItem(scopeKey) ?? 'null'); return value && Object.keys(value).length === 2 && isTransferNoticeIdentifier(value.requestId) && isTransferNoticeIdentifier(value.tableSessionId) ? value : null } catch { return null }
@@ -20,13 +28,50 @@ function TransferItemsScope({ port, detail, refresh }: { port: OrderingEntryPort
   function accepted(receipt: TransferItemsReceipt) {
     const reference = { requestId: receipt.preview.commandRequestId, tableSessionId: receipt.preview.sourceSessionId }
     setLast(reference); try { sessionStorage.setItem(scopeKey, JSON.stringify(reference)); setWarning(false) } catch { setWarning(true) }
-    refresh()
   }
+  const [refreshFailed, setRefreshFailed] = useState(false)
+  const { view, busy, ready, submit, read, replay, reread } = useTransferCommand<TransferItemsRequest, Outcome>(journal, {
+    async post(intent, signal) {
+      try { return { kind: 'accepted', receipt: await client.commitTransferItems(intent, signal) } }
+      catch (failure) {
+        if (failure instanceof TransferItemsRejected) return { kind: 'rejected' }
+        throw failure
+      }
+    },
+    async lookup(intent, signal) {
+      const result = await client.readTransferItems(intent, signal)
+      return result.kind === 'ok' ? { kind: 'accepted', receipt: result.value } : null
+    },
+    resolved(result) {
+      if (result.kind === 'accepted') accepted(result.receipt)
+      try { refresh(); setRefreshFailed(false) } catch { setRefreshFailed(true) }
+    },
+  }, selection)
   return <section aria-label="ย้ายรายการข้ามโต๊ะ">
     <h3>ย้ายรายการข้ามโต๊ะ</h3>
-    <TransferItemsForm key={JSON.stringify([scopeKey, detail?.session.tableSessionId, detail?.session.tableVersion, detail?.session.status])} port={port} detail={detail} accepted={accepted} refresh={refresh} />
+    {view.kind === 'blocked' && <p role="alert">{view.reason === 'storage' ? 'บันทึกกู้คำสั่งไม่พร้อม ยังย้ายรายการไม่ได้' :
+      view.reason === 'save' ? 'บันทึกคำขอย้ายรายการไม่ได้ ยังไม่ได้ส่งคำสั่ง กรุณาอ่านคำขอในเครื่องอีกครั้ง' :
+        'ตรวจสอบคำขอย้ายรายการเดิมในเครื่องไม่ได้ จึงไม่ได้ส่งคำสั่ง กรุณาตรวจคำขอในแท็บอื่นแล้วอ่านอีกครั้ง'}</p>}
+    {view.kind === 'saving' && <p role="status">กำลังบันทึกและตรวจสอบคำขอย้ายรายการ</p>}
+    {view.kind === 'resolved' && <>
+      {view.result.kind === 'accepted'
+        ? <p role="status">ย้ายรายการแล้ว · {view.result.receipt.preview.sourceTableId} → {view.result.receipt.preview.destinationTableId}</p>
+        : <p role="alert">Branch ปฏิเสธการย้าย กรุณาตรวจข้อมูลและแสดงยอดใหม่ก่อนยืนยัน</p>}
+      {view.cleanup && !busy && <p role="alert">ทราบผลจากสาขาแล้ว แต่ยังล้างคำขอในเครื่องไม่ได้ อ่านคำขออีกครั้งโดยไม่ส่งคำสั่งย้ายซ้ำ</p>}
+    </>}
+    {(view.kind === 'blocked' || (view.kind === 'resolved' && view.cleanup)) &&
+      <button disabled={busy} onClick={reread}>อ่านคำขอย้ายรายการอีกครั้ง</button>}
+    {view.kind === 'pending' && <div>
+      <p>คำสั่งย้ายรายการเดิมรอยืนยันผล</p>
+      <p>คำขอ {view.intent.commandRequestId} · เหตุผล {view.intent.reason}</p>
+      {view.issue && <p role="alert">{view.issue === 'notFound' ? 'ยังไม่พบคำสั่งเดิม ยืนยันส่งคำสั่งเดิมซ้ำได้ ห้ามสร้างคำสั่งใหม่แทน' : 'ยังยืนยันผลย้ายรายการไม่ได้ กรุณาตรวจคำสั่งเดิมก่อนทำรายการใหม่'}</p>}
+      <button disabled={busy} onClick={read}>ตรวจผลย้ายรายการเดิม</button>
+      <button disabled={busy} onClick={replay}>ยืนยันส่งคำสั่งย้ายรายการเดิมซ้ำ</button>
+    </div>}
+    {(ready || view.kind === 'loading') && <TransferItemsForm key={selection} client={client} detail={detail} loaded={ready && !busy} submit={submit} />}
+    {refreshFailed && <p role="alert">อ่านข้อมูลโต๊ะล่าสุดไม่ได้ กรุณารีเฟรชข้อมูล</p>}
     {warning && <p role="status">ย้ายรายการแล้ว แต่บันทึกลิงก์ใบแจ้งในเครื่องไม่ได้</p>}
-    {last && <TransferNoticeStatus client={port.client} reference={last} />}
+    {last && <TransferNoticeStatus client={client} reference={last} />}
   </section>
 }
 function Totals({ label, before, after }: { label: string; before: TransferItemsTotals; after: TransferItemsTotals }) {
@@ -34,24 +79,18 @@ function Totals({ label, before, after }: { label: string; before: TransferItems
   return <div><h4>{label}</h4><p>ยอดก่อนย้าย {money(before.amountDue)} → หลังย้าย {money(after.amountDue)} บาท</p>
     <p>ส่วนลดรายการ {money(after.lineDiscountAmount)} · ส่วนลดท้ายบิล {money(after.billDiscountAmount)} · Service Charge {money(after.serviceChargeAmount)} · VAT ในยอด {money(after.vatInclusiveAmount)} · ปรับเศษ {money(after.roundingAdjustment)}</p></div>
 }
-function TransferItemsForm({ port, detail, accepted, refresh }: { port: OrderingEntryPort; detail: SessionDetail | null; accepted: (receipt: TransferItemsReceipt) => void; refresh: () => void }) {
-  const { client } = port, journal = useMemo(() => createTransferItemsJournal(client.noticeReprintScope, port.factory), [client, port.factory])
-  const [pending, setPending] = useState<TransferItemsRequest | null>(null), [loaded, setLoaded] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState('')
-  const [journalFailed, setJournalFailed] = useState(false), [reload, setReload] = useState(0)
+
+function TransferItemsForm({ client, detail, loaded, submit }: {
+  client: OrderingEntryPort['client']; detail: SessionDetail | null; loaded: boolean; submit: (intent: TransferItemsRequest) => void
+}) {
+  const [busy, setBusy] = useState(false), [error, setError] = useState('')
   const [reason, setReason] = useState('')
   const [quantities, setQuantities] = useState<Record<string, string>>({}), [notifications, setNotifications] = useState<Record<string, string>>({})
   const [view, setView] = useState<{ key: string; request: TransferItemsRequest; preview: TransferItemsPreview }>()
-  const generation = useRef(0), abort = useRef<AbortController | null>(null), lock = useRef(false)
-  useEffect(() => () => { generation.current++; abort.current?.abort() }, [client, journal, detail?.session.tableSessionId, detail?.session.status])
-  useEffect(() => {
-    const owner = new AbortController()
-    void boundedRead(owner.signal, journal.load).then(value => {
-      if (!owner.signal.aborted) { setPending(value); setLoaded(true) }
-    }).catch(() => { if (!owner.signal.aborted) setJournalFailed(true) })
-    return () => owner.abort()
-  }, [journal, reload])
+  const previewRequest = useRef<AbortController | null>(null)
+  useEffect(() => () => { previewRequest.current?.abort() }, [])
   const source = detail?.session.status === 'Ordering' ? detail.session.tableSessionId : null
-  const destinations = useTableChoices(client.activeTables, loaded && !pending ? source : null)
+  const destinations = useTableChoices(client.activeTables, loaded ? source : null)
   const { value: result, destination } = destinations
   const tables = result?.kind === 'ok' ? result.value.sessions.filter(table =>
     table.status === 'Ordering' && table.tableSessionId !== source) : []
@@ -60,62 +99,41 @@ function TransferItemsForm({ port, detail, accepted, refresh }: { port: Ordering
   const selected = lines.filter(line => Number(quantities[line.orderLineId] ?? '0') > 0).map(line => ({ orderLineId: line.orderLineId, quantity: Number(quantities[line.orderLineId]), notifyQuantity: line.productionStationId == null ? 0 : Number(notifications[line.orderLineId] ?? quantities[line.orderLineId]) }))
   const key = JSON.stringify([detail?.session, destination, target?.tableVersion, reason.trim(), quantities, notifications])
   const confirmed = view?.key === key ? view : undefined
-  const valid = loaded && !busy && !pending && detail?.session.status === 'Ordering' && !detail.hasOpenCancellationRequest && target && reason.trim() && selected.length > 0 && lines.every(line => line.productionStationId !== undefined) &&
+  const valid = loaded && !busy && detail?.session.status === 'Ordering' && !detail.hasOpenCancellationRequest && target && reason.trim() && selected.length > 0 && lines.every(line => line.productionStationId !== undefined) &&
     lines.every(line => /^\d+$/.test(quantities[line.orderLineId] ?? '0') && Number(quantities[line.orderLineId] ?? 0) <= line.activeQuantity) && selected.every(item => /^\d+$/.test(notifications[item.orderLineId] ?? quantities[item.orderLineId] ?? '0') && Number.isSafeInteger(item.quantity) && Number.isSafeInteger(item.notifyQuantity) && item.notifyQuantity >= 0 && item.notifyQuantity <= item.quantity)
-  async function run(mode: 'preview' | 'commit' | 'read' | 'replay') {
-    if (lock.current || !loaded) return
-    lock.current = true; setBusy(true); setError(''); const epoch = ++generation.current, cancel = new AbortController(); abort.current = cancel
-    const active = () => epoch === generation.current && !cancel.signal.aborted
-    let intent = pending
+  async function showPreview() {
+    if (!valid || !detail || !target || previewRequest.current) return
+    const owner = new AbortController()
+    previewRequest.current = owner
+    setBusy(true); setView(undefined); setError('')
     try {
-      if (mode === 'preview') {
-        if (!valid || !detail || !target) return
-        const request = validateTransferItemsRequest({ schemaVersion: 1, commandRequestId: crypto.randomUUID(), sourceSessionId: detail.session.tableSessionId, sourceVersion: detail.session.tableVersion,
-          destinationSessionId: target.tableSessionId, destinationVersion: target.tableVersion, reason: reason.trim(), items: selected, previewToken: null })
-        const preview = await client.previewTransferItems(request, cancel.signal)
-        if (active()) setView({ key, request: { ...request, previewToken: preview.previewToken }, preview }); return
-      }
-      if (mode === 'commit') { if (!confirmed || !valid) return; await journal.add(confirmed.request); intent = confirmed.request; if (!active()) return; setPending(intent) }
-      if (!intent) return
-      let receipt: TransferItemsReceipt
-      if (mode === 'read') {
-        const original = intent
-        const result = await boundedRead(cancel.signal, signal => client.readTransferItems(original, signal))
-        if (!active()) return
-        if (result.kind === 'notFound') { setError('ยังไม่พบคำสั่งเดิม ยืนยันส่งคำสั่งเดิมซ้ำได้ ห้ามสร้างคำสั่งใหม่แทน'); return }
-        receipt = result.value
-      } else receipt = await client.commitTransferItems(intent, cancel.signal)
-      if (!active()) return
-      await journal.clear(intent.commandRequestId); if (active()) { setPending(null); setView(undefined); accepted(receipt) }
-    } catch (failure) {
-      if (active()) {
-        if (failure instanceof TransferItemsRejected && intent) {
-          try { await journal.clear(intent.commandRequestId); if (active()) { setPending(null); setView(undefined); setError('Branch ปฏิเสธการย้าย กรุณาตรวจข้อมูลและแสดงยอดใหม่ก่อนยืนยัน'); refresh() } }
-          catch { if (active()) setError('ยังเก็บคำสั่งเดิมไว้ กรุณาตรวจสถานะอีกครั้ง') }
-        } else { if (intent) setError('ยังยืนยันผลย้ายรายการไม่ได้ กรุณาตรวจคำสั่งเดิมก่อนทำรายการใหม่'); else { setLoaded(false); setError('แสดงยอดหรือบันทึกคำสั่งไม่ได้ กรุณาโหลดใหม่') } }
-      }
-    } finally { lock.current = false; if (active()) setBusy(false) }
+      const request = validateTransferItemsRequest({ schemaVersion: 1, commandRequestId: crypto.randomUUID(), sourceSessionId: detail.session.tableSessionId, sourceVersion: detail.session.tableVersion,
+        destinationSessionId: target.tableSessionId, destinationVersion: target.tableVersion, reason: reason.trim(), items: selected, previewToken: null })
+      const preview = await client.previewTransferItems(request, owner.signal)
+      if (!owner.signal.aborted) setView({ key, request: validateTransferItemsRequest({ ...request, previewToken: preview.previewToken }), preview })
+    } catch {
+      if (!owner.signal.aborted) setError('แสดงยอดไม่ได้ กรุณาตรวจข้อมูลและแสดงยอดใหม่อีกครั้ง')
+    } finally {
+      previewRequest.current = null
+      if (!owner.signal.aborted) setBusy(false)
+    }
   }
   return <>
-    {journalFailed && <><p role="alert">บันทึกกู้คำสั่งไม่พร้อม ยังย้ายรายการไม่ได้</p>
-      <button onClick={() => { setJournalFailed(false); setReload(value => value + 1) }}>อ่านคำขอย้ายรายการอีกครั้ง</button></>}
     {error && <p role="alert">{error}</p>}
-    {pending ? <div><p>คำสั่งย้ายรายการเดิมรอยืนยันผล</p><button disabled={busy} onClick={() => { void run('read') }}>ตรวจผลย้ายรายการเดิม</button><button disabled={busy} onClick={() => { void run('replay') }}>ยืนยันส่งคำสั่งย้ายรายการเดิมซ้ำ</button></div> : <>
-      {!detail || detail.session.status !== 'Ordering' ? <p>เลือกโต๊ะที่กำลังสั่งเพื่อย้ายรายการ</p> : <>
-        {result !== undefined && result?.kind !== 'ok' && <><p role="alert">อ่านโต๊ะปลายทางไม่ได้ กรุณาโหลดใหม่</p>
-          <button onClick={destinations.refresh}>อ่านโต๊ะรับรายการอีกครั้ง</button></>}
-        <label>โต๊ะรับรายการ<select disabled={busy || result?.kind !== 'ok'} value={destination} onChange={event => destinations.select(event.target.value)}><option value="">เลือกโต๊ะที่เปิดอยู่</option>{tables.map(table => <option key={table.tableSessionId} value={table.tableSessionId}>{table.tableId}</option>)}</select></label>
-        <label>เหตุผลย้ายรายการ<input maxLength={500} disabled={busy} value={reason} onChange={event => setReason(event.target.value)} /></label>
-        {lines.map((line, index) => <fieldset key={line.orderLineId} disabled={busy}><legend>{line.displayName} · คงเหลือ {line.activeQuantity}</legend>
-          <label>จำนวนย้ายรายการ {index + 1}<input type="number" min={0} max={line.activeQuantity} step={1} value={quantities[line.orderLineId] ?? '0'} onChange={event => { setQuantities(values => ({ ...values, [line.orderLineId]: event.target.value })); setNotifications(values => { const next = { ...values }; delete next[line.orderLineId]; return next }) }} /></label>
-          {line.productionStationId != null && <label>จำนวนแจ้งสถานีรายการ {index + 1}<input type="number" min={0} max={Number(quantities[line.orderLineId] ?? 0)} step={1} value={notifications[line.orderLineId] ?? quantities[line.orderLineId] ?? '0'} onChange={event => setNotifications(values => ({ ...values, [line.orderLineId]: event.target.value }))} /></label>}
-        </fieldset>)}
-        <button disabled={!valid} onClick={() => { void run('preview') }}>แสดงยอดทั้งสองโต๊ะก่อนย้าย</button>
-        {confirmed && <section aria-label="ยืนยันยอดย้ายรายการ"><Totals label={'ต้นทาง ' + confirmed.preview.sourceTableId} before={confirmed.preview.sourceBefore} after={confirmed.preview.sourceAfter} /><Totals label={'ปลายทาง ' + confirmed.preview.destinationTableId} before={confirmed.preview.destinationBefore} after={confirmed.preview.destinationAfter} />
-          {confirmed.preview.lines.map(line => <p key={line.sourceOrderLineId}>{line.displayName}: ย้าย {line.movedQuantity} · เหลือ {line.remainingQuantity}</p>)}
-          <p>ส่วนลดท้ายบิลอยู่กับโต๊ะเดิม ย้ายหมดไม่ปิดโต๊ะต้นทางอัตโนมัติ</p><button disabled={!valid} onClick={() => { void run('commit') }}>ยืนยันย้ายรายการตามยอดนี้</button>
-        </section>}
-      </>}
+    {!detail || detail.session.status !== 'Ordering' ? <p>เลือกโต๊ะที่กำลังสั่งเพื่อย้ายรายการ</p> : <>
+      {result !== undefined && result?.kind !== 'ok' && <><p role="alert">อ่านโต๊ะปลายทางไม่ได้ กรุณาโหลดใหม่</p>
+        <button onClick={destinations.refresh}>อ่านโต๊ะรับรายการอีกครั้ง</button></>}
+      <label>โต๊ะรับรายการ<select disabled={busy || result?.kind !== 'ok'} value={destination} onChange={event => destinations.select(event.target.value)}><option value="">เลือกโต๊ะที่เปิดอยู่</option>{tables.map(table => <option key={table.tableSessionId} value={table.tableSessionId}>{table.tableId}</option>)}</select></label>
+      <label>เหตุผลย้ายรายการ<input maxLength={500} disabled={busy} value={reason} onChange={event => setReason(event.target.value)} /></label>
+      {lines.map((line, index) => <fieldset key={line.orderLineId} disabled={busy}><legend>{line.displayName} · คงเหลือ {line.activeQuantity}</legend>
+        <label>จำนวนย้ายรายการ {index + 1}<input type="number" min={0} max={line.activeQuantity} step={1} value={quantities[line.orderLineId] ?? '0'} onChange={event => { setQuantities(values => ({ ...values, [line.orderLineId]: event.target.value })); setNotifications(values => { const next = { ...values }; delete next[line.orderLineId]; return next }) }} /></label>
+        {line.productionStationId != null && <label>จำนวนแจ้งสถานีรายการ {index + 1}<input type="number" min={0} max={Number(quantities[line.orderLineId] ?? 0)} step={1} value={notifications[line.orderLineId] ?? quantities[line.orderLineId] ?? '0'} onChange={event => setNotifications(values => ({ ...values, [line.orderLineId]: event.target.value }))} /></label>}
+      </fieldset>)}
+      <button disabled={!valid} onClick={() => { void showPreview() }}>แสดงยอดทั้งสองโต๊ะก่อนย้าย</button>
+      {confirmed && <section aria-label="ยืนยันยอดย้ายรายการ"><Totals label={'ต้นทาง ' + confirmed.preview.sourceTableId} before={confirmed.preview.sourceBefore} after={confirmed.preview.sourceAfter} /><Totals label={'ปลายทาง ' + confirmed.preview.destinationTableId} before={confirmed.preview.destinationBefore} after={confirmed.preview.destinationAfter} />
+        {confirmed.preview.lines.map(line => <p key={line.sourceOrderLineId}>{line.displayName}: ย้าย {line.movedQuantity} · เหลือ {line.remainingQuantity}</p>)}
+        <p>ส่วนลดท้ายบิลอยู่กับโต๊ะเดิม ย้ายหมดไม่ปิดโต๊ะต้นทางอัตโนมัติ</p><button disabled={!valid} onClick={() => { if (valid && !previewRequest.current) submit(confirmed.request) }}>ยืนยันย้ายรายการตามยอดนี้</button>
+      </section>}
     </>}
   </>
 }

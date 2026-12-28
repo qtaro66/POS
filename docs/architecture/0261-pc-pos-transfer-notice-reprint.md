@@ -23,11 +23,12 @@ contract. Original status excludes copies so existing strict station uniqueness
 stays compatible; copy inspection/attempt history use its new ID.
 
 The UI is an explicit operator-confirmed action from Unknown inspection. Its
-IndexedDB journal commits a full bounded non-secret intent before POST; competing
-tabs cannot replace pending intent, and clears compare the command UUID. Pending
-intent survives lost responses/reload. GET is manual and owner-scoped; explicit
-POST replay uses the same saved UUID/body. No automatic replay/new-copy loop is
-introduced. Actor/target isolation and abort/generation guards protect view state.
+IndexedDB journal commits the full bounded intent before POST. Competing
+tabs cannot replace it by adding another entry. The PC checks the entire
+command before sending and inside the transaction that clears it. Pending
+intent survives lost responses and reloads. GET is manual and owner-scoped.
+Explicit replay uses the same saved UUID and body. A failed local delete
+keeps the verified outcome visible. See [local recovery and lock behavior](0336-pc-pos-transfer-command-recovery.md).
 No PIN input or PIN persistence is introduced. This is a declaration of physical
 inspection and risk acceptance, not hardware attestation or paper completion.
 
