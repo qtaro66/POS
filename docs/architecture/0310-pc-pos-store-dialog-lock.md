@@ -73,3 +73,6 @@ separate from remote CI/CodeQL. D21.3 approval is required before Antigravity me
 lifecycle/security UI integration. No API/wire/schema/migration, financial/PIN/
 permission/recovery policy, dependency, CI budget or auto-lock default changes.
 Back Office/Stock, browser-native confirm replacement and hardware are separate.
+
+The [expanded store and shift suite](0334-pc-pos-store-shift-read-recovery.md)
+retains these 14 cases and adds 19 cases for interrupted reads and recovery.

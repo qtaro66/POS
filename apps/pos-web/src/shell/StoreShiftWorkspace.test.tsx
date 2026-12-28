@@ -172,7 +172,7 @@ it('recovers a saved command after reload by checking its durable result and rea
   await screen.findByRole('button', { name: 'ตรวจสอบผลคำขอ' })
   fireEvent.click(screen.getByRole('button', { name: 'ตรวจสอบผลคำขอ' }))
   await screen.findByRole('button', { name: 'เปิดร้าน' })
-  expect(status).toHaveBeenCalledWith(saved)
+  expect(status).toHaveBeenCalledWith(saved, expect.any(AbortSignal))
   expect(command).not.toHaveBeenCalled()
   expect(read).toHaveBeenCalledTimes(2)
   expect(screen.getByText('ร้านปิด')).toBeTruthy()
@@ -281,7 +281,7 @@ it('exposes recovery actions from the normal store-and-shift page', async () => 
   await screen.findByRole('button', { name: 'ตรวจสอบผลคำขอ' })
   expect(screen.getByRole('button', { name: 'ยกเลิกคำขอที่ยังไม่บันทึก' })).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'ตรวจสอบผลคำขอ' }))
-  await waitFor(() => expect(status).toHaveBeenCalledWith(saved))
+  await waitFor(() => expect(status).toHaveBeenCalledWith(saved, expect.any(AbortSignal)))
 })
 
 it('shows the specific partial-payment table and permits correction after a definite closing rejection', async () => {

@@ -1111,12 +1111,12 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
       try { return { kind: 'ok', value: parseStoreLifecycle(result.body) } }
       catch { return { kind: 'unavailable', reason: 'protocol' } }
     },
-    async storeLifecycleRequestStatus(command: StoreLifecycleCommand) {
+    async storeLifecycleRequestStatus(command: StoreLifecycleCommand, signal?: AbortSignal) {
       const query = new URLSearchParams({
         storeSessionId: command.storeSessionId, shiftId: command.shiftId, operation: command.operation,
       })
       if (command.cashAmount !== null) query.set('cashAmount', String(command.cashAmount))
-      const result = await request('/store-lifecycle/requests/' + encodeURIComponent(command.requestId) + '?' + query, 'GET')
+      const result = await request('/store-lifecycle/requests/' + encodeURIComponent(command.requestId) + '?' + query, 'GET', undefined, signal)
       if ('status' in result && result.status === 200) {
         try { return { status: 200, body: parseStoreLifecycleRecovery(result.body, command) } }
         catch { return { reason: 'protocol' as const } }

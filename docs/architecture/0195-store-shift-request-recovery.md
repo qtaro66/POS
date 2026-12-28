@@ -25,3 +25,7 @@ Schema migration and request-retirement behavior require D21.3 review before
 merge. Regression evidence must include execution/retirement races, late
 requests, restart, cross-Branch and cross-terminal attempts, unchanged completed
 closings, PIN omission, reload recovery and the normal workspace entry point.
+
+[Store and shift read recovery](0334-pc-pos-store-shift-read-recovery.md)
+explains local request checks, cleanup failures and the separate read of
+current Branch state after a confirmed outcome.

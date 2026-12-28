@@ -21,3 +21,6 @@ This workspace establishes lifecycle operations. Full D18.9 payment-channel
 summaries, elapsed shift time, shift timeline and report navigation require
 additional read models. Production settlement linkage and Central lifecycle
 events remain integration tasks.
+
+See [store and shift read recovery](0334-pc-pos-store-shift-read-recovery.md)
+for current-state refresh and the handling of stalled lookups.

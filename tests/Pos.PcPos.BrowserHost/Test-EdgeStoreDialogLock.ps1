@@ -1,15 +1,15 @@
 [CmdletBinding()]
 param(
-    [ValidateNotNullOrEmpty()][string[]]$Cases = @('OpenStore', 'OpenShift', 'CloseShift', 'CloseStore', 'PendingRetry', 'Retire', 'BusyCommand', 'BusyRetire', 'Recorded', 'RecordedLoading', 'SameEmployee', 'OtherEmployee', 'BranchRestart', 'Privacy'),
+    [ValidateNotNullOrEmpty()][string[]]$Cases = @('OpenStore', 'OpenShift', 'CloseShift', 'CloseStore', 'PendingRetry', 'Retire', 'BusyCommand', 'BusyRetire', 'Recorded', 'RecordedLoading', 'SameEmployee', 'OtherEmployee', 'BranchRestart', 'Privacy', 'CurrentInitial', 'CurrentRefresh', 'CurrentReplace', 'CurrentLock', 'CurrentLeave', 'PendingCompleted', 'PendingAbsent', 'PendingRetired', 'PendingLock', 'PendingLeave', 'PendingRestart', 'FollowCompleted', 'FollowRetired', 'FollowReplay', 'FollowRetire', 'FollowCommitted', 'FollowLock', 'JournalUnavailable', 'JournalCleanup'),
     [switch]$ListCases,
     [ValidateNotNullOrEmpty()][string]$ReportPath
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$allowed = @('OpenStore', 'OpenShift', 'CloseShift', 'CloseStore', 'PendingRetry', 'Retire', 'BusyCommand', 'BusyRetire', 'Recorded', 'RecordedLoading', 'SameEmployee', 'OtherEmployee', 'BranchRestart', 'Privacy')
+$allowed = @('OpenStore', 'OpenShift', 'CloseShift', 'CloseStore', 'PendingRetry', 'Retire', 'BusyCommand', 'BusyRetire', 'Recorded', 'RecordedLoading', 'SameEmployee', 'OtherEmployee', 'BranchRestart', 'Privacy', 'CurrentInitial', 'CurrentRefresh', 'CurrentReplace', 'CurrentLock', 'CurrentLeave', 'PendingCompleted', 'PendingAbsent', 'PendingRetired', 'PendingLock', 'PendingLeave', 'PendingRestart', 'FollowCompleted', 'FollowRetired', 'FollowReplay', 'FollowRetire', 'FollowCommitted', 'FollowLock', 'JournalUnavailable', 'JournalCleanup')
 if (-not $Cases.Count -or @($Cases | Where-Object { $_ -cnotin $allowed }).Count -or
-    @($Cases | Select-Object -Unique).Count -ne $Cases.Count) { throw 'Select unique canonical store dialog lock cases.' }
+    @($Cases | Select-Object -Unique).Count -ne $Cases.Count) { throw 'Select unique canonical store dialog and read recovery cases.' }
 if ($ListCases) { $Cases; return }
 Import-Module (Join-Path $PSScriptRoot 'CashHistoryAcceptance.psm1') -Force
 $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))

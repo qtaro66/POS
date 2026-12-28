@@ -85,3 +85,7 @@ backend/API/schema/migration/dependency/CI change or hardware contact. This does
 not complete all D18.10 health/backup or device certification. Antigravity owns
 push/PR/required CI/approved merge; D21.3 explicit payment/security approval is
 required before merging these financial-observation lifecycle changes.
+
+The [store and shift workspace](0334-pc-pos-store-shift-read-recovery.md)
+also bounds current state and pending request reads independently of this
+report and timeline evidence.
