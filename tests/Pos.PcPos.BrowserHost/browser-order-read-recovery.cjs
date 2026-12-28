@@ -159,7 +159,7 @@ function createReadProbe({ page, origin, button, result, check, fingerprint }) {
     check(rows('order_lines').length === 1 && rows('draft_price_consumptions').length === 1 && posts.length === 1, 'one-order-one-price-consumption')
   }
 
-  return { order, pendingPrice, head, acceptedOrder }
+  return { hold, order, pendingPrice, head, acceptedOrder }
 }
 
 module.exports = { createReadProbe, orderCases }

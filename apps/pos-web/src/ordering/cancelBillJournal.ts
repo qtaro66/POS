@@ -28,6 +28,20 @@ export function createCancelBillJournal(scope: NoticeCopyScope, factory: IDBFact
       const intent = validateCancelBillCommand(value)
       await transact<void>('readwrite', store => { const request = store.get(key); request.onsuccess = () => { if (request.result !== undefined) store.transaction.abort(); else store.add({ version: 1, scopeKey: key, intent }, key) } })
     },
-    async clear(id: string) { await transact<void>('readwrite', store => { const request = store.get(key); request.onsuccess = () => { try { const intent = read(request.result); if (intent && intent.commandRequestId !== id) throw new Error('Different bill cancellation'); store.delete(key) } catch { store.transaction.abort() } } }) },
+    async clear(id: string, expected?: CancelBillCommand) {
+      await transact<void>('readwrite', store => {
+        const request = store.get(key)
+        request.onsuccess = () => {
+          try {
+            const intent = read(request.result)
+            if (intent && (intent.commandRequestId !== id || expected && JSON.stringify(intent) !== JSON.stringify(expected))) {
+              store.transaction.abort()
+              return
+            }
+            store.delete(key)
+          } catch { store.transaction.abort() }
+        }
+      })
+    },
   }
 }

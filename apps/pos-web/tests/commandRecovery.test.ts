@@ -240,3 +240,78 @@ test('resolved entries remain visible across reload and are freshly checked befo
   assert.equal((await recovery.retry('REQUEST-01')).result.kind, 'unavailable')
   assert.equal(next.calls.length, 1)
 })
+
+test('leaving a payment confirmation during local staging keeps the original for lookup and never starts the POST', async () => {
+  const h = harness(), store = createCommandJournal(new IDBFactory()), view = new AbortController()
+  const original = h.client.prepareCancelPaymentRequest('SESSION-01', 2)
+  const staged = h.client.snapshot(original)
+  const recovery = createCommandRecovery(h.client, {
+    ...store,
+    async add(value) {
+      const saved = await store.add(value)
+      view.abort()
+      return saved
+    },
+  })
+  await assert.rejects(recovery.send(original, undefined, view.signal), { name: 'AbortError' })
+  assert.deepEqual(await recovery.list(), [{ command: staged, state: 'pending' }])
+  assert.deepEqual(h.calls, [])
+})
+
+test('a checked payment snapshot cannot finalize a different resolved command with the same request ID', async () => {
+  const first = harness(), other = harness(), store = createCommandJournal(new IDBFactory())
+  const original = first.client.snapshot(first.client.prepareCancelPaymentRequest('SESSION-01', 2))
+  const current = other.client.snapshot(other.client.prepareCancelPaymentRequest('SESSION-01', 4))
+  await store.add(current)
+  await store.resolve(current)
+  const recovery = createCommandRecovery(first.client, store)
+  await assert.rejects(recovery.finalize(original))
+  assert.deepEqual(await recovery.list(), [{ command: current, state: 'resolved' }])
+  assert.deepEqual(first.calls, [])
+})
+
+test('payment finalization checks the displayed snapshot inside the delete transaction without a second detached load', async () => {
+  const h = harness(), store = createCommandJournal(new IDBFactory())
+  const original = h.client.snapshot(h.client.prepareCancelPaymentRequest('SESSION-01', 2))
+  await store.add(original)
+  await store.resolve(original)
+  const recovery = createCommandRecovery(h.client, { ...store, load: async () => { throw new Error('unexpected read') } })
+  await recovery.finalize(original)
+  assert.deepEqual(await recovery.list(), [])
+  assert.deepEqual(h.calls, [])
+})
+
+test('a payment resolved in another tab during a missing status lookup cannot be retried', async () => {
+  const h = harness([missing()]), store = createCommandJournal(new IDBFactory())
+  const original = h.client.snapshot(h.client.prepareCancelPaymentRequest('SESSION-01', 2))
+  await store.add(original)
+  let reads = 0
+  const recovery = createCommandRecovery(h.client, {
+    ...store,
+    async load(scope, id) {
+      if (++reads === 2) await store.resolve(original)
+      return store.load(scope, id)
+    },
+  })
+  await assert.rejects(recovery.retry(original), /already resolved/)
+  assert.deepEqual(h.calls.map(call => call.init.method), ['GET'])
+  assert.deepEqual(await recovery.list(), [{ command: original, state: 'resolved' }])
+})
+
+test('the payment retry owner can retire the final journal read before a late completion', async () => {
+  const h = harness([missing()]), store = createCommandJournal(new IDBFactory()), owner = new AbortController()
+  const original = h.client.snapshot(h.client.prepareCancelPaymentRequest('SESSION-01', 2))
+  await store.add(original)
+  let reads = 0
+  const recovery = createCommandRecovery(h.client, {
+    ...store,
+    async load(scope, id) {
+      const row = await store.load(scope, id)
+      if (++reads === 2) owner.abort()
+      return row
+    },
+  })
+  await assert.rejects(recovery.retry(original, undefined, owner.signal), { name: 'AbortError' })
+  assert.deepEqual(h.calls.map(call => call.init.method), ['GET'])
+  assert.deepEqual(await recovery.list(), [{ command: original, state: 'pending' }])
+})

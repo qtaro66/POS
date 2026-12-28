@@ -23,3 +23,6 @@ records final-commit provenance. Full clean repository verification is still
 mandatory; browser evidence is an additional local check, not a CI prerequisite
 requiring Edge everywhere. D21.3 approval is required before merge for payment,
 security and printing acceptance evidence. Physical hardware remains deferred.
+
+The [cancellation recovery matrix](0333-pc-pos-cancellation-read-recovery.md)
+adds delayed lookups, screen locks and interrupted journal reads to this flow.

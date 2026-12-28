@@ -10,7 +10,7 @@ export function useAdjustmentFormKey({ client, factory }: OrderingEntryPort, det
   return JSON.stringify([owner.revision, detail?.session.tableSessionId, detail?.session.tableVersion, detail?.session.status])
 }
 
-type Journal<T> = { load: () => Promise<T | null>; add: (command: T) => Promise<void>; clear: (id: string) => Promise<void> }
+type Journal<T> = { load: () => Promise<T | null>; add: (command: T) => Promise<void>; clear: (id: string, expected?: T) => Promise<void> }
 
 /** One form owns its pending request and the lifetime of its current action. Only reads get a deadline. */
 export function useAdjustmentJournal<T>(journal: Journal<T>) {
@@ -60,11 +60,19 @@ export function useAdjustmentJournal<T>(journal: Journal<T>) {
     signal.throwIfAborted()
     setPending(intent)
   }
-  async function clear(id: string, signal: AbortSignal) {
+  // A tab can replace a saved intent between a status check and an explicit PIN retry.
+  async function verifyPending(expected: T, signal: AbortSignal) {
+    const current = await boundedRead(signal, journal.load).catch(() => null)
     signal.throwIfAborted()
-    await journal.clear(id)
+    if (current && JSON.stringify(current) === JSON.stringify(expected)) return true
+    setPhase('failed')
+    return false
+  }
+  async function clear(id: string, signal: AbortSignal, expected?: T) {
+    signal.throwIfAborted()
+    await journal.clear(id, expected)
     signal.throwIfAborted()
     setPending(null)
   }
-  return { loaded: phase === 'ready', failed: phase === 'failed', pending, busy, reload, begin, finish, reserve, clear }
+  return { loaded: phase === 'ready', failed: phase === 'failed', pending, busy, reload, begin, finish, reserve, clear, verifyPending }
 }
