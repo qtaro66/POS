@@ -9,7 +9,8 @@ const { realpath, lstat, rm } = require('node:fs/promises')
 const { once } = require('node:events')
 const tableReads = require('./browser-table-read-recovery.cjs')
 const chainCases = ['OnwardTransfer', 'ReturnTransfer', 'OnwardLostResponse', 'OnwardBranchRestart']
-const cases = ['Flow', 'LostResponse', 'UnsentReplay', 'BranchRestart', 'WholeMoveClose', 'RepeatedMoves', 'StalePreview', 'DuplicateReplay', 'HistoryPaging', ...chainCases, ...tableReads.cases]
+const cases = ['Flow', 'LostResponse', 'UnsentReplay', 'BranchRestart', 'WholeMoveClose', 'RepeatedMoves', 'StalePreview', 'DuplicateReplay', 'HistoryPaging', ...chainCases, ...tableReads.cases,
+  ...require('./browser-transfer-command-recovery.cjs').cases, 'RejectedCleanup']
 const origin = 'https://127.0.0.1:17443'
 async function bounded(promise) {
   let timer

@@ -7,7 +7,8 @@ const { tmpdir } = require('node:os')
 const { existsSync } = require('node:fs')
 const { realpath, lstat, rm } = require('node:fs/promises')
 const { once } = require('node:events')
-const cases = ['Flow', 'LostResponse', 'UnsentReplay', 'BranchRestart', 'EmployeeIsolation', 'TwoTerminalReplay', 'HistoryPaging', 'ReadFailure']
+const cases = ['Flow', 'LostResponse', 'UnsentReplay', 'BranchRestart', 'EmployeeIsolation', 'TwoTerminalReplay', 'HistoryPaging', 'ReadFailure',
+  ...require('./browser-transfer-command-recovery.cjs').cases]
 const origin = 'https://127.0.0.1:17443'
 async function bounded(promise) {
   let timer
@@ -21,7 +22,7 @@ async function run(dist, caseName) {
   const errors = [], external = []
   function check(value, phase) { try { assert.ok(value) } catch { result.Phase = phase; throw new Error(phase) } result.Assertions++ }
   function read(action) {
-    const { DatabaseSync } = require('node:sqlite'), db = new DatabaseSync(join(directory, 'branch.db'), { readOnly: true })
+    const { DatabaseSync } = require('node:sqlite'), db = new DatabaseSync(join(directory, 'branch.db'), { readOnly: true, timeout: 5000 })
     try { return action(db) } finally { db.close() }
   }
   function fingerprint() {
@@ -71,7 +72,12 @@ async function run(dist, caseName) {
       check(!errors.length && !external.length, 'isolated-browser')
     }
     await Promise.race([execute(), new Promise((_, reject) => { watchdog = setTimeout(() => reject(new Error()), 180000) })])
-  } catch { result.State = 'Failed'; process.exitCode = 1 }
+  } catch (error) {
+    if (error?.name === 'TimeoutError') result.Phase += '-timeout'
+    else if (error?.message?.includes('strict mode violation')) result.Phase += '-ambiguous'
+    else if (error?.code === 'ERR_SQLITE_ERROR') result.Phase += '-sqlite'
+    result.State = 'Failed'; process.exitCode = 1
+  }
   finally {
     clearTimeout(watchdog)
     try { await browser?.close(); await stopHost() } catch { result.State = 'Failed'; result.Phase = 'process-cleanup'; process.exitCode = 1 }

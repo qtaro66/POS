@@ -42,11 +42,11 @@ describe('transfer items strict contracts and durable journal', () => {
     const outcomes = await Promise.allSettled([first.add(intent), second.add({ ...intent, commandRequestId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' })])
     expect(outcomes.filter(value => value.status === 'fulfilled')).toHaveLength(1)
     const saved = (await first.load())!
-    await expect(first.clear('OTHER')).rejects.toThrow()
+    await expect(first.clear({ ...saved, commandRequestId: saved.commandRequestId === intent.commandRequestId ? 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' : intent.commandRequestId })).rejects.toThrow()
     expect(await createTransferItemsJournal({ ...scope, employeeId: 'OTHER' }, factory).load()).toBeNull()
     expect(await createTransferItemsJournal({ ...scope, deviceId: 'OTHER' }, factory).load()).toBeNull()
     expect(JSON.stringify(saved)).not.toMatch(/"(?:pin|deviceCredential|employeeSessionToken)"/i)
-    await first.clear(saved.commandRequestId); expect(await second.load()).toBeNull()
+    await first.clear(saved); expect(await second.load()).toBeNull()
   })
   it('rejects invalid input before transport and authenticates preview/commit/owner GET separately', async () => {
     const calls: string[] = [], body = { ...request(), previewToken: 'A'.repeat(64) }

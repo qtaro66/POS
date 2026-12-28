@@ -49,8 +49,11 @@ pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeCancelPayment.ps1 -ReportPath .handoff
 pwsh tools/verify.ps1 -Quiet
 ~~~
 
-The [transfer suite](0265-pc-pos-transfer-items-acceptance.md) retains its
-13 earlier cases and adds 15 controlled read failures in real Edge.
+The [transfer suite](0265-pc-pos-transfer-items-acceptance.md) includes
+13 earlier cases, the 15 controlled read failures below and the subsequent
+[transfer command recovery cases](0336-pc-pos-transfer-command-recovery.md).
+The latter also exercise the local reservation and cleanup boundaries for
+notice copies.
 
 | Cases | Evidence |
 | --- | --- |

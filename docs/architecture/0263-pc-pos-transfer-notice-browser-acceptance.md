@@ -17,6 +17,10 @@ loopback HTTPS with a temporary certificate and synthetic paired devices/PINs.
 No Playwright dependency is added to production packages and no browser task is
 added to CI or the normal verification gate.
 
+The full plan runs the eight cases below and ten shared
+[command recovery cases](0336-pc-pos-transfer-command-recovery.md).
+A full report covers all 18 cases in order.
+
 | Case | Evidence |
 | --- | --- |
 | Flow | Pair/login, submit an order, move A01 to A02, inspect Unknown, require reason and both acknowledgements, queue without a fresh PIN, inspect the copy and empty attempt history. |

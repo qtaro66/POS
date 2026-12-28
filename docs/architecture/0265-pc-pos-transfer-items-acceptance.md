@@ -19,10 +19,11 @@ Run the complete matrix from the repository root:
 pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeTransferItems.ps1 -ReportPath .handoff/<task-directory>/edge-final.json
 ```
 
-The default matrix contains the 13 cases below and 15
-[table read recovery cases](0331-pc-pos-table-operation-read-recovery.md).
-Use `-ListCases` to inspect its
-canonical names. In an existing PowerShell session, a focused iteration can use
+The full plan contains the 13 cases below, 15
+[table read recovery cases](0331-pc-pos-table-operation-read-recovery.md)
+and 11 [command recovery cases](0336-pc-pos-transfer-command-recovery.md).
+Use `-ListCases` to inspect the 39 canonical names. In an existing PowerShell
+session, a focused iteration can use
 `& ./tests/Pos.PcPos.BrowserHost/Test-EdgeTransferItems.ps1 -Cases @('WholeMoveClose','RepeatedMoves')`.
 Focused or dirty runs are iteration evidence; a handoff requires the complete
 matrix and full verification on the final clean commit.

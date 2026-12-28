@@ -1,7 +1,9 @@
+const recovery = require('./browser-transfer-command-recovery.cjs')
 const { randomUUID } = require('node:crypto')
-async function execute({ page, setup, login, api, button, check, rows, fingerprint, result, startHost, stopHost }) {
+async function execute({ page, origin, setup, login, api, button, check, rows, fingerprint, result, startHost, stopHost }) {
   const posts = [], historyReads = [], detailReads = [], path = '/api/v1/ordering/tables/transfer-items'
-  const deferred = ['LostResponse', 'UnsentReplay', 'BranchRestart'].includes(result.Case)
+  const recovering = recovery.cases.includes(result.Case)
+  const deferred = ['LostResponse', 'UnsentReplay', 'BranchRestart'].includes(result.Case) || (recovering && result.Case.endsWith('Lock'))
   const whole = result.Case === 'WholeMoveClose'
   const paging = result.Case === 'HistoryPaging', repeated = paging || result.Case === 'RepeatedMoves', sourceQuantity = paging ? 12 : 3
   let frozenHistory
@@ -91,19 +93,24 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
   await page.getByRole('button', { name: /^A01 / }).click(); await page.getByRole('heading', { name: 'โต๊ะ: A01', exact: true }).waitFor()
   const destination = rows('table_sessions').find(row => row.table_id === 'A02').table_session_id
   const panel = () => page.getByRole('region', { name: 'ย้ายรายการข้ามโต๊ะ', exact: true })
-  result.Phase = 'preview'
-  await panel().getByRole('option', { name: 'A02', exact: true }).waitFor({ state: 'attached' })
-  await panel().getByLabel('โต๊ะรับรายการ').selectOption(destination); await panel().getByLabel('เหตุผลย้ายรายการ').fill('Browser transfer guests')
-  await panel().getByLabel('จำนวนย้ายรายการ 1', { exact: true }).fill(whole ? '3' : '1')
-  check(await panel().getByRole('button', { name: 'ยืนยันย้ายรายการตามยอดนี้', exact: true }).count() === 0, 'no-commit-before-preview')
-  const previewResponse = page.waitForResponse(response => response.url().endsWith(path + '/preview'))
-  await panel().getByRole('button', { name: 'แสดงยอดทั้งสองโต๊ะก่อนย้าย', exact: true }).click()
-  const previewRequest = (await previewResponse).request().postDataJSON()
-  await panel().getByRole('region', { name: 'ยืนยันยอดย้ายรายการ', exact: true }).waitFor()
-  await panel().getByRole('heading', { name: 'ต้นทาง A01', exact: true }).waitFor(); await panel().getByRole('heading', { name: 'ปลายทาง A02', exact: true }).waitFor()
-  check(rows('transfer_items_commands').length === 0 && rows('order_lines').length === 1, 'preview-is-read-only')
-  check(await panel().getByLabel('PIN', { exact: true }).count() === 0, 'no-fresh-pin')
-  if (result.Case === 'StalePreview') {
+  async function prepare() {
+    result.Phase = 'preview'
+    await panel().getByRole('option', { name: 'A02', exact: true }).waitFor({ state: 'attached' })
+    await panel().getByLabel('โต๊ะรับรายการ').selectOption(destination); await panel().getByLabel('เหตุผลย้ายรายการ').fill('Browser transfer guests')
+    await panel().getByLabel('จำนวนย้ายรายการ 1', { exact: true }).fill(whole ? '3' : '1')
+    check(await panel().getByRole('button', { name: 'ยืนยันย้ายรายการตามยอดนี้', exact: true }).count() === 0, 'no-commit-before-preview')
+    const previewResponse = page.waitForResponse(response => response.url().endsWith(path + '/preview'))
+    await panel().getByRole('button', { name: 'แสดงยอดทั้งสองโต๊ะก่อนย้าย', exact: true }).click()
+    const previewRequest = (await previewResponse).request().postDataJSON()
+    await panel().getByRole('region', { name: 'ยืนยันยอดย้ายรายการ', exact: true }).waitFor()
+    await panel().getByRole('heading', { name: 'ต้นทาง A01', exact: true }).waitFor(); await panel().getByRole('heading', { name: 'ปลายทาง A02', exact: true }).waitFor()
+    check(rows('transfer_items_commands').length === 0 && rows('order_lines').length === 1, 'preview-is-read-only')
+    check(await panel().getByLabel('PIN', { exact: true }).count() === 0, 'no-fresh-pin')
+    return previewRequest
+  }
+  const previewRequest = await prepare()
+  const recover = () => recovery.exercise({ page, origin, button, check, result, rows, fingerprint, path, panel, posts, prepare, resume: () => login(setup, false) })
+  if (result.Case === 'StalePreview' || result.Case === 'RejectedCleanup') {
     result.Phase = 'competing-transfer'
     const competing = { ...previewRequest, commandRequestId: randomUUID() }
     const preview = await api('POST', path + '/preview', competing)
@@ -111,7 +118,8 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     const receipt = await api('POST', path, { ...competing, previewToken: preview.body.previewToken })
     check(receipt?.status === 200, 'competing-transfer-accepted')
     const before = fingerprint(), stale = page.waitForResponse(response => response.url().endsWith(path) && response.request().method() === 'POST')
-    await panel().getByRole('button', { name: 'ยืนยันย้ายรายการตามยอดนี้', exact: true }).click()
+    if (result.Case === 'RejectedCleanup') await recover()
+    else await panel().getByRole('button', { name: 'ยืนยันย้ายรายการตามยอดนี้', exact: true }).click()
     const rejected = await stale
     check(rejected.status() === 409 && (await rejected.json()).errorCode === 'TableVersionConflict', 'stale-preview-rejected')
     await panel().getByRole('button', { name: 'ยืนยันย้ายรายการตามยอดนี้', exact: true }).waitFor({ state: 'detached' })
@@ -128,25 +136,28 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     result.State = 'Passed'; result.Phase = 'completed'; result.TransferInvariantsPreserved = true; result.HardwareFree = true
     return
   }
-  if (deferred) await page.route('**' + path, async route => { if (result.Case !== 'UnsentReplay') check((await route.fetch()).status() === 200, 'accepted-before-response-loss'); await route.abort('failed') })
   const originalReceipt = result.Case === 'DuplicateReplay'
     ? page.waitForResponse(response => response.url().endsWith(path) && response.request().method() === 'POST').then(response => response.json()) : null
-  result.Phase = 'commit'; await panel().getByRole('button', { name: 'ยืนยันย้ายรายการตามยอดนี้', exact: true }).click()
-  if (deferred) {
-    await page.getByText('ยังยืนยันผลย้ายรายการไม่ได้ กรุณาตรวจคำสั่งเดิมก่อนทำรายการใหม่', { exact: true }).waitFor(); await page.unroute('**' + path)
-    check(posts.length === 1 && rows('transfer_items_commands').length === (result.Case === 'UnsentReplay' ? 0 : 1), 'lost-versus-unsent')
-    if (result.Case === 'BranchRestart') { result.Phase = 'branch-restart'; await stopHost(); setup = await startHost(); check(!!setup, 'host-restarted') }
-    await page.reload(); await login(setup, false)
-    result.Phase = 'recover'; await page.getByText('คำสั่งย้ายรายการเดิมรอยืนยันผล', { exact: true }).waitFor(); check(posts.length === 1, 'reload-never-posts')
-    await panel().getByRole('button', { name: 'ตรวจผลย้ายรายการเดิม', exact: true }).click()
-    if (result.Case === 'UnsentReplay') {
-      await page.getByText('ยังไม่พบคำสั่งเดิม ยืนยันส่งคำสั่งเดิมซ้ำได้ ห้ามสร้างคำสั่งใหม่แทน', { exact: true }).waitFor(); check(posts.length === 1, '404-never-posts')
-      await panel().getByRole('button', { name: 'ยืนยันส่งคำสั่งย้ายรายการเดิมซ้ำ', exact: true }).click()
+  if (recovering) await recover()
+  else {
+    if (deferred) await page.route('**' + path, async route => { if (result.Case !== 'UnsentReplay') check((await route.fetch()).status() === 200, 'accepted-before-response-loss'); await route.abort('failed') })
+    result.Phase = 'commit'; await panel().getByRole('button', { name: 'ยืนยันย้ายรายการตามยอดนี้', exact: true }).click()
+    if (deferred) {
+      await page.getByText('ยังยืนยันผลย้ายรายการไม่ได้ กรุณาตรวจคำสั่งเดิมก่อนทำรายการใหม่', { exact: true }).waitFor(); await page.unroute('**' + path)
+      check(posts.length === 1 && rows('transfer_items_commands').length === (result.Case === 'UnsentReplay' ? 0 : 1), 'lost-versus-unsent')
+      if (result.Case === 'BranchRestart') { result.Phase = 'branch-restart'; await stopHost(); setup = await startHost(); check(!!setup, 'host-restarted') }
+      await page.reload(); await login(setup, false)
+      result.Phase = 'recover'; await page.getByText('คำสั่งย้ายรายการเดิมรอยืนยันผล', { exact: true }).waitFor(); check(posts.length === 1, 'reload-never-posts')
+      await panel().getByRole('button', { name: 'ตรวจผลย้ายรายการเดิม', exact: true }).click()
+      if (result.Case === 'UnsentReplay') {
+        await page.getByText('ยังไม่พบคำสั่งเดิม ยืนยันส่งคำสั่งเดิมซ้ำได้ ห้ามสร้างคำสั่งใหม่แทน', { exact: true }).waitFor(); check(posts.length === 1, '404-never-posts')
+        await panel().getByRole('button', { name: 'ยืนยันส่งคำสั่งย้ายรายการเดิมซ้ำ', exact: true }).click()
+      }
     }
   }
   result.Phase = 'observe'
   await panel().getByRole('button', { name: 'ตรวจสถานะใบแจ้งย้ายล่าสุด', exact: true }).waitFor()
-  check(posts.length === (result.Case === 'UnsentReplay' ? 2 : 1), 'only-explicit-commit')
+  check(posts.length === (['UnsentReplay', 'ReplayTimeout', 'ReplayLock'].includes(result.Case) ? 2 : 1), 'only-explicit-commit')
   if (posts.length === 2) check(posts[0].postData() === posts[1].postData(), 'exact-saved-command-replay')
   const body = posts[0].postDataJSON(); check(body.sourceSessionId === source && body.destinationSessionId === destination && /^[0-9A-F]{64}$/.test(body.previewToken), 'bound-confirmed-preview')
   check(rows('transfer_items_commands').length === 1 && rows('transfer_items_lines').length === 1, 'one-immutable-transfer')

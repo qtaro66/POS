@@ -46,11 +46,14 @@ actor audits. Post-commit print failures cannot undo the movement.
 PC UI presents existing editable destinations, per-line moved/notify quantities,
 reason, both recalculated bill summaries and a confirmation tied to unchanged
 choices. A scoped IndexedDB journal commits the confirmed intent before POST.
-Manual owner-only GET or exact-body replay resolves uncertain outcomes across
-reload/restart. No automatic retry or replacement UUID is generated. Atomic
-journal adds protect multiple tabs; changed actor/session context hides stale
-results and aborts requests. Definitive state rejection requires a fresh preview;
-uncertain conflict/storage/protocol/network outcomes retain the original intent.
+Manual owner-only GET or explicit exact-body replay resolves uncertain outcomes
+across reload and restart. The PC rereads the complete saved command before
+dispatch and compares it again inside the delete transaction. A table refresh
+cannot turn a failed local cleanup into an invitation to replay. See
+[transfer command recovery](0336-pc-pos-transfer-command-recovery.md).
+Definitive state rejection requires a fresh preview. Uncertain conflicts,
+storage failures and malformed or missing responses preserve the original
+intent. No automatic retry or replacement UUID is generated.
 
 Evidence includes pure allocation tests; real-SQLite API tests for before/after
 totals, policy separation, repeated splits, explicit source closure, destination
