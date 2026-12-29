@@ -8,7 +8,7 @@ const { existsSync } = require('node:fs')
 const { realpath, lstat, rm } = require('node:fs/promises')
 const { once } = require('node:events')
 const { billCases } = require('./browser-cancellation-read-recovery.cjs')
-const cases = ['Flow', 'LostResponse', 'UnsentReplay', 'BranchRestart', 'DeniedPin', 'StaleVersion', 'OwnerIsolation', 'MalformedRecovery', 'ActiveItems', 'PaymentPending', ...billCases]
+const cases = ['Flow', 'LostResponse', 'UnsentReplay', 'BranchRestart', 'DeniedPin', 'StaleVersion', 'OwnerIsolation', 'MalformedRecovery', 'ActiveItems', 'PaymentPending', ...billCases, ...require('./browser-adjustment-command-recovery.cjs').cases]
 const origin = 'https://127.0.0.1:17443'
 async function bounded(promise) {
   let timer

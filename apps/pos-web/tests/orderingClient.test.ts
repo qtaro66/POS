@@ -794,3 +794,51 @@ test('closing report queue failures never become an empty or confirmed queue', a
   const abort = new AbortController(); abort.abort()
   assert.deepEqual(await network.closingReportQueueStatus(abort.signal), { kind: 'unavailable', reason: 'aborted' })
 })
+
+const adjustmentBase = {
+  schemaVersion: 1, commandRequestId: '11111111-2222-4333-8444-555555555555', tableSessionId: 'SESSION', expectedVersion: 1,
+} as const
+const discountIntent = { ...adjustmentBase, orderLineId: null, discountKind: 'FixedAmount', requestedValue: 10 } as const
+const priceIntent = { ...adjustmentBase, orderLineId: 'LINE', newUnitPrice: 20, reason: null }
+const cancellationIntent = { ...adjustmentBase, reason: null }
+type AdjustmentClient = ReturnType<typeof createOrderingClient>
+const adjustments = [
+  ['Discount', client => client.readDiscount(discountIntent), client => client.applyDiscount(discountIntent, '123456')],
+  ['PriceOverride', client => client.readPriceOverride(priceIntent), client => client.overrideItemPrice(priceIntent, '123456')],
+  ['CancelBill', client => client.readCancelBill(cancellationIntent), client => client.cancelBill(cancellationIntent, '123456')],
+] as const satisfies readonly (readonly [string, (client: AdjustmentClient) => Promise<unknown>, (client: AdjustmentClient) => Promise<unknown>])[]
+
+for (const [name, read, send] of adjustments) {
+  const absent = { schemaVersion: 1, errorCode: name + 'NotFound' }
+  const rejected = { schemaVersion: 1, errorCode: 'TableVersionConflict' }
+  test(name + ' accepts only explicit absence and a definitive version conflict', async () => {
+    const h = harness([json(absent, 404), json(rejected, 409)])
+    assert.deepEqual(await read(h.client), { kind: 'notFound' })
+    await assert.rejects(send(h.client), { code: 'TableVersionConflict', definitive: true })
+    assert.deepEqual(h.calls.map(c => c.init.method), ['GET', 'POST'])
+    assert.equal(h.calls[0].init.body, undefined)
+    assert.equal(h.calls[0].url.includes('123456'), false)
+  })
+
+  for (const [issue, response] of [
+    ['extra fields', { ...absent, status: 'accepted' }], ['non-string code', { ...absent, errorCode: [absent.errorCode] }],
+    ['different action', { ...absent, errorCode: 'NotFound' }], ['wrong schema', { ...absent, schemaVersion: 2 }],
+  ] as const) {
+    test(name + ' does not offer a new PIN after a 404 with ' + issue, async () => {
+      const h = harness([json(response, 404)])
+      await assert.rejects(read(h.client))
+      assert.deepEqual(h.calls.map(call => call.init.method), ['GET'])
+    })
+  }
+
+  for (const [issue, response] of [
+    ['extra fields', { ...rejected, receipt: {} }], ['non-string code', { ...rejected, errorCode: [rejected.errorCode] }],
+    ['reused ID', { ...rejected, errorCode: 'RequestIdConflict' }], ['wrong schema', { ...rejected, schemaVersion: 2 }],
+  ] as const) {
+    test(name + ' keeps a 409 with ' + issue + ' unresolved', async () => {
+      const h = harness([json(response, 409)])
+      await assert.rejects(send(h.client), error => error instanceof Error && !('definitive' in error))
+      assert.deepEqual(h.calls.map(call => call.init.method), ['POST'])
+    })
+  }
+}

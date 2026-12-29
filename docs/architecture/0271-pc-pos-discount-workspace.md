@@ -16,14 +16,15 @@ in memory for the active request and are never written to IndexedDB/sessionStora
 receipt state, recovery intents, URLs or errors. JavaScript strings cannot provide
 a secure memory-zeroization guarantee. No request-body logging is added.
 
-Before a POST, IndexedDB atomically reserves one PIN-free intent per service
-origin/Branch/device/employee, using the existing recovery-storage pattern. Another
-tab cannot replace it. An unavailable/corrupt journal blocks new transport; a
-wrong-ID clear fails closed. Changing owner cannot consume or display the prior
-owner's recovery state. A view is replaced when its session/version/status changes,
-clearing the old PIN and aborting its network request. Late prior-view results do
-not refresh the new view or apply an obsolete receipt. Accepted evidence stays in
-an owner-scoped result panel, explicitly labeled with its original session/line.
+Before the first POST, IndexedDB reserves one PIN-free command per service
+origin, Branch, device and employee. A second tab cannot overwrite the slot.
+The form reads the committed reservation and compares the whole command
+before dispatch. Cleanup compares it again inside the delete transaction.
+A different command survives even if it has the same ID. A replacement client
+or storage provider hides the previous result and PIN, even for the same
+employee. Changing the session, version or status retires the old form.
+The authenticated operator can still see the original result across table
+selection changes. The receipt identifies the original session and line.
 
 Reload and mount do not POST or automatically retry. An unresolved saved intent
 blocks new discount commands. The operator explicitly reads its owner GET with no
@@ -33,9 +34,9 @@ before enabling another edit, including when the selected table version stays th
 same after resolving another table. Malformed/foreign receipts, GET503/network failures,
 shared-ID conflicts and ambiguous outcomes retain the original intent.
 
-Only an explicit DiscountNotFound404 enables another command-local PIN prompt.
-The operator may then explicitly submit the exact original command ID, target,
-expected version and values. No replacement ID or rebase to a newer version is
+An exact `DiscountNotFound` 404 and a matching local reread allow another
+PIN prompt. On submit the form rechecks the command ID, target, expected
+version and values. No replacement ID or rebase to a newer version is
 created. This is original-command recovery, including when the selected table is
 now different/locked: Branch either replays its original receipt or rejects the
 original command under current state/version/target guards. New edits remain
@@ -64,7 +65,8 @@ POS regressions and the final clean-commit full verification gate. These are aut
 transport/component tests, not certification of a physical terminal or real printer.
 D21.3 monetary/security approval is required before Antigravity merges.
 
-Real Edge/Branch/SQLite acceptance, isolated fixture permissions, the persistent
-owner-level rejection notice and the complete recovery/cash matrix are documented
-in 0272-pc-pos-discount-browser-acceptance.md. The rejection notice survives parent
-detail refresh and clears on a new explicit attempt/acceptance or owner replacement.
+[Discount acceptance](0272-pc-pos-discount-browser-acceptance.md) covers the
+Edge, Branch and SQLite checks. A rejection survives detail refresh and clears
+on another explicit submission, acceptance or owner replacement.
+See [adjustment command recovery](0338-pc-pos-adjustment-command-recovery.md)
+for interrupted reads and local cleanup after a confirmed result.

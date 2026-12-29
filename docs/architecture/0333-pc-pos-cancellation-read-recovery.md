@@ -22,7 +22,7 @@ to two separate operations.
 | The Branch lookup stalls or returns invalid evidence | Check the original request again. | The request stays saved. A timeout provides no evidence of absence and never authorizes a retry. |
 | The Branch confirms no payment cancellation was recorded | Explicitly confirm retry. | A second status GET and a fresh journal read must still show the same pending request before the original payload can be sent. |
 | The Branch confirms no bill cancellation was recorded | Supply a new authorized PIN for the original intent. | The saved request ID, session, table version and reason must still match. If verification fails, the form discards the PIN and requires a local reread. |
-| The Branch recorded a result but local cleanup failed | Check that request again. | The confirmed result remains visible with a local warning. A later missing result cannot enable a duplicate submission in this view. |
+| The Branch recorded a result but local cleanup failed | Finish cleanup locally for a known bill result. | The result stays visible with a local warning. A later missing result cannot enable a duplicate submission in this view. |
 | The table refresh fails after cleanup | Refresh the table view. | The confirmed cancellation stays separate from the refresh error. |
 
 ## Ownership and storage
@@ -63,11 +63,11 @@ pwsh tools/verify.ps1 -Quiet
 
 | Suite | Cases | Coverage |
 | --- | ---: | --- |
-| CancelBills | 17 | Adds BillLookup, BillAbsent, BillLock, BillAbsentLock, BillRetryPrompt, BillJournal and BillRetryJournal. |
+| CancelBills | 31 | Includes BillLookup, BillAbsent, BillLock, BillAbsentLock, BillRetryPrompt, BillJournal, BillRetryJournal and 14 [command recovery cases](0338-pc-pos-adjustment-command-recovery.md). |
 | [CancelPayment](0241-pc-pos-cancel-payment-browser-cycle.md) | 84 | Includes PaymentLookup, PaymentAbsent, PaymentLock, PaymentAbsentLock, PaymentRetry, PaymentRetryLock, PaymentJournal and PaymentRetryJournal. The later [table command recovery cases](0337-pc-pos-table-command-recovery.md) add 33 checks of staging, cleanup and lock behavior. |
 | DraftPrices | 32 | Shared ordering storage, basket submission and approval recovery. |
-| PriceOverrides | 12 | Shared adjustment journal and sent item prices. |
-| Discounts | 11 | Shared adjustment journal and discount approvals. |
+| PriceOverrides | 26 | Shared adjustment journal and sent item prices. |
+| Discounts | 25 | Shared adjustment journal and discount approvals. |
 
 The new cases delay genuine authenticated Branch replies or withhold one
 read-only IndexedDB completion event in a disposable page. They check the

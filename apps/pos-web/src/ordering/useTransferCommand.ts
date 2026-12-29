@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { boundedRead } from '../shell/systemReadDeadline.ts'
-import { sameTransferCommand, type TransferCommandJournal } from './transferCommandJournal.ts'
+import { samePendingCommand, type PendingCommandJournal } from './pendingCommandJournal.ts'
 
 type Command = { readonly commandRequestId: string }
 type Resolution<T, R> = { kind: 'resolved'; intent: T; result: R; cleanup: boolean }
@@ -25,7 +25,7 @@ export function useTransferOwnerKey(client: object, factory?: IDBFactory) {
 }
 
 /** One live owner per journal. Only an explicit operator action can send or check a command. */
-export function useTransferCommand<T extends Command, R>(journal: TransferCommandJournal<T>, actions: Actions<T, R>, selection?: string) {
+export function useTransferCommand<T extends Command, R>(journal: PendingCommandJournal<T>, actions: Actions<T, R>, selection?: string) {
   const [view, setView] = useState<State<T, R>>({ kind: 'loading' })
   const [busy, setBusy] = useState(false)
   const active = useRef<{ controller: AbortController; cleanup: boolean } | null>(null)
@@ -83,7 +83,7 @@ export function useTransferCommand<T extends Command, R>(journal: TransferComman
     const expected = previous.kind === 'resolved' ? previous.intent : previous.expected
     if (expected && current?.commandRequestId === expected.commandRequestId) {
       // A different payload with a reused UUID cannot inherit an earlier confirmation.
-      if (!sameTransferCommand(current, expected)) return
+      if (!samePendingCommand(current, expected)) return
       if (previous.kind === 'resolved') return clean(previous, signal)
     }
     if (!current && previous.kind === 'resolved') setView({ ...previous, cleanup: false })
@@ -105,7 +105,7 @@ export function useTransferCommand<T extends Command, R>(journal: TransferComman
     if (mode !== 'read') {
       const saved = await boundedRead(signal, journal.load).catch(() => null)
       if (signal.aborted) return
-      if (!saved || !sameTransferCommand(saved, intent)) {
+      if (!saved || !samePendingCommand(saved, intent)) {
         setView({ kind: 'blocked', expected: intent, reason: 'changed' })
         return
       }

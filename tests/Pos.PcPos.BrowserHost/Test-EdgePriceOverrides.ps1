@@ -1,13 +1,19 @@
 [CmdletBinding()]
 param(
-    [ValidateNotNullOrEmpty()][string[]]$Cases = @('Flow', 'LostResponse', 'UnsentReplay', 'BranchRestart', 'DeniedPin', 'StaleVersion', 'OwnerIsolation', 'MalformedRecovery', 'TransferredLine', 'PriceLookup', 'PriceAbsent', 'PriceLock'),
+    [ValidateNotNullOrEmpty()][string[]]$Cases,
     [switch]$ListCases,
     [ValidateNotNullOrEmpty()][string]$ReportPath
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$allowed = @('Flow', 'LostResponse', 'UnsentReplay', 'BranchRestart', 'DeniedPin', 'StaleVersion', 'OwnerIsolation', 'MalformedRecovery', 'TransferredLine', 'PriceLookup', 'PriceAbsent', 'PriceLock')
+$allowed = @(
+    'Flow', 'LostResponse', 'UnsentReplay', 'BranchRestart', 'DeniedPin', 'StaleVersion', 'OwnerIsolation',
+    'MalformedRecovery', 'TransferredLine', 'PriceLookup', 'PriceAbsent', 'PriceLock',
+    'StorageAdd', 'ReservationTimeout', 'ReservationLock', 'AbsentReadTimeout', 'AbsentReadLock', 'ReplayTimeout', 'ReplayLock',
+    'PostCleanup', 'LookupCleanup', 'CleanupRead', 'CleanupLock', 'PostLock', 'LookupLock', 'RejectedCleanup'
+)
+if (-not $PSBoundParameters.ContainsKey('Cases')) { $Cases = $allowed }
 if (-not $Cases.Count -or @($Cases | Where-Object { $_ -cnotin $allowed }).Count -or
     @($Cases | Select-Object -Unique).Count -ne $Cases.Count) { throw 'Select unique canonical price override cases.' }
 if ($ListCases) { $Cases; return }

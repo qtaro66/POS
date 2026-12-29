@@ -1,7 +1,8 @@
 # Discount browser acceptance
 
-For the current read deadlines, retry behavior and expanded browser suites,
-see [order entry and pricing recovery](0332-pc-pos-order-entry-read-recovery.md).
+The eight original scenarios below run alongside three
+[read recovery cases](0332-pc-pos-order-entry-read-recovery.md) and fourteen
+[command recovery cases](0338-pc-pos-adjustment-command-recovery.md).
 
 The discount workflow is exercised by real headless Microsoft Edge against the
 isolated HTTPS Branch host and its real temporary SQLite database. The fixture
@@ -21,7 +22,7 @@ drawer worker is activated, and dispatch/print/drawer attempts must remain zero.
 | OwnerIsolation | Lock/login as another employee hides the first owner's intent and returns404 for their receipt; the original employee logs in and recovers with GET and no second POST. |
 | MalformedRecovery | A real owner receipt response is altered in transit; the client rejects contradictory totals, retains the original intent without writes/repair, then a valid owner GET resolves it. |
 
-All cases bind an intent before transport, require an empty fresh password field,
+The original cases bind an intent before transport, require an empty fresh password field,
 inspect the saved journal for absence of PIN/credentials, distinguish requester and
 approver in immutable records and check one actor audit/cloud fact/shared receipt per
 committed discount. Evidence hashes and embedded receipts match. Every historical
@@ -45,20 +46,20 @@ or acceptance, and never carries it across owner replacement. A component regres
 first reproduces the missing notice, then verifies it survives detail replacement. No
 backend invariant, permission, schema47 or discount calculation rule changes.
 
-Run the complete default matrix in PowerShell:
+Set `$dir` to the current ignored handoff directory and use a fresh report path.
 
 ```powershell
 pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeDiscounts.ps1 -ListCases
-pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeDiscounts.ps1 -ReportPath .handoff/test-pc-pos-discount-browser-acceptance--3cd9a696/edge-discounts-final.json
+pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeDiscounts.ps1 -ReportPath "$dir/edge-discounts.json"
 ```
 
 Optional -Cases selects unique canonical case names; partial/dirty runs are iteration
 evidence only. The report wrapper validates runner fields/types, exact case identity,
 exit status, completed phase, positive assertions and both invariant/hardware flags.
 Reports are atomically written under ignored .handoff using existing safe-path helpers.
-A final handoff requires all8 cases, same final commit, clean working tree, Completed,
-8/8 Passed, zero failures, explicit invariant/hardware flags and complete verify.ps1
--Quiet PASS on that same clean commit. Existing transfer13-case acceptance also runs on
-the final commit to check the shared BrowserHost fixture remains compatible. These are
-browser/Branch/cash simulation evidence; no physical terminal or printer certification
-is implied. D21.3 explicit approval remains required before merge.
+Use all 25 cases for final evidence. The report must show Completed, 25 passes,
+zero failures and both invariant and hardware-free flags on the same clean commit
+as `pwsh tools/verify.ps1 -Quiet`. The linked command recovery guide lists
+the companion suites for the shared local journal. The fixture exercises cash
+simulation. Physical devices remain unverified. D21.3 requires explicit user
+approval before merge.

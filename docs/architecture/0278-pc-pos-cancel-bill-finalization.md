@@ -56,12 +56,14 @@ The Branch remains authoritative for effective payments and inspections. Browser
 IndexedDB stores exactly one PIN-free command per origin/branch/device/employee in a
 separate cancellation journal before POST. It does not clear or submit local baskets.
 
-Unknown, auth-denied, malformed and unrelated-conflict outcomes retain the original
-intent. Reload reads local state only. Explicit GET resolves an accepted result;
-exact404 enables fresh-PIN retry of the exact original target/version/ID. A known
-state/eligibility409 retires only its matching intent and requires a refreshed view.
-Stale tabs, storage faults, changed owners/transports and late responses fail closed.
-The accepted result displays the historical session, table, approver and command ID.
+The form verifies the entire saved command before sending. Reload reads local
+state only. Unknown, auth-denied, malformed and unrelated-conflict outcomes
+retain the original intent. An explicit GET can confirm acceptance. Only an
+exact `CancelBillNotFound` 404 and a matching local read can offer a fresh PIN.
+Sending rechecks the original ID, session, version and reason. A known
+eligibility rejection or an accepted result can retire only its matching
+record. The operator can retry failed local cleanup separately. The accepted
+result displays the historical session, table, approver and command ID.
 
 ## Validation and remaining boundaries
 
@@ -69,7 +71,7 @@ Tests cover permission defaults/revocation/restore, schema49 upgrade, identity a
 guards, active and zero-price items, all non-Ordering states, pending inspections,
 effective payments, provenance corruption, replay/new-session isolation, rollback,
 cross-action ID conflict, competing submission, strict client contracts and durable
-PIN-free explicit recovery. A ten-case real Edge matrix covers normal cancellation,
+PIN-free explicit recovery. The original ten Edge cases cover normal cancellation,
 lost/unsent responses, restart, denied permission, a competing order, owner isolation,
 malformed recovery, active-item and PaymentPending guards. Fixtures are synthetic;
 Branch alone writes SQLite and no physical device is contacted.
@@ -78,8 +80,9 @@ This is the safe finalization step, not automatic orchestration of all active li
 into D06, a reversal/refund feature, central cancellation or Stock/Back Office work.
 Architecture0279 adds branch-wide read-only search/detail for this immutable unpaid
 cancellation evidence; the owner-only command recovery endpoint remains unchanged.
-Final READY requires full clean-commit verify and the real Edge cancellation matrix,
-plus existing draft-price and cancellation-payment/close-table regression coverage.
-
-[Cancellation read recovery](0333-pc-pos-cancellation-read-recovery.md)
-covers interrupted lookups and fresh PIN retries against the saved intent.
+The full cancellation runner has 31 cases. Seven cover
+[cancellation read recovery](0333-pc-pos-cancellation-read-recovery.md)
+and fourteen cover [adjustment command recovery](0338-pc-pos-adjustment-command-recovery.md).
+Run the full bill suite on the same clean commit as the verification gate.
+Keep the existing draft price and payment cancellation / close table regressions
+from the cancellation read guide. D21.3 requires explicit user approval before merge.

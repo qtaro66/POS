@@ -1,7 +1,8 @@
 # Accepted-line price override workspace
 
-For the current read deadlines, retry behavior and expanded browser suites,
-see [order entry and pricing recovery](0332-pc-pos-order-entry-read-recovery.md).
+The nine original Edge scenarios run alongside three
+[read recovery cases](0332-pc-pos-order-entry-read-recovery.md) and fourteen
+[command recovery cases](0338-pc-pos-adjustment-command-recovery.md).
 
 The live PC POS sent-order workspace implements the accepted-line portion of D01.2
 using the existing [price override contract](../api/branch-price-overrides-v1.md).
@@ -32,17 +33,18 @@ calculations from an incomplete receipt. POST alone carries a command-local PIN.
 Existing authenticated HTTPS, no-store and bounded transport remains in use.
 
 Before POST, IndexedDB reserves one PIN-free intent per service origin, Branch,
-device and employee in pos-price-override-recovery. A transaction prevents competing
-tabs from overwriting it, and clearing requires the matching command ID. Exact
-versioned envelopes reject corrupt/extra fields without repair. PINs, device
-credentials and session tokens never enter this journal or owner GET. Unavailable
-storage blocks sending. PIN fields clear on submission/cancel and form replacement.
+device and employee in pos-price-override-recovery. Competing tabs cannot
+overwrite it. The form compares the whole saved command before sending and the
+journal repeats that comparison inside the delete transaction. The versioned
+envelope rejects corrupt or extra fields. PINs, device credentials and session
+tokens never enter this journal. Only the POST body carries a PIN. Unavailable
+storage blocks sending. Submission, cancellation and form replacement clear the PIN.
 
-Reload never sends or automatically reads a command. An unresolved intent blocks
-new edits until the operator explicitly requests owner GET. A valid historical
-receipt clears the matching intent and refreshes detail. Only an explicit
-PriceOverrideNotFound404 enables an explicit fresh-PIN retry of the same ID, session,
-line, expected version, price and reason. Even after table state changes, this retry
+Reload reads only the local reservation. An unresolved request blocks new edits.
+The operator can check it with an authenticated GET. A validated historical
+receipt allows local cleanup and a detail refresh. An exact `PriceOverrideNotFound`
+404 and a matching local reread allow a fresh PIN. The form rechecks the same
+ID, session, line, version, price and reason before retry. Even after a table change, this retry
 preserves the command and lets Branch replay or reject it authoritatively. Invalid
 PIN401, permission403, unknown/conflicting responses, network errors and malformed
 receipts keep the intent. Known target/state/version409 rejections retire it and
@@ -81,7 +83,7 @@ requester has neither capability. Production/default fixture grants are unchange
 | MalformedRecovery | Contradictory receipt totals retain the intent without writes/repair; a later valid owner GET resolves. |
 | TransferredLine | Price20 follows a one-unit transfer, preserves master100 and changes independently to40 at the destination; source/destination cash totals match their effective prices. |
 
-All cases verify saved intent before transport, fresh password fields, no persisted
+The original cases verify saved intent before transport, fresh password fields, no persisted
 PIN/credentials, distinct requester/approver, one audit/cloud fact/shared receipt per
 accepted price, immutable evidence hashes and embedded receipt semantics, and read-only
 historical GET after subsequent changes. C# decimal scale formatting is not compared
@@ -92,16 +94,17 @@ No printer/drawer worker or physical hardware is used. External origins are bloc
 waits are bounded and subprocess/temporary-directory cleanup is constrained. Reports
 contain sanitized phases/counts/browser version, never fixture credentials.
 
+Set `$dir` to the current ignored handoff directory and use a fresh report path.
+
 ```powershell
 pwsh tests/Pos.PcPos.BrowserHost/Test-EdgePriceOverrides.ps1 -ListCases
-pwsh tests/Pos.PcPos.BrowserHost/Test-EdgePriceOverrides.ps1 -ReportPath .handoff/feat-pc-pos-price-override-workspace--5f4b7562/edge-price-final.json
+pwsh tests/Pos.PcPos.BrowserHost/Test-EdgePriceOverrides.ps1 -ReportPath "$dir/edge-prices.json"
 ```
 
 Optional -Cases accepts unique canonical names. The wrapper validates exact runner
 fields/types, case identity, positive assertions, completed phase, process exit and
 price/hardware flags, then atomically writes an ignored report. Dirty/partial runs
-are iteration evidence only. READY requires all9 cases on the final clean commit,
-the existing discount8 and transfer13 regressions on that commit, and full
-tools/verify.ps1 -Quiet PASS with matching HEAD and clean working tree. This is
-browser/Branch/cash simulation evidence, not physical terminal certification.
+are iteration evidence only. For final evidence, run all 26 cases and the companion
+suites in the command recovery guide. Run `pwsh tools/verify.ps1 -Quiet` on
+that same clean commit. The isolated fixture leaves physical devices unverified.
 D21.3 explicit contract/security/monetary approval remains required before merge.

@@ -98,6 +98,9 @@ interface ClientOptions {
 type TransportResult = { readonly status: number; readonly body: unknown } | { readonly reason: FailureReason }
 class ProtocolFailure extends Error {}
 function record(value: unknown): value is Record<string, unknown> { return value !== null && typeof value === 'object' && !Array.isArray(value) }
+function adjustmentError(value: unknown): value is { schemaVersion: 1; errorCode: string } {
+  return record(value) && Object.keys(value).length === 2 && value.schemaVersion === 1 && typeof value.errorCode === 'string'
+}
 function id(value: unknown): value is string { return typeof value === 'string' && value.length > 0 && value.length <= 128 && value !== '.' && value !== '..' && value === value.trim() && ![...value].some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127) }
 function integer(value: unknown, minimum = 1): value is number { return Number.isSafeInteger(value) && (value as number) >= minimum }
 function text(value: unknown): value is string { return typeof value === 'string' && value.trim().length > 0 }
@@ -406,7 +409,7 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
       requireValid(typeof pin === 'string' && pin.length > 0 && pin.length <= 128)
       const result = await request('/tables/cancel-bill', 'POST', JSON.stringify({ command, pin }), signal)
       if ('status' in result && [401, 403].includes(result.status)) throw new CancelBillRejected(result.status === 401 ? 'InvalidPin' : 'PermissionDenied')
-      if ('status' in result && result.status === 409 && record(result.body) && Object.keys(result.body).length === 2 && result.body.schemaVersion === 1 && ['TableSessionNotFound', 'TableVersionConflict', 'InvalidTableSessionState', 'BillRequiresItemCancellation', 'OpenCancellationRequest', 'BillHasEffectivePayment'].includes(String(result.body.errorCode))) throw new CancelBillRejected(String(result.body.errorCode), true)
+      if ('status' in result && result.status === 409 && adjustmentError(result.body) && ['TableSessionNotFound', 'TableVersionConflict', 'InvalidTableSessionState', 'BillRequiresItemCancellation', 'OpenCancellationRequest', 'BillHasEffectivePayment'].includes(result.body.errorCode)) throw new CancelBillRejected(result.body.errorCode, true)
       if (!('status' in result) || result.status !== 200) throw new Error('Bill cancellation unavailable.')
       return parseCancelBillReceipt(result.body, { ...scope, employeeId: identity.employeeId }, command)
     },
@@ -581,7 +584,7 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
     },
     async readCancelBill(value: CancelBillCommand, signal?: AbortSignal) {
       const command = validateCancelBillCommand(value), result = await request('/tables/cancel-bill/' + command.commandRequestId, 'GET', undefined, signal)
-      if ('status' in result && result.status === 404 && record(result.body) && Object.keys(result.body).length === 2 && result.body.schemaVersion === 1 && result.body.errorCode === 'CancelBillNotFound') return { kind: 'notFound' as const }
+      if ('status' in result && result.status === 404 && adjustmentError(result.body) && result.body.errorCode === 'CancelBillNotFound') return { kind: 'notFound' as const }
       if (!('status' in result) || result.status !== 200) throw new Error('Bill cancellation recovery unavailable.')
       return { kind: 'ok' as const, value: parseCancelBillReceipt(result.body, { ...scope, employeeId: identity.employeeId }, command) }
     },
@@ -605,13 +608,13 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
       requireValid(typeof pin === 'string' && pin.length > 0 && pin.length <= 128)
       const result = await request('/tables/price-overrides', 'POST', JSON.stringify({ command, pin }), signal)
       if ('status' in result && [401, 403].includes(result.status)) throw new PriceOverrideRejected(result.status === 401 ? 'InvalidPin' : 'PermissionDenied')
-      if ('status' in result && result.status === 409 && record(result.body) && result.body.schemaVersion === 1 && ['TableSessionNotFound', 'InvalidTableSessionState', 'TableVersionConflict', 'InvalidPriceOverrideTarget'].includes(String(result.body.errorCode))) throw new PriceOverrideRejected(String(result.body.errorCode), true)
+      if ('status' in result && result.status === 409 && adjustmentError(result.body) && ['TableSessionNotFound', 'InvalidTableSessionState', 'TableVersionConflict', 'InvalidPriceOverrideTarget'].includes(result.body.errorCode)) throw new PriceOverrideRejected(result.body.errorCode, true)
       if (!('status' in result) || result.status !== 200) throw new Error('Price outcome unconfirmed.')
       return parsePriceOverrideReceipt(result.body, { ...scope, employeeId: identity.employeeId }, command)
     },
     async readPriceOverride(value: PriceOverrideCommand, signal?: AbortSignal) {
       const command = validatePriceOverrideCommand(value), result = await request('/tables/price-overrides/' + command.commandRequestId, 'GET', undefined, signal)
-      if ('status' in result && result.status === 404 && record(result.body) && result.body.schemaVersion === 1 && result.body.errorCode === 'PriceOverrideNotFound') return { kind: 'notFound' as const }
+      if ('status' in result && result.status === 404 && adjustmentError(result.body) && result.body.errorCode === 'PriceOverrideNotFound') return { kind: 'notFound' as const }
       if (!('status' in result) || result.status !== 200) throw new Error('Price recovery unavailable.')
       return { kind: 'ok' as const, value: parsePriceOverrideReceipt(result.body, { ...scope, employeeId: identity.employeeId }, command) }
     },
@@ -620,13 +623,13 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
       requireValid(typeof pin === 'string' && pin.length > 0 && pin.length <= 128)
       const result = await request('/tables/discounts', 'POST', JSON.stringify({ command, pin }), signal)
       if ('status' in result && [401, 403].includes(result.status)) throw new DiscountRejected(result.status === 401 ? 'InvalidPin' : 'PermissionDenied')
-      if ('status' in result && result.status === 409 && record(result.body) && result.body.schemaVersion === 1 && ['TableSessionNotFound', 'InvalidTableSessionState', 'TableVersionConflict', 'InvalidDiscountTarget'].includes(String(result.body.errorCode))) throw new DiscountRejected(String(result.body.errorCode), true)
+      if ('status' in result && result.status === 409 && adjustmentError(result.body) && ['TableSessionNotFound', 'InvalidTableSessionState', 'TableVersionConflict', 'InvalidDiscountTarget'].includes(result.body.errorCode)) throw new DiscountRejected(result.body.errorCode, true)
       if (!('status' in result) || result.status !== 200) throw new Error('Discount outcome unconfirmed.')
       return parseDiscountReceipt(result.body, { ...scope, employeeId: identity.employeeId }, command)
     },
     async readDiscount(value: DiscountCommand, signal?: AbortSignal) {
       const command = validateDiscountCommand(value), result = await request('/tables/discounts/' + command.commandRequestId, 'GET', undefined, signal)
-      if ('status' in result && result.status === 404 && record(result.body) && result.body.schemaVersion === 1 && result.body.errorCode === 'DiscountNotFound') return { kind: 'notFound' as const }
+      if ('status' in result && result.status === 404 && adjustmentError(result.body) && result.body.errorCode === 'DiscountNotFound') return { kind: 'notFound' as const }
       if (!('status' in result) || result.status !== 200) throw new Error('Discount recovery unavailable.')
       return { kind: 'ok' as const, value: parseDiscountReceipt(result.body, { ...scope, employeeId: identity.employeeId }, command) }
     },

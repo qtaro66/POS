@@ -1,3 +1,4 @@
+const adjustment = require('./browser-adjustment-command-recovery.cjs')
 const { randomUUID, createHash } = require('node:crypto')
 const { createReadProbe } = require('./browser-order-read-recovery.cjs')
 async function execute({ page, setup, login, api, button, check, rows, fingerprint, result, startHost, stopHost, origin }) {
@@ -45,6 +46,7 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     check(response.status() === 200, 'discount-accepted')
     const receipt = await response.json(), after = receipt.after
     await panel().getByText(`ฐานที่ลดได้ ${format(after.eligibleBase)} · จำนวนที่ขอ ${format(after.requestedAmount)} · ใช้จริง ${format(after.appliedAmount)} บาท`, { exact: true }).waitFor()
+    await control('ตรวจผลส่วนลดที่ค้าง').waitFor({ state: 'detached' })
     check((await journal()).length === 0, 'accepted-intent-cleared')
     check(receipt.requesterEmployeeId === 'TEST-EMPLOYEE' && receipt.initiatorEmployeeId === 'TEST-EMPLOYEE' && receipt.approverEmployeeId === 'TEST-EMPLOYEE-B', 'requester-and-approver-separated')
     return receipt
@@ -79,7 +81,16 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
   const session = rows('table_sessions')[0].table_session_id, line = rows('order_lines')[0].order_line_id, production = JSON.stringify(rows('production_order_snapshots'))
   const frozenLines = rows('order_lines').map(line => [line.order_line_id, line.unit_price, line.active_quantity, line.original_quantity, line.fulfillment_type, line.comment]), options = JSON.stringify(rows('order_line_options'))
   const policy = rows('table_session_billing_policy').map(({ bill_discount_kind, bill_discount_requested_value, ...frozen }) => frozen)
-  if (result.Case === 'Flow') {
+  const compete = async (route, body) => {
+    intercept = null
+    const competing = { command: { ...body.command, commandRequestId: randomUUID(), requestedValue: 5 }, pin: approverPin }
+    check((await route.fetch({ postData: JSON.stringify(competing) })).status() === 200, 'competing-discount-accepted')
+    const before = fingerprint(), rejected = await route.fetch(); check(rejected.status() === 409 && (await rejected.json()).errorCode === 'TableVersionConflict' && fingerprint() === before, 'stale-discount-rejected-atomically'); await route.fulfill({ response: rejected })
+  }
+  if (adjustment.cases.includes(result.Case)) {
+    await adjustment.exercise({ kind: 'discount', page, origin, path, button, check, result, rows, fingerprint, panel, posts, reads,
+      prepare, send, journal, resume, compete, intercept: handler => { intercept = handler } })
+  } else if (result.Case === 'Flow') {
     result.Phase = 'discount-flow'
     await change('FixedAmount', '20', line); check(rows('order_lines')[0].discount_requested_value === '20', 'line-fixed-projection')
     await change('Percentage', '10', line); check(rows('order_lines')[0].discount_kind === 'Percentage', 'line-percentage-replaces')
@@ -108,14 +119,11 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     check(posts.length === 3 && posts.every(p => JSON.stringify(p.postDataJSON().command) === JSON.stringify(posts[0].postDataJSON().command)), 'fresh-pins-share-only-original-command')
   } else if (result.Case === 'StaleVersion') {
     result.Phase = 'stale-original'
-    intercept = async (route, body) => {
-      intercept = null
-      const competing = { command: { ...body.command, commandRequestId: randomUUID(), requestedValue: 5 }, pin: approverPin }
-      check((await route.fetch({ postData: JSON.stringify(competing) })).status() === 200, 'competing-discount-accepted')
-      const before = fingerprint(), rejected = await route.fetch(); check(rejected.status() === 409 && (await rejected.json()).errorCode === 'TableVersionConflict' && fingerprint() === before, 'stale-discount-rejected-atomically'); await route.fulfill({ response: rejected })
-    }
+    intercept = compete
     await prepare(); const rejected = page.waitForResponse(r => new URL(r.url()).pathname === path && r.status() === 409); await send(); await rejected; result.Phase = 'stale-message'
-    await panel().getByText('โต๊ะหรือรายการเปลี่ยนแล้ว โหลดข้อมูลล่าสุดก่อนเริ่มคำสั่งใหม่', { exact: true }).waitFor(); check((await journal()).length === 0, 'authoritative-rejection-retires-intent'); result.Phase = 'stale-new-edit'
+    await panel().getByText('โต๊ะหรือรายการเปลี่ยนแล้ว โหลดข้อมูลล่าสุดก่อนเริ่มคำสั่งใหม่', { exact: true }).waitFor()
+    await panel().getByText(/^มีคำสั่งส่วนลดค้างของโต๊ะ/).waitFor({ state: 'detached' })
+    check((await journal()).length === 0, 'authoritative-rejection-retires-intent'); result.Phase = 'stale-new-edit'
     await change('FixedAmount', '30', ''); check(rows('discount_commands').length === 2 && posts.length === 2, 'fresh-version-explicit-new-command')
   } else {
     result.Phase = 'uncertain-command'
