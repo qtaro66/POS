@@ -1,3 +1,4 @@
+const adjustment = require('./browser-adjustment-command-recovery.cjs')
 const { randomUUID, createHash } = require('node:crypto')
 const { createReadProbe } = require('./browser-order-read-recovery.cjs')
 async function execute({ page, setup, login, api, button, check, rows, fingerprint, result, startHost, stopHost, origin }) {
@@ -46,6 +47,7 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     const receipt = await response.json()
     const price = value => value.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 20 })
     await panel().getByText(`ราคา Master ที่บันทึก ${price(receipt.masterUnitPrice)} · ราคาเดิม ${price(receipt.previousUnitPrice)} → ราคาใหม่ ${price(receipt.effectiveUnitPrice)} บาทต่อหน่วย`, { exact: true }).waitFor()
+    await control('ตรวจผลเปลี่ยนราคาที่ค้าง').waitFor({ state: 'detached' })
     check((await journal()).length === 0, 'accepted-intent-cleared')
     check(receipt.requesterEmployeeId === 'TEST-EMPLOYEE' && receipt.initiatorEmployeeId === 'TEST-EMPLOYEE' && receipt.approverEmployeeId === 'TEST-EMPLOYEE-B', 'requester-and-approver-separated')
     return receipt
@@ -87,7 +89,16 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     const cash = page.waitForResponse(r => r.url().endsWith('/tables/complete-cash-sale')); await button('ปิดบิลเงินสด (ทดสอบ)').click(); const response = await cash, value = await response.json()
     check(response.status() === 200 && value.appliedAmount === due && value.changeAmount === 41, 'cash-captures-effective-price')
   }
-  if (result.Case === 'Flow') {
+  const compete = async (route, body) => {
+    intercept = null
+    const competing = { command: { ...body.command, commandRequestId: randomUUID(), newUnitPrice: 5 }, pin: approverPin }
+    check((await route.fetch({ postData: JSON.stringify(competing) })).status() === 200, 'competing-price-accepted')
+    const before = fingerprint(), rejected = await route.fetch(); check(rejected.status() === 409 && (await rejected.json()).errorCode === 'TableVersionConflict' && fingerprint() === before, 'stale-price-rejected-atomically'); await route.fulfill({ response: rejected })
+  }
+  if (adjustment.cases.includes(result.Case)) {
+    await adjustment.exercise({ kind: 'price', page, origin, path, button, check, result, rows, fingerprint, panel, posts, reads,
+      prepare, send, journal, resume, compete, intercept: handler => { intercept = handler } })
+  } else if (result.Case === 'Flow') {
     result.Phase = 'price-flow'
     await change('150.125', line, 'Manager adjustment'); check(rows('order_lines')[0].unit_price === '150.125', 'fractional-unit-price-preserved')
     await change('0'); check(rows('order_lines')[0].unit_price === '0', 'zero-unit-price-allowed')
@@ -125,14 +136,11 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     check(posts.length === 3 && posts.every(p => JSON.stringify(p.postDataJSON().command) === JSON.stringify(posts[0].postDataJSON().command)), 'fresh-pins-share-only-original-command')
   } else if (result.Case === 'StaleVersion') {
     result.Phase = 'stale-original'
-    intercept = async (route, body) => {
-      intercept = null
-      const competing = { command: { ...body.command, commandRequestId: randomUUID(), newUnitPrice: 5 }, pin: approverPin }
-      check((await route.fetch({ postData: JSON.stringify(competing) })).status() === 200, 'competing-price-accepted')
-      const before = fingerprint(), rejected = await route.fetch(); check(rejected.status() === 409 && (await rejected.json()).errorCode === 'TableVersionConflict' && fingerprint() === before, 'stale-price-rejected-atomically'); await route.fulfill({ response: rejected })
-    }
+    intercept = compete
     await prepare(); const rejected = page.waitForResponse(r => new URL(r.url()).pathname === path && r.status() === 409); await send(); await rejected; result.Phase = 'stale-message'
-    await panel().getByText('โต๊ะหรือรายการเปลี่ยนแล้ว โหลดข้อมูลล่าสุดก่อนเริ่มคำสั่งใหม่', { exact: true }).waitFor(); check((await journal()).length === 0, 'authoritative-rejection-retires-intent'); result.Phase = 'stale-new-edit'
+    await panel().getByText('โต๊ะหรือรายการเปลี่ยนแล้ว โหลดข้อมูลล่าสุดก่อนเริ่มคำสั่งใหม่', { exact: true }).waitFor()
+    await panel().getByText(/^มีคำสั่งราคาเดิมค้างของโต๊ะ/).waitFor({ state: 'detached' })
+    check((await journal()).length === 0, 'authoritative-rejection-retires-intent'); result.Phase = 'stale-new-edit'
     await change('30'); check(rows('price_override_commands').length === 2 && posts.length === 2, 'fresh-version-explicit-new-command')
   } else {
     result.Phase = 'uncertain-command'

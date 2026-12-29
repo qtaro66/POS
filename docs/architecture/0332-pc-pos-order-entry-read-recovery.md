@@ -57,9 +57,9 @@ pwsh tools/verify.ps1 -Quiet
 | Suite | Cases | New coverage |
 | --- | ---: | --- |
 | [Draft prices](0276-pc-pos-draft-price-workspace.md) | 32 | BasketMenu, BasketDetail, BasketBoth, SubmitMenu, SubmitDetail, SubmitStatus, RetryMenu, RetryDetail, SubmitRecovery, SubmitLock, DraftLookup, DraftAbsent, DraftLock, HeadLookup, HeadConfirm |
-| [Sent prices](0274-pc-pos-price-override-workspace.md) | 12 | PriceLookup, PriceAbsent, PriceLock |
-| [Discounts](0272-pc-pos-discount-browser-acceptance.md) | 11 | DiscountLookup, DiscountAbsent, DiscountLock |
-| [Table transfers](0265-pc-pos-transfer-items-acceptance.md) | 28 | Existing regression suite for shared order entry and command storage |
+| [Sent prices](0274-pc-pos-price-override-workspace.md) | 26 | PriceLookup, PriceAbsent, PriceLock and the [command recovery cases](0338-pc-pos-adjustment-command-recovery.md) |
+| [Discounts](0272-pc-pos-discount-browser-acceptance.md) | 25 | DiscountLookup, DiscountAbsent, DiscountLock and the same 14 command recovery cases |
+| [Table transfers](0265-pc-pos-transfer-items-acceptance.md) | 39 | Includes [transfer command recovery](0336-pc-pos-transfer-command-recovery.md) for shared storage |
 
 The new cases delay authenticated GET responses from a disposable Branch.
 They compare local records and read-only SQLite fingerprints around the

@@ -32,7 +32,7 @@ it('strictly binds immutable cancellation receipts to owner, command, zero balan
 })
 it('reserves one owner-scoped PIN-free intent across tabs and refuses mismatched clears', async () => {
   const f = new IDBFactory(), a = createCancelBillJournal(scope, f), b = createCancelBillJournal(scope, f), results = await Promise.allSettled([a.add(command()), b.add({ ...command(), commandRequestId: crypto.randomUUID() })]); expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1)
-  const saved = (await a.load())!; await expect(a.clear('OTHER')).rejects.toThrow(); expect(JSON.stringify(saved)).not.toMatch(/pin|credential|token/i)
+  const saved = (await a.load())!; await expect(a.clear({ ...saved, commandRequestId: '11111111-2222-4333-8444-555555555556' })).rejects.toThrow(); expect(JSON.stringify(saved)).not.toMatch(/pin|credential|token/i)
   for (const key of ['serviceOrigin', 'branchId', 'deviceId', 'employeeId']) expect(await createCancelBillJournal({ ...scope, [key]: 'OTHER' }, f).load()).toBeNull()
 })
 it('persists before POST, requires explicit empty fresh PIN, trims optional reason and keeps the recorded outcome', async () => {
@@ -52,7 +52,9 @@ it('retries an exact missing command only with a new PIN and never changes targe
 it('blocks active items and PaymentPending, and retires only a definitive matching rejection', async () => {
   const h = harness(), d = detail(), active = previewDetail('SOURCE', 'A01'), view = render(<CancelBillWorkspace port={h} detail={{ ...d, batches: active.batches }} refresh={h.refresh} />); await screen.findByText('ยังมีรายการ Active กรุณาดำเนินการ D06 ให้ครบก่อนยกเลิกบิล'); expect((screen.getByRole('button', { name: '🔑 ยืนยันยกเลิกทั้งบิล' }) as HTMLButtonElement).disabled).toBe(true)
   view.rerender(<CancelBillWorkspace port={h} detail={{ ...d, session: { ...d.session, status: 'PaymentPending' } }} refresh={h.refresh} />); expect((screen.getByRole('button', { name: '🔑 ยืนยันยกเลิกทั้งบิล' }) as HTMLButtonElement).disabled).toBe(true)
-  view.rerender(<CancelBillWorkspace port={h} detail={d} refresh={h.refresh} />); h.state.mode = 'rejected'; await prepare(); await send(); await screen.findByText('ยังยกเลิกบิลไม่ได้ ตรวจรายการ D06 คำขอชำระ และสถานะโต๊ะล่าสุดก่อนเริ่มคำขอใหม่'); expect(await h.journal.load()).toBeNull(); expect(h.refresh).toHaveBeenCalledOnce()
+  view.rerender(<CancelBillWorkspace port={h} detail={d} refresh={h.refresh} />); h.state.mode = 'rejected'; await prepare(); await send(); await screen.findByText('ยังยกเลิกบิลไม่ได้ ตรวจรายการ D06 คำขอชำระ และสถานะโต๊ะล่าสุดก่อนเริ่มคำขอใหม่')
+  await waitFor(() => expect(h.refresh).toHaveBeenCalledOnce())
+  expect(await h.journal.load()).toBeNull()
 })
 it('fails closed before POST when IndexedDB cannot open', async () => {
   const h = harness(); vi.spyOn(h.factory, 'open').mockImplementation(() => { throw new Error('Fixture storage failure') }); render(<CancelBillWorkspace port={h} detail={detail()} refresh={h.refresh} />)
@@ -189,7 +191,7 @@ it.each(['stalled', 'replaced'])('drops the fresh PIN if the saved bill is %s be
   fireEvent.change(screen.getByLabelText(pinLabel), { target: { value: '654321' } })
   const saved = fault === 'stalled' ? command() : { ...command(), reason: 'Changed in another tab' }
   if (fault === 'stalled') vi.spyOn(h.factory, 'open').mockImplementationOnce(() => ({} as IDBOpenDBRequest))
-  else { await h.journal.clear(command().commandRequestId); await h.journal.add(saved) }
+  else { await h.journal.clear(command()); await h.journal.add(saved) }
   clock()
   fireEvent.click(button(submitBill))
   await tick(10000)
@@ -208,7 +210,7 @@ it('keeps a confirmed bill visible if another tab replaced the local record unde
   await h.journal.add(command())
   render(<CancelBillWorkspace port={h} detail={detail()} refresh={h.refresh} />)
   const read = await screen.findByRole('button', { name: checkBill })
-  await h.journal.clear(command().commandRequestId)
+  await h.journal.clear(command())
   await h.journal.add(saved)
   fireEvent.click(read)
   await screen.findByRole('region', { name: 'ผลยกเลิกบิลที่บันทึกแล้ว' })

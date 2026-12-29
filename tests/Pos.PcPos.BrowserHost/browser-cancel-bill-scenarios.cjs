@@ -1,3 +1,4 @@
+const adjustment = require('./browser-adjustment-command-recovery.cjs')
 const { randomUUID, createHash } = require('node:crypto')
 const { billCases, missingBill, billRead } = require('./browser-cancellation-read-recovery.cjs')
 async function execute({ page, origin, setup, login, api, button, check, rows, fingerprint, result, startHost, stopHost }) {
@@ -33,7 +34,15 @@ async function execute({ page, origin, setup, login, api, button, check, rows, f
   }
   async function enter() { await page.getByRole('button', { name: /^A01 / }).click(); await button('เปิดหน้ารายการ').click() }
   result.Phase = 'fixture-login'; await login(setup, true); await button('เปิดโต๊ะ Browser table A01').click(); await button('เปิดหน้ารายการ').click()
-  if (result.Case === 'ActiveItems' || result.Case === 'PaymentPending') {
+  const compete = async (route, body) => {
+    intercept = null
+    const response = await api('POST', '/api/v1/ordering/orders', { schemaVersion: 1, context: { requestId: randomUUID(), branchId: rows('table_sessions')[0].branch_id, deviceId: rows('table_session_audit')[0].device_id, employeeId: 'TEST-EMPLOYEE', tableSessionId: body.command.tableSessionId, clientCreatedAt: new Date().toISOString() }, lines: [{ sellableItemId: 'ITEM-1', quantity: 1, fulfillmentType: 'DineIn', comment: null, options: [] }] })
+    check(response?.status === 200, 'competing-order-accepted'); const before = fingerprint(), rejected = await route.fetch(); check(rejected.status() === 409 && fingerprint() === before, 'stale-cancel-no-side-effects'); await route.fulfill({ response: rejected })
+  }
+  if (adjustment.cases.includes(result.Case)) {
+    await adjustment.exercise({ kind: 'bill', page, origin, path, button, check, result, rows, fingerprint, panel, posts, reads,
+      prepare, send, journal: local, resume: () => login(setup, false), compete, intercept: handler => { intercept = handler } })
+  } else if (result.Case === 'ActiveItems' || result.Case === 'PaymentPending') {
     await button('เลือกเมนู Browser test item').click(); await button('ลงตะกร้า').click(); await button('ส่งออเดอร์ 1 รายการ').click(); await page.locator('.workspace-receipt').filter({ hasText: 'สาขารับออร์เดอร์แล้ว' }).waitFor()
     const row = rows('table_sessions')[0], request = { schemaVersion: 1, commandRequestId: randomUUID(), tableSessionId: row.table_session_id, expectedVersion: row.version, reason: null }
     await page.unroute('**' + path)
@@ -42,12 +51,10 @@ async function execute({ page, origin, setup, login, api, button, check, rows, f
     check(response?.status === 409 && response.body.errorCode === (result.Case === 'ActiveItems' ? 'BillRequiresItemCancellation' : 'InvalidTableSessionState') && fingerprint() === before && rows('order_lines').every(line => line.status === 'Active'), 'no-shortcut-around-d06-or-payment')
     check(await button('🔑 ยืนยันยกเลิกทั้งบิล').isDisabled(), 'unsafe-cancel-button-disabled')
   } else if (result.Case === 'StaleVersion') {
-    result.Phase = 'competing-order'; intercept = async (route, body) => {
-      intercept = null
-      const response = await api('POST', '/api/v1/ordering/orders', { schemaVersion: 1, context: { requestId: randomUUID(), branchId: rows('table_sessions')[0].branch_id, deviceId: rows('table_session_audit')[0].device_id, employeeId: 'TEST-EMPLOYEE', tableSessionId: body.command.tableSessionId, clientCreatedAt: new Date().toISOString() }, lines: [{ sellableItemId: 'ITEM-1', quantity: 1, fulfillmentType: 'DineIn', comment: null, options: [] }] })
-      check(response?.status === 200, 'competing-order-accepted'); const before = fingerprint(), rejected = await route.fetch(); check(rejected.status() === 409 && fingerprint() === before, 'stale-cancel-no-side-effects'); await route.fulfill({ response: rejected })
-    }
-    await prepare(); await send(); await page.getByText('ยังยกเลิกบิลไม่ได้ ตรวจรายการ D06 คำขอชำระ และสถานะโต๊ะล่าสุดก่อนเริ่มคำขอใหม่', { exact: true }).waitFor(); check(!(await own()) && rows('cancel_bill_commands').length === 0 && rows('order_lines').length === 1, 'known-rejection-never-cancels-competing-order')
+    result.Phase = 'competing-order'; intercept = compete
+    await prepare(); await send(); await page.getByText('ยังยกเลิกบิลไม่ได้ ตรวจรายการ D06 คำขอชำระ และสถานะโต๊ะล่าสุดก่อนเริ่มคำขอใหม่', { exact: true }).waitFor()
+    await page.getByText(/^มีคำขอยกเลิกบิลเดิมค้าง/).waitFor({ state: 'detached' })
+    check(!(await own()) && rows('cancel_bill_commands').length === 0 && rows('order_lines').length === 1, 'known-rejection-never-cancels-competing-order')
   } else if (result.Case === 'Flow') {
     result.Phase = 'explicit-cancel'; await prepare('  Opened by mistake  '); const response = page.waitForResponse(r => new URL(r.url()).pathname === path); await send(); await accepted(await response)
     check(rows('table_sessions')[0].status === 'Cancelled' && JSON.parse(rows('cancel_bill_commands')[0].request_json).Reason === 'Opened by mistake', 'cancelled-session-and-normalized-reason')

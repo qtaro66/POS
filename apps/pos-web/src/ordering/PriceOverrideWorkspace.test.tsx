@@ -29,9 +29,9 @@ it('binds and freezes exact owner, command, prices, unchanged discount requests 
 })
 it('reserves one PIN-free intent across tabs and isolates origin/branch/device/employee without wrong clear', async () => {
   const factory = new IDBFactory(), first = createPriceOverrideJournal(scope, factory), second = createPriceOverrideJournal(scope, factory), values = await Promise.allSettled([first.add(command()), second.add({ ...command(), commandRequestId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' })]); expect(values.filter(v => v.status === 'fulfilled')).toHaveLength(1)
-  const saved = (await first.load())!; expect(JSON.stringify(saved)).not.toMatch(/pin|credential|token/i); await expect(first.clear('OTHER')).rejects.toThrow(); expect(await second.load()).toEqual(saved)
+  const saved = (await first.load())!; expect(JSON.stringify(saved)).not.toMatch(/pin|credential|token/i); await expect(first.clear({ ...saved, commandRequestId: '11111111-2222-4333-8444-555555555556' })).rejects.toThrow(); expect(await second.load()).toEqual(saved)
   for (const key of ['serviceOrigin', 'branchId', 'deviceId', 'employeeId']) expect(await createPriceOverrideJournal({ ...scope, [key]: 'OTHER' }, factory).load()).toBeNull()
-  await first.clear(saved.commandRequestId); await expect(first.add({ ...command(), pin: 'private' } as PriceOverrideCommand)).rejects.toThrow(); expect(await first.load()).toBeNull()
+  await first.clear(saved); await expect(first.add({ ...command(), pin: 'private' } as PriceOverrideCommand)).rejects.toThrow(); expect(await first.load()).toBeNull()
 })
 it('validates before transport, authenticates POST/GET and excludes PIN from GET and private failures', async () => {
   const calls: RequestInit[] = [], client = createOrderingClient(identity, { fetch: async (_, init) => { calls.push(init); expect(new Headers(init.headers).get('Authorization')).toBe('Device v1.device'); return json(receipt()) } })
@@ -41,14 +41,18 @@ it('validates before transport, authenticates POST/GET and excludes PIN from GET
 it.each(['0', '20', '150.125'])('saves before POST, binds optional reason, clears PIN and shows master/old/new for %s', async amount => {
   const factory = new IDBFactory(), journal = createPriceOverrideJournal(scope, factory), refresh = vi.fn(), calls: PriceOverrideCommand[] = []
   const client = createOrderingClient(identity, { fetch: async (_, init) => { const body = JSON.parse(String(init.body)); expect(await journal.load()).toEqual(body.command); expect(body.pin).toBe('654321'); calls.push(body.command); return json(receipt(body.command, true)) } })
-  const view = render(<PriceOverrideWorkspace port={{ client, factory }} detail={detail()} refresh={refresh} />); await prepare(amount, '  Approved note  '); await pin(); await screen.findByRole('heading', { name: 'บันทึกเปลี่ยนราคาแล้ว' }); expect(await journal.load()).toBeNull(); expect(calls[0]).toMatchObject({ orderLineId: command().orderLineId, newUnitPrice: Number(amount), reason: 'Approved note' }); expect(refresh).toHaveBeenCalledOnce(); expect(screen.queryByLabelText('PIN ผู้อนุมัติเปลี่ยนราคา')).toBeNull(); expect(screen.getByText(/ราคา Master ที่บันทึก 100.00.*ราคาเดิม 100.00/)).toBeDefined(); expect(screen.getByText(/ส่วนลดท้ายบิล: ขอ 50.00/)).toBeDefined()
+  const view = render(<PriceOverrideWorkspace port={{ client, factory }} detail={detail()} refresh={refresh} />); await prepare(amount, '  Approved note  '); await pin(); await screen.findByRole('heading', { name: 'บันทึกเปลี่ยนราคาแล้ว' })
+  await waitFor(() => expect(refresh).toHaveBeenCalledOnce())
+  expect(await journal.load()).toBeNull(); expect(calls[0]).toMatchObject({ orderLineId: command().orderLineId, newUnitPrice: Number(amount), reason: 'Approved note' }); expect(screen.queryByLabelText('PIN ผู้อนุมัติเปลี่ยนราคา')).toBeNull(); expect(screen.getByText(/ราคา Master ที่บันทึก 100.00.*ราคาเดิม 100.00/)).toBeDefined(); expect(screen.getByText(/ส่วนลดท้ายบิล: ขอ 50.00/)).toBeDefined()
   if (amount === '150.125') expect(screen.getByText(/ราคาใหม่ 150.125 บาทต่อหน่วย/)).toBeDefined()
   view.rerender(<PriceOverrideWorkspace port={{ client, factory }} detail={{ ...detail(), session: { ...detail().session, tableVersion: 2 } }} refresh={refresh} />); expect(screen.getByRole('heading', { name: 'บันทึกเปลี่ยนราคาแล้ว' })).toBeDefined()
 })
 it('reload never POSTs and explicit GET resolves a lost accepted response without a PIN', async () => {
   const factory = new IDBFactory(), methods: string[] = [], refresh = vi.fn(); let saved!: PriceOverrideCommand
   const client = createOrderingClient(identity, { fetch: async (_, init) => { methods.push(init.method!); if (init.method === 'POST') { saved = JSON.parse(String(init.body)).command; throw new Error('lost') } return json(receipt(saved)) } })
-  const view = render(<PriceOverrideWorkspace port={{ client, factory }} detail={detail()} refresh={refresh} />); await prepare(); await pin(); await screen.findByRole('alert'); view.unmount(); render(<PriceOverrideWorkspace port={{ client, factory }} detail={null} refresh={refresh} />); const read = await screen.findByRole('button', { name: 'ตรวจผลเปลี่ยนราคาที่ค้าง' }); expect(methods).toEqual(['POST']); fireEvent.click(read); await screen.findByRole('heading', { name: 'บันทึกเปลี่ยนราคาแล้ว' }); expect(methods).toEqual(['POST', 'GET']); expect(await createPriceOverrideJournal(scope, factory).load()).toBeNull()
+  const view = render(<PriceOverrideWorkspace port={{ client, factory }} detail={detail()} refresh={refresh} />); await prepare(); await pin(); await screen.findByRole('alert'); view.unmount(); render(<PriceOverrideWorkspace port={{ client, factory }} detail={null} refresh={refresh} />); const read = await screen.findByRole('button', { name: 'ตรวจผลเปลี่ยนราคาที่ค้าง' }); expect(methods).toEqual(['POST']); fireEvent.click(read); await screen.findByRole('heading', { name: 'บันทึกเปลี่ยนราคาแล้ว' })
+  await waitFor(() => expect(refresh).toHaveBeenCalledOnce())
+  expect(methods).toEqual(['POST', 'GET']); expect(await createPriceOverrideJournal(scope, factory).load()).toBeNull()
 })
 it.each([401, 403, 409, 'conflict'] as const)('404 enables explicit fresh-PIN original retry and rejection %s retires only definitive failure', async status => {
   const factory = new IDBFactory(), journal = createPriceOverrideJournal(scope, factory), methods: string[] = []; await journal.add(command())
@@ -68,7 +72,9 @@ it('disables locked/invalid inputs, clears cancelled PIN and refuses unavailable
 })
 it('retains a definitive rejection notice across parent refresh and clears it on owner replacement', async () => {
   const factory = new IDBFactory(), client = createOrderingClient(identity, { fetch: async () => json({ schemaVersion: 1, errorCode: 'TableVersionConflict' }, 409) }); let view: ReturnType<typeof render>
-  const refresh = () => view.rerender(<PriceOverrideWorkspace port={{ client, factory }} detail={null} refresh={refresh} />); view = render(<PriceOverrideWorkspace port={{ client, factory }} detail={detail()} refresh={refresh} />); await prepare(); await pin(); await screen.findByText('โต๊ะหรือรายการเปลี่ยนแล้ว โหลดข้อมูลล่าสุดก่อนเริ่มคำสั่งใหม่', { exact: true }); expect(await createPriceOverrideJournal(scope, factory).load()).toBeNull()
+  const refresh = () => view.rerender(<PriceOverrideWorkspace port={{ client, factory }} detail={null} refresh={refresh} />); view = render(<PriceOverrideWorkspace port={{ client, factory }} detail={detail()} refresh={refresh} />); await prepare(); await pin(); await screen.findByText('โต๊ะหรือรายการเปลี่ยนแล้ว โหลดข้อมูลล่าสุดก่อนเริ่มคำสั่งใหม่', { exact: true })
+  await waitFor(async () => expect(await createPriceOverrideJournal(scope, factory).load()).toBeNull())
+  expect(screen.getByText('โต๊ะหรือรายการเปลี่ยนแล้ว โหลดข้อมูลล่าสุดก่อนเริ่มคำสั่งใหม่')).toBeDefined()
   const other = createOrderingClient({ ...identity, employeeId: 'OTHER' }, { fetch: vi.fn() }); view.rerender(<PriceOverrideWorkspace port={{ client: other, factory }} detail={null} refresh={refresh} />); expect(screen.queryByRole('alert')).toBeNull()
 })
 it.each([[false, false], [true, false], [false, true], [true, true]])('ignores late results after replacement (same owner %s, rejected %s)', async (sameOwner, rejected) => {

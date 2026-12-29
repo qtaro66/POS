@@ -1,20 +1,22 @@
-export interface TransferCommandJournal<T> {
+export interface PendingCommandJournal<T> {
   readonly key: string
   load(): Promise<T | null>
   add(intent: T): Promise<void>
   clear(expected: T): Promise<void>
 }
 
-// Both validators rebuild every field in wire order, including each selected item.
-export function sameTransferCommand<T>(saved: T, expected: T) {
+// Each validator rebuilds every field in wire order before comparison.
+export function samePendingCommand<T>(saved: T, expected: T) {
   return JSON.stringify(saved) === JSON.stringify(expected)
 }
 
-/** Keep the two existing v1 stores separate. Each key has a single reservation. */
-export function createTransferCommandJournal<T extends object>(
-  name: 'pos-transfer-items-recovery' | 'pos-notice-copy-recovery', key: string,
+/** Each existing v1 store has a single reservation per scoped key. */
+export function createPendingCommandJournal<T extends object>(
+  name: 'pos-transfer-items-recovery' | 'pos-notice-copy-recovery' |
+    'pos-discount-recovery' | 'pos-price-override-recovery' | 'pos-cancel-bill-recovery',
+  key: string,
   validate: (value: unknown) => T, factory?: IDBFactory,
-): TransferCommandJournal<T> {
+): PendingCommandJournal<T> {
   async function transact<R>(mode: IDBTransactionMode, work: (store: IDBObjectStore, set: (value: R) => void) => void) {
     // The browser can deny the getter itself. Resolve it again on a manual reread.
     const storage = factory ?? globalThis.indexedDB
@@ -23,14 +25,14 @@ export function createTransferCommandJournal<T extends object>(
       let failed = false
       opening.onupgradeneeded = () => { opening.result.createObjectStore('pending') }
       opening.onsuccess = () => { if (failed) opening.result.close(); else resolve(opening.result) }
-      opening.onerror = opening.onblocked = () => { failed = true; reject(new Error('Transfer journal unavailable.')) }
+      opening.onerror = opening.onblocked = () => { failed = true; reject(new Error('Command journal unavailable.')) }
     })
     try {
       return await new Promise<R>((resolve, reject) => {
         const transaction = database.transaction('pending', mode)
         let result: R
         transaction.oncomplete = () => resolve(result)
-        transaction.onabort = transaction.onerror = () => reject(new Error('Transfer journal transaction failed.'))
+        transaction.onabort = transaction.onerror = () => reject(new Error('Command journal transaction failed.'))
         try { work(transaction.objectStore('pending'), value => { result = value }) }
         catch { transaction.abort() }
       })
@@ -46,10 +48,10 @@ export function createTransferCommandJournal<T extends object>(
         const value: unknown = request.result[0]
         if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 3 ||
           !Object.hasOwn(value, 'version') || !Object.hasOwn(value, 'scopeKey') || !Object.hasOwn(value, 'intent')) {
-          throw new Error('Invalid transfer journal entry.')
+          throw new Error('Invalid command journal entry.')
         }
         const entry = value as { version: unknown; scopeKey: unknown; intent: unknown }
-        if (entry.version !== 1 || entry.scopeKey !== key) throw new Error('Invalid transfer journal owner.')
+        if (entry.version !== 1 || entry.scopeKey !== key) throw new Error('Invalid command journal owner.')
         apply(validate(entry.intent))
       } catch { store.transaction.abort() }
     }
@@ -66,7 +68,7 @@ export function createTransferCommandJournal<T extends object>(
       const expected = validate(value)
       await transact<void>('readwrite', store => inspect(store, current => {
         if (!current) return
-        if (!sameTransferCommand(current, expected)) throw new Error('Transfer reservation changed.')
+        if (!samePendingCommand(current, expected)) throw new Error('Command reservation changed.')
         store.delete(key)
       }))
     },

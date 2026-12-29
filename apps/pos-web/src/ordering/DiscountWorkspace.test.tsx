@@ -26,9 +26,9 @@ it('binds exact receipt owner/request/version/state/totals and returns detached 
 it('reserves one PIN-free intent across tabs and isolates every owner field', async () => {
   const factory = new IDBFactory(), first = createDiscountJournal(scope, factory), second = createDiscountJournal(scope, factory)
   const outcomes = await Promise.allSettled([first.add(command()), second.add({ ...command(), commandRequestId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' })]); expect(outcomes.filter(x => x.status === 'fulfilled')).toHaveLength(1)
-  const saved = (await first.load())!; expect(JSON.stringify(saved)).not.toMatch(/pin|credential|token/i); await expect(first.clear('OTHER')).rejects.toThrow()
+  const saved = (await first.load())!; expect(JSON.stringify(saved)).not.toMatch(/pin|credential|token/i); await expect(first.clear({ ...saved, commandRequestId: '11111111-2222-4333-8444-555555555556' })).rejects.toThrow()
   for (const field of ['serviceOrigin', 'branchId', 'deviceId', 'employeeId']) expect(await createDiscountJournal({ ...scope, [field]: 'OTHER' }, factory).load()).toBeNull()
-  await first.clear(saved.commandRequestId); await expect(first.add({ ...command(), pin: 'private' } as DiscountCommand)).rejects.toThrow(); expect(await second.load()).toBeNull()
+  await first.clear(saved); await expect(first.add({ ...command(), pin: 'private' } as DiscountCommand)).rejects.toThrow(); expect(await second.load()).toBeNull()
 })
 it('validates before transport and authenticates POST and PIN-free owner GET separately', async () => {
   const calls: RequestInit[] = [], client = createOrderingClient(identity, { fetch: async (_, init) => { calls.push(init); expect(new Headers(init.headers).get('Authorization')).toBe('Device v1.device'); return json(receipt()) } })
@@ -41,7 +41,9 @@ it.each(['bill', 'line', 'remove'])('saves before POST, clears PIN and shows req
   await waitFor(() => expect((screen.getByLabelText('รูปแบบส่วนลด').closest('fieldset') as HTMLFieldSetElement).disabled).toBe(false))
   if (mode === 'line') { await userEvent.selectOptions(screen.getByLabelText('เป้าหมายส่วนลด'), detail().batches[0].lines[0].orderLineId); await userEvent.selectOptions(screen.getByLabelText('รูปแบบส่วนลด'), 'Percentage') }
   if (mode === 'remove') await userEvent.selectOptions(screen.getByLabelText('รูปแบบส่วนลด'), 'Remove'); else await userEvent.type(screen.getByLabelText('ค่าส่วนลด'), mode === 'bill' ? '1000' : '20')
-  await approve(); await screen.findByRole('heading', { name: 'บันทึกส่วนลดแล้ว' }); expect(await journal.load()).toBeNull(); expect(refresh).toHaveBeenCalledOnce(); expect(calls).toHaveLength(1); expect(screen.queryByLabelText('PIN ผู้อนุมัติส่วนลด')).toBeNull()
+  await approve(); await screen.findByRole('heading', { name: 'บันทึกส่วนลดแล้ว' })
+  await waitFor(() => expect(refresh).toHaveBeenCalledOnce())
+  expect(await journal.load()).toBeNull(); expect(calls).toHaveLength(1); expect(screen.queryByLabelText('PIN ผู้อนุมัติส่วนลด')).toBeNull()
   if (mode === 'bill') expect(screen.getByText(/จำนวนที่ขอ 1,000.00.*ใช้จริง 100.00/)).toBeDefined()
   if (mode === 'line') expect(calls[0].orderLineId).toBe(detail().batches[0].lines[0].orderLineId)
   if (mode === 'remove') expect(calls[0].discountKind).toBeNull()
@@ -51,7 +53,9 @@ it('reload never POSTs and explicit GET recovers a lost accepted response withou
   const factory = new IDBFactory(), refresh = vi.fn(), methods: string[] = []; let saved!: DiscountCommand
   const client = createOrderingClient(identity, { fetch: async (_, init) => { methods.push(init.method!); if (init.method === 'POST') { saved = JSON.parse(String(init.body)).command; throw new Error('lost') } return json(receipt(saved)) } })
   const view = render(<DiscountWorkspace port={{ client, factory }} detail={detail()} refresh={refresh} />); await waitFor(() => expect((screen.getByLabelText('ค่าส่วนลด').closest('fieldset') as HTMLFieldSetElement).disabled).toBe(false)); await userEvent.type(screen.getByLabelText('ค่าส่วนลด'), '20'); await approve(); await screen.findByRole('alert'); view.unmount()
-  render(<DiscountWorkspace port={{ client, factory }} detail={null} refresh={refresh} />); const recover = await screen.findByRole('button', { name: 'ตรวจผลส่วนลดที่ค้าง' }); expect(methods).toEqual(['POST']); expect(screen.queryByLabelText('PIN ผู้อนุมัติส่วนลด')).toBeNull(); fireEvent.click(recover); await screen.findByRole('heading', { name: 'บันทึกส่วนลดแล้ว' }); expect(methods).toEqual(['POST', 'GET']); expect(await createDiscountJournal(scope, factory).load()).toBeNull()
+  render(<DiscountWorkspace port={{ client, factory }} detail={null} refresh={refresh} />); const recover = await screen.findByRole('button', { name: 'ตรวจผลส่วนลดที่ค้าง' }); expect(methods).toEqual(['POST']); expect(screen.queryByLabelText('PIN ผู้อนุมัติส่วนลด')).toBeNull(); fireEvent.click(recover); await screen.findByRole('heading', { name: 'บันทึกส่วนลดแล้ว' })
+  await waitFor(() => expect(refresh).toHaveBeenCalledOnce())
+  expect(methods).toEqual(['POST', 'GET']); expect(await createDiscountJournal(scope, factory).load()).toBeNull()
 })
 it.each([403, 409])('404 allows explicit fresh-PIN exact retry; denial status %s has safe retirement semantics', async status => {
   const factory = new IDBFactory(), journal = createDiscountJournal(scope, factory), saved = command(), methods: string[] = []; await journal.add(saved)
@@ -86,7 +90,9 @@ it('fails closed when storage becomes unavailable after load and before saving a
 it('unlocks a fresh current view after resolving an older table without requiring its version to change', async () => {
   const factory = new IDBFactory(), journal = createDiscountJournal(scope, factory); await journal.add(command())
   const client = createOrderingClient(identity, { fetch: async () => json(receipt()) }), refresh = vi.fn(), selected = { ...detail(), asOf: '2026-12-07T00:00:00Z', session: { ...detail().session, tableSessionId: 'OTHER-TABLE', tableVersion: 9 } }
-  const view = render(<DiscountWorkspace port={{ client, factory }} detail={selected} refresh={refresh} />); fireEvent.click(await screen.findByRole('button', { name: 'ตรวจผลส่วนลดที่ค้าง' })); await screen.findByRole('heading', { name: 'บันทึกส่วนลดแล้ว' }); await userEvent.type(screen.getByLabelText('ค่าส่วนลด'), '20'); expect((screen.getByRole('button', { name: '🔑 ยืนยันส่วนลด' }) as HTMLButtonElement).disabled).toBe(true)
+  const view = render(<DiscountWorkspace port={{ client, factory }} detail={selected} refresh={refresh} />); fireEvent.click(await screen.findByRole('button', { name: 'ตรวจผลส่วนลดที่ค้าง' })); await screen.findByRole('heading', { name: 'บันทึกส่วนลดแล้ว' })
+  await screen.findByText('โหลดข้อมูลโต๊ะล่าสุดก่อนทำส่วนลดครั้งถัดไป')
+  await userEvent.type(screen.getByLabelText('ค่าส่วนลด'), '20'); expect((screen.getByRole('button', { name: '🔑 ยืนยันส่วนลด' }) as HTMLButtonElement).disabled).toBe(true)
   view.rerender(<DiscountWorkspace port={{ client, factory }} detail={{ ...selected, asOf: '2026-12-07T00:00:01Z' }} refresh={refresh} />); expect((screen.getByRole('button', { name: '🔑 ยืนยันส่วนลด' }) as HTMLButtonElement).disabled).toBe(false); expect(refresh).toHaveBeenCalledOnce()
 })
 it('keeps an authoritative rejection visible when the parent refresh replaces the detail view', async () => {
@@ -95,5 +101,7 @@ it('keeps an authoritative rejection visible when the parent refresh replaces th
   const refresh = () => view.rerender(<DiscountWorkspace port={{ client, factory }} detail={null} refresh={refresh} />)
   view = render(<DiscountWorkspace port={{ client, factory }} detail={detail()} refresh={refresh} />)
   await waitFor(() => expect((screen.getByLabelText('ค่าส่วนลด').closest('fieldset') as HTMLFieldSetElement).disabled).toBe(false)); await userEvent.type(screen.getByLabelText('ค่าส่วนลด'), '20'); await approve()
-  await screen.findByText('โต๊ะหรือรายการเปลี่ยนแล้ว โหลดข้อมูลล่าสุดก่อนเริ่มคำสั่งใหม่', { exact: true }); expect(await createDiscountJournal(scope, factory).load()).toBeNull(); expect(screen.queryByLabelText('PIN ผู้อนุมัติส่วนลด')).toBeNull()
+  await screen.findByText('โต๊ะหรือรายการเปลี่ยนแล้ว โหลดข้อมูลล่าสุดก่อนเริ่มคำสั่งใหม่', { exact: true })
+  await waitFor(async () => expect(await createDiscountJournal(scope, factory).load()).toBeNull())
+  expect(screen.getByText('โต๊ะหรือรายการเปลี่ยนแล้ว โหลดข้อมูลล่าสุดก่อนเริ่มคำสั่งใหม่')).toBeDefined(); expect(screen.queryByLabelText('PIN ผู้อนุมัติส่วนลด')).toBeNull()
 })
