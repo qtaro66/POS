@@ -7,7 +7,7 @@ client identity, with no separately supplied actor to drift from authentication.
 Expose only nonsecret employee metadata from the ordering client; credentials
 remain private, memory-only closures.
 
-Fresh submission loads the expected basket generation/revision, checks current
+Fresh submission checks the complete [saved basket](0340-pc-pos-basket-submission-recovery.md), verifies current
 Ordering state and frozen session menu version, and performs advisory availability
 and option-group validation. Mirror CatalogSelectionValidator's membership,
 duplicate selection, repeated quantity and summed group cardinality rules.

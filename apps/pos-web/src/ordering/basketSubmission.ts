@@ -1,7 +1,7 @@
 import { boundedRead } from '../shell/systemReadDeadline.ts'
-import type { createOrderingClient, CommandQueryResult, CommandResult } from '../api/orderingClient.ts'
+import type { createOrderingClient, CommandSnapshot, CommandQueryResult, CommandResult } from '../api/orderingClient.ts'
 import type { CommandResponse, MenuItem, SessionMenu } from '../api/orderingContracts.ts'
-import { createBasketStore, type BasketRecord, type BasketVersion } from './basketStore.ts'
+import { createBasketStore, readBasket, sameBasket, type BasketRecord } from './basketStore.ts'
 import { createCommandJournal } from './commandJournal.ts'
 import { createCommandRecovery, type RecoveryOutcome } from './commandRecovery.ts'
 import { basketWireLines } from './draftPriceBasket.ts'
@@ -41,7 +41,15 @@ export function basketSelectionProblem(basket: Pick<BasketRecord, 'lines'>, menu
 /** No I/O on construction; each submission/retry is explicitly requested by its caller. */
 export function createBasketSubmission(client: Client, factory?: IDBFactory) {
   const baskets = createBasketStore(factory), journal = createCommandJournal(factory)
-  const recovery = createCommandRecovery(client, journal), active = new Set<string>()
+  const active = new Set<string>()
+  type Durable = Extract<BasketSubmissionResult, { kind: 'durable' }>
+  // A failed marker write leaves a pending row despite a real Branch receipt. Remember it
+  // for this authenticated editor only. Reopening still requires the original status GET.
+  const confirmed = new Map<string, { basket: BasketRecord; command: CommandSnapshot; outcome: Durable }>()
+  function confirmedFor(basket: BasketRecord | null) {
+    const saved = basket?.pendingRequestId ? confirmed.get(basket.pendingRequestId) : undefined
+    return saved && sameBasket(basket, saved.basket) ? structuredClone(saved.outcome) : null
+  }
   const owner = Object.freeze({ ...client.scope, employeeId: client.employeeId })
   const scope = (tableSessionId: string) => ({ ...owner, tableSessionId })
 
@@ -60,45 +68,64 @@ export function createBasketSubmission(client: Client, factory?: IDBFactory) {
     return basketSelectionProblem(basket, menu.value)
   }
 
-  async function finish(basket: BasketRecord, outcome: RecoveryOutcome<CommandQueryResult | CommandResult>): Promise<BasketSubmissionResult> {
+  function boundRecovery(basket: BasketRecord, knownCommand?: CommandSnapshot) {
+    const owner = scope(basket.tableSessionId)
+    // The same guard runs on the initial load and after a missing Branch result.
+    return createCommandRecovery(client, {
+      ...journal,
+      load: () => baskets.loadSubmission(owner, basket, knownCommand),
+    })
+  }
+
+  async function finish(basket: BasketRecord, command: CommandSnapshot, outcome: RecoveryOutcome<CommandQueryResult | CommandResult>): Promise<BasketSubmissionResult> {
     const requestId = basket.pendingRequestId!
     if (outcome.result.kind === 'draftPriceRejected') {
       if (outcome.result.requestId !== requestId) return { kind: 'pending', requestId, result: outcome.result }
-      try { await baskets.retireDraftSubmission(scope(basket.tableSessionId), basket, requestId); return { kind: 'blocked', reason: 'draftPriceRejected', requestId } }
+      try { await baskets.retireDraftSubmission(scope(basket.tableSessionId), basket, command); return { kind: 'blocked', reason: 'draftPriceRejected', requestId } }
       catch { return { kind: 'pending', requestId, result: outcome.result } }
     }
     if (outcome.result.kind !== 'durable') return { kind: 'pending', requestId, result: outcome.result }
     let localApplied = false
     if (outcome.recoveryRecorded) {
-      try { await baskets.apply(scope(basket.tableSessionId), basket, outcome.result.response); localApplied = true } catch { /* Preserve the durable Branch outcome even if local application fails. */ }
+      try { await baskets.apply(scope(basket.tableSessionId), basket, command, outcome.result.response); localApplied = true } catch { /* Preserve the durable Branch outcome even if local application fails. */ }
     }
-    return { kind: 'durable', requestId, response: outcome.result.response, localApplied }
+    const result: Durable = { kind: 'durable', requestId, response: outcome.result.response, localApplied }
+    if (localApplied) confirmed.delete(requestId)
+    else confirmed.set(requestId, structuredClone({ basket, command, outcome: result }))
+    return result
   }
 
-  async function run(tableSessionId: string, expected: BasketVersion, action: 'submit' | 'recover' | 'retry', signal?: AbortSignal): Promise<BasketSubmissionResult> {
-    // Copy the token before awaiting, so a caller cannot change the target revision in flight.
-    const version = { basketId: expected?.basketId, revision: expected?.revision }
+  async function run(tableSessionId: string, expected: BasketRecord, action: 'submit' | 'recover' | 'retry', signal?: AbortSignal): Promise<BasketSubmissionResult> {
     let currentRequestId: string | undefined
     if (active.has(tableSessionId)) return { kind: 'blocked', reason: 'busy' }
     active.add(tableSessionId)
     try {
       if (signal?.aborted) return { kind: 'blocked', reason: 'cancelled' }
+      const snapshot = readBasket(expected)
       let basket = await load(tableSessionId, signal)
       if (signal?.aborted) return { kind: 'blocked', reason: 'cancelled' }
       if (!basket) return { kind: 'blocked', reason: 'missingBasket' }
-      if (basket.basketId !== version.basketId || basket.revision !== version.revision) return { kind: 'blocked', reason: 'staleBasket' }
+      if (!sameBasket(basket, snapshot)) return { kind: 'blocked', reason: 'staleBasket' }
       if (basket.pendingPrice || basket.draftPrices?.some(entry => entry?.invalid)) return { kind: 'blocked', reason: 'draftPriceRejected' }
       if (basket.pendingRequestId) {
         const requestId = basket.pendingRequestId
         currentRequestId = requestId
-        if (action === 'submit') return { kind: 'pending', requestId }
-        const checked = await recovery.recover(requestId, signal)
-        if (checked.result.kind !== 'noDurableResult' || action === 'recover') return await finish(basket, checked)
-        const entry = await boundedRead(signal, () => journal.load(client.scope, requestId))
-        if (!entry || entry.state === 'resolved') return { kind: 'pending', requestId, result: checked.result }
+        const known = confirmedFor(basket)
+        if (action === 'submit') return known ?? { kind: 'pending', requestId }
+        const bound = basket
+        const recovery = boundRecovery(bound, confirmed.get(requestId)?.command)
+        const { saved: entry, checked } = await recovery.inspect(requestId, signal)
+        if (checked.result.kind !== 'durable' && confirmed.has(requestId)) {
+          return known ?? { kind: 'pending', requestId, result: checked.result }
+        }
+        if (checked.result.kind !== 'noDurableResult' || action === 'recover' || entry.state === 'resolved') {
+          return await finish(bound, entry.command, checked)
+        }
+        const latest = await boundedRead(signal, () => baskets.loadSubmission(scope(tableSessionId), bound, entry.command))
+        if (latest.state !== 'pending') return { kind: 'pending', requestId, result: checked.result }
         const reason = await preflight(basket, signal)
         if (reason) return { kind: 'blocked', reason, requestId }
-        return await finish(basket, await recovery.retry(requestId, signal))
+        return await finish(bound, entry.command, await recovery.retry(entry.command, signal))
       }
       if (action !== 'submit') return { kind: 'blocked', reason: 'missingBasket' }
       if (basket.lines.length === 0) return { kind: 'blocked', reason: 'emptyBasket' }
@@ -107,20 +134,21 @@ export function createBasketSubmission(client: Client, factory?: IDBFactory) {
       if (signal?.aborted) return { kind: 'blocked', reason: 'cancelled' }
       let command
       try { command = client.snapshot(client.prepareSubmitOrder(tableSessionId, basketWireLines(basket))) } catch { return { kind: 'blocked', reason: 'invalidRequest' } }
-      try { basket = await baskets.stage(scope(tableSessionId), version, command) } catch { return { kind: 'blocked', reason: 'localWriteFailed' } }
+      try { basket = await baskets.stage(scope(tableSessionId), basket, command) } catch { return { kind: 'blocked', reason: 'localWriteFailed' } }
       currentRequestId = command.requestId
       // Even cancellation after staging retains the frozen original request for recovery.
       if (signal?.aborted) return { kind: 'pending', requestId: command.requestId }
-      return await finish(basket, await recovery.retry(command.requestId, signal))
+      const recovery = boundRecovery(basket)
+      return await finish(basket, command, await recovery.retry(command, signal))
     } catch {
       // A storage/adapter exception is never a durable rejection and never permits a replacement ID.
       return { kind: 'blocked', reason: signal?.aborted ? 'cancelled' : 'storageUnavailable', ...(currentRequestId ? { requestId: currentRequestId } : {}) }
     } finally { active.delete(tableSessionId) }
   }
   return {
-    load,
-    submit: (tableSessionId: string, expected: BasketVersion, signal?: AbortSignal) => run(tableSessionId, expected, 'submit', signal),
-    recover: (tableSessionId: string, expected: BasketVersion, signal?: AbortSignal) => run(tableSessionId, expected, 'recover', signal),
-    retry: (tableSessionId: string, expected: BasketVersion, signal?: AbortSignal) => run(tableSessionId, expected, 'retry', signal),
+    load, confirmedFor,
+    submit: (tableSessionId: string, expected: BasketRecord, signal?: AbortSignal) => run(tableSessionId, expected, 'submit', signal),
+    recover: (tableSessionId: string, expected: BasketRecord, signal?: AbortSignal) => run(tableSessionId, expected, 'recover', signal),
+    retry: (tableSessionId: string, expected: BasketRecord, signal?: AbortSignal) => run(tableSessionId, expected, 'retry', signal),
   }
 }

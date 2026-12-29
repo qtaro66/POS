@@ -15,7 +15,9 @@ $allowed = @(
     'RetryDetail', 'SubmitRecovery', 'SubmitLock', 'DraftLookup', 'DraftAbsent', 'DraftLock',
     'HeadLookup', 'HeadConfirm', 'StorageStage', 'ReservationTimeout', 'ReservationLock', 'AbsentReadTimeout',
     'AbsentReadLock', 'ReplayTimeout', 'ReplayLock', 'PostStorage', 'LookupStorage', 'RejectedStorage',
-    'CompletionTimeout', 'CompletionLock', 'PostLock', 'AbsentLock', 'ReplacementStorage', 'InvalidationStorage'
+    'CompletionTimeout', 'CompletionLock', 'PostLock', 'AbsentLock', 'ReplacementStorage', 'InvalidationStorage',
+    'OrderFirstTimeout', 'OrderFirstLock', 'RetryOrderTimeout', 'RetryOrderLock',
+    'OrderResolveStorage', 'OrderApplyStorage', 'OrderLookupResolveStorage', 'OrderLookupApplyStorage'
 )
 if (-not $PSBoundParameters.ContainsKey('Cases')) { $Cases = $allowed }
 if (-not $Cases.Count -or @($Cases | Where-Object { $_ -cnotin $allowed }).Count -or

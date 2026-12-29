@@ -44,7 +44,7 @@ function holdLocalRead(store: string, skip = 0) {
   let captured = false
   vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (this: IDBDatabase, ...args) {
     const tx = original.apply(this, args)
-    if (!captured && args[1] === 'readonly' && String(args[0]) === store && skip-- === 0) {
+    if (!captured && args[1] === 'readonly' && (store === commandsStore ? tx.objectStoreNames.contains(commandsStore) : String(args[0]) === store) && skip-- === 0) {
       captured = true
       tx.addEventListener('complete', event => {
         event.stopImmediatePropagation()
@@ -271,3 +271,40 @@ it('a delayed connection after recovery is closed without displacing the active 
   expect(open).toHaveBeenCalledTimes(2)
   expect((await h.baskets.load(h.scope))?.lines).toHaveLength(1)
 })
+
+for (const action of ['submit', 'retry'] as const) {
+  it.each(['timeout', 'lock'])('drops a late ' + action + ' basket read after the final absence on %s', async interruption => {
+    const h = await createBasketPreview(), service = createBasketSubmission(h.client, h.factory)
+    const id = h.scope.tableSessionId
+    if (action === 'retry') {
+      h.state.postBehavior = 'unavailable'
+      await service.submit(id, (await service.load(id))!)
+      h.state.postBehavior = 'accept'
+    }
+    const original = (await service.load(id))!
+    const attempts = [...h.state.postedBodies]
+    const status = vi.spyOn(h.client, 'commandStatus')
+    const stop = new AbortController()
+    const held = holdLocalRead(commandsStore, action === 'retry' ? 3 : 1)
+    clock()
+    const done = vi.fn()
+    const pending = service[action](id, original, stop.signal).then(done)
+    await held.started
+    expect(status).toHaveBeenCalledTimes(action === 'retry' ? 2 : 1)
+    const staged = (await h.baskets.load(h.scope))!
+    expect(staged.pendingRequestId).toBeTruthy()
+    await tick(9999)
+    expect(done).not.toHaveBeenCalled()
+    if (interruption === 'lock') stop.abort()
+    else await tick(1)
+    await pending
+    expect(done).toHaveBeenCalledWith({ kind: 'blocked', reason: interruption === 'lock' ? 'cancelled' : 'storageUnavailable', requestId: staged.pendingRequestId })
+    held.release()
+    await tick(0)
+    expect(h.state.postedBodies).toEqual(attempts)
+    expect(await h.baskets.load(h.scope)).toEqual(staged)
+    expect((await service.retry(id, staged)).kind).toBe('durable')
+    expect(h.state.postedBodies).toHaveLength(attempts.length + 1)
+    expect(JSON.parse(h.state.postedBodies.at(-1)!).context.requestId).toBe(staged.pendingRequestId)
+  })
+}

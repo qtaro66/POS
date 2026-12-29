@@ -88,9 +88,9 @@ pwsh tools/verify.ps1 -Quiet
 ~~~
 
 Discounts (25), PriceOverrides (26), CancelBills (31), TransferItems (39)
-and NoticeCopy (18) cover 139 cases. The current DraftPrices manifest (48) and
+and NoticeCopy (18) cover 139 cases. The current DraftPrices manifest (56) and
 CancelPayment (84) cover separate approval and table workflows. These seven
-suites now contain 271 cases. The draft price additions are described in
+suites now contain 279 cases. The draft price additions are described in
 [draft price command recovery](0339-pc-pos-draft-price-command-recovery.md).
 Each of the first three suites includes the following 14 checks.
 

@@ -1,5 +1,6 @@
 const { randomUUID, createHash } = require('node:crypto')
 const { createReadProbe, orderCases } = require('./browser-order-read-recovery.cjs')
+const submission = require('./browser-basket-submission-recovery.cjs')
 const recovery = require('./browser-draft-price-command-recovery.cjs')
 async function execute({ page, setup, login, api, button, check, rows, fingerprint, result, startHost, stopHost, origin }) {
   const probe = createReadProbe({ page, origin, button, result, check, fingerprint })
@@ -44,7 +45,7 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     check(saved?.pendingRequestId === body.context.requestId && stored.commands.some(entry => entry.command.requestId === body.context.requestId && JSON.stringify(JSON.parse(entry.command.body)) === JSON.stringify(body)), 'priced-order-frozen-before-post')
     check(safe(stored) && body.lines.every(line => !('unitPrice' in line) && !('draftLineId' in line) && !('receipt' in line)), 'submit-only-approval-id-not-price')
     if (result.Case.startsWith('Retry') && orders.length === 1) return route.abort('failed')
-    if (result.Case === 'SubmitLostResponse' || result.Case === 'SubmitRecovery') { check((await route.fetch()).status() === 200, 'order-accepted-before-loss'); await route.abort('failed'); return }
+    if (result.Case === 'SubmitLostResponse' || result.Case === 'SubmitRecovery' || result.Case.startsWith('OrderLookup')) { check((await route.fetch()).status() === 200, 'order-accepted-before-loss'); await route.abort('failed'); return }
     return route.continue()
   })
   async function enter() { await page.getByRole('button', { name: /^A01 / }).click(); await button('เปิดหน้ารายการ').click() }
@@ -101,7 +102,9 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
   }
   result.Phase = 'create-local-basket'; await button('เปิดโต๊ะ Browser table A01').click(); await button('เปิดหน้ารายการ').click(); await add()
   check(rows('order_lines').length === 0 && rows('draft_price_authorizations').length === 0 && posts.length === 0, 'draft-starts-local-and-catalog-priced')
-  if (recovery.cases.includes(result.Case)) {
+  if (submission.cases.includes(result.Case)) {
+    await submission.exercise({ page, origin, result, check, rows, fingerprint, button, basket, local, safe, change, resume, posts, orders })
+  } else if (recovery.cases.includes(result.Case)) {
     await recovery.exercise({
       page, result, check, rows, fingerprint, origin, path, button, price, pending, basket, local, safe,
       prepare, send, change, submit, getPending, accepted, retry, probe, resume, posts, reads, orders,

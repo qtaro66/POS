@@ -59,7 +59,7 @@ pwsh tools/verify.ps1 -Quiet
 
 | Suite | Cases | New coverage |
 | --- | ---: | --- |
-| [Draft prices](0339-pc-pos-draft-price-command-recovery.md) | 48 | Includes the earlier basket, submission, head and read cases plus 16 local price command recovery cases. |
+| [Draft prices](0339-pc-pos-draft-price-command-recovery.md) | 56 | Includes the earlier basket, submission, head and read cases, 16 price recovery cases and eight [order recovery cases](0340-pc-pos-basket-submission-recovery.md). |
 | [Sent prices](0274-pc-pos-price-override-workspace.md) | 26 | PriceLookup, PriceAbsent, PriceLock and the [command recovery cases](0338-pc-pos-adjustment-command-recovery.md) |
 | [Discounts](0272-pc-pos-discount-browser-acceptance.md) | 25 | DiscountLookup, DiscountAbsent, DiscountLock and the same 14 command recovery cases |
 | [Table transfers](0265-pc-pos-transfer-items-acceptance.md) | 39 | Includes [transfer command recovery](0336-pc-pos-transfer-command-recovery.md) for shared storage |

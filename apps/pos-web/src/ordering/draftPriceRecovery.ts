@@ -1,7 +1,7 @@
 import { DraftPriceRejected, type DraftPriceReceipt } from '../api/draftPriceContracts.ts'
 import type { createOrderingClient } from '../api/orderingClient.ts'
 import { boundedRead } from '../shell/systemReadDeadline.ts'
-import { samePriceBasket, type BasketRecord, type BasketScope, type createBasketStore } from './basketStore.ts'
+import { sameBasket, type BasketRecord, type BasketScope, type createBasketStore } from './basketStore.ts'
 import { readBoundPriceReceipt } from './draftPriceBasket.ts'
 
 type Request = { kind: 'lookup' } | { kind: 'authorize'; pin: string }
@@ -27,14 +27,14 @@ export function createDraftPriceRecovery(
       signal.throwIfAborted()
       if (observed.kind === 'notFound') {
         const saved = await read(signal).catch(() => null)
-        return { kind: samePriceBasket(saved, basket) ? 'absent' : 'changed' }
+        return { kind: sameBasket(saved, basket) ? 'absent' : 'changed' }
       }
       receipt = observed.value
     } else {
       // Recheck both the first reservation and a retry after the approver has entered a fresh PIN.
       const saved = await read(signal).catch(() => null)
       signal.throwIfAborted()
-      if (!samePriceBasket(saved, basket)) return { kind: 'changed' }
+      if (!sameBasket(saved, basket)) return { kind: 'changed' }
       try { receipt = await client.authorizeDraftPrice(intent, action.pin, signal) }
       catch (cause) {
         if (!(cause instanceof DraftPriceRejected)) return { kind: 'unknown' }
@@ -55,7 +55,7 @@ export function createDraftPriceRecovery(
       const current = await read(signal)
       signal.throwIfAborted()
       if (current?.pendingPrice?.commandRequestId !== id) return { kind: 'replaced', basket: current } as const
-      if (!samePriceBasket(current, basket)) return { kind: 'conflict' } as const
+      if (!sameBasket(current, basket)) return { kind: 'conflict' } as const
     }
     signal.throwIfAborted()
     // The transaction compares the full basket again in case a second tab won after the reread.
@@ -71,7 +71,7 @@ export function createDraftPriceRecovery(
       signal.throwIfAborted()
       if (current !== undefined) {
         if (current?.pendingPrice?.commandRequestId !== id) return { kind: 'replaced', basket: current } as const
-        if (!samePriceBasket(current, basket)) return { kind: 'conflict' } as const
+        if (!sameBasket(current, basket)) return { kind: 'conflict' } as const
       }
       throw failure
     }

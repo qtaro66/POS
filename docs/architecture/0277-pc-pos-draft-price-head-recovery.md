@@ -58,7 +58,7 @@ changed observations, stale-tab CAS, late reads and the comparison UI.
 
 The original head recovery handoff retained eleven workspace cases and added HeadRecovery,
 HeadConsumed, HeadChanged, HeadRestart, HeadMalformed and HeadOwner. Those cases remain
-in the current 48-case DraftPrices manifest. They prove
+in the current 56-case DraftPrices manifest. They prove
 read-only inspection/recheck, no PIN or implicit submission, reload/restart retention,
 owner isolation, malformed response retention, consumed rejection and normal explicit
 submission with the reconciled price. All fixtures are synthetic and hardware free.

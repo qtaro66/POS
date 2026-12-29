@@ -102,8 +102,8 @@ pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeTransferItems.ps1 -ReportPath "$dir/ed
 pwsh tools/verify.ps1 -Quiet
 ~~~
 
-The manifests contain 48, 26, 25 and 39 cases respectively, for 138
-browser cases. Compare each ordered report with its `-ListCases` output
+The manifests contain 56, 26, 25 and 39 cases respectively, for 146
+browser cases including eight [order recovery cases](0340-pc-pos-basket-submission-recovery.md). Compare each ordered report with its `-ListCases` output
 and the same clean final commit. The local gate must pass on that commit
 before handoff. The fixtures establish software behavior only. They do
 not certify physical printers, drawers, payments or store network
