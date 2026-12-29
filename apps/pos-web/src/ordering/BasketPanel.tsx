@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useSyncExternalStore } from 'react'
+import type { BasketRecord } from './basketStore.ts'
 import { canEditBasket, type createBasketEditor } from './basketEditor.ts'
 import type { MenuItem, OrderLine } from '../api/orderingContracts.ts'
 import { basketPanelStrings as s, editorIssueLabels, submissionBlockLabels } from './basketPanelStrings.ts'
@@ -7,8 +8,7 @@ import { DraftPriceLineControls, DraftPriceRecovery } from './DraftPriceControls
 
 type Controller = ReturnType<typeof createBasketEditor>
 export interface DraftLineEdit {
-  readonly basketId: string; readonly revision: number; readonly sessionMasterDataVersion: string
-  readonly lineIndex: number; readonly line: OrderLine
+  readonly basket: BasketRecord; readonly lineIndex: number
 }
 const money = new Intl.NumberFormat('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 20 })
 function Comment({ line, revision, disabled, apply }: { line: OrderLine; revision: number; disabled: boolean; apply: (line: OrderLine, target?: HTMLElement) => Promise<boolean> }) {
@@ -59,7 +59,7 @@ export function BasketPanel({ controller, onEditLine, editing = false }: {
           {matching.map(({ line, index }) => {
             const item = items.get(line.sellableItemId), name = item?.displayName ?? line.sellableItemId
             const replace = async (next: OrderLine, target?: HTMLElement) => {
-              const saved = await controller.replaceLine(index, next)
+              const saved = await controller.replaceLine(index, next, state.basket!)
               if (saved && target?.isConnected && document.activeElement === document.body) target.focus()
               return saved
             }
@@ -74,9 +74,9 @@ export function BasketPanel({ controller, onEditLine, editing = false }: {
               <div className="basket-line-actions"><div className="basket-quantity"><button aria-label={`ลดจำนวน ${name}`} disabled={!editable || line.quantity <= 1} onClick={event => { void replace({ ...line, quantity: line.quantity - 1 }, event.currentTarget) }}>−</button>
                 <output aria-label={`จำนวน ${name}`}>{line.quantity}</output><button aria-label={`เพิ่มจำนวน ${name}`} disabled={!editable || line.quantity >= 2_147_483_647} onClick={event => { void replace({ ...line, quantity: line.quantity + 1 }, event.currentTarget) }}>+</button></div>
                 <label>รับสินค้า<select aria-label={`รับสินค้า ${name}`} disabled={!editable} value={line.fulfillmentType} onChange={event => { void replace({ ...line, fulfillmentType: event.target.value as OrderLine['fulfillmentType'] }) }}><option value="DineIn">{s.dineIn}</option><option value="Takeaway">{s.takeaway}</option></select></label>
-                <button className="basket-delete" disabled={!editable} aria-label={`${s.remove} ${name}`} onClick={() => { void controller.removeLine(index) }}>{s.remove}</button></div>
+                <button className="basket-delete" disabled={!editable} aria-label={`${s.remove} ${name}`} onClick={() => { void controller.removeLine(index, state.basket!) }}>{s.remove}</button></div>
               {onEditLine && <button className="basket-edit-options" disabled={!editable || !item} aria-label={`แก้ตัวเลือก ${name}`} onClick={event => {
-                onEditLine({ basketId: state.basket!.basketId, revision: state.basket!.revision, sessionMasterDataVersion: state.basket!.sessionMasterDataVersion, lineIndex: index, line }, event.currentTarget)
+                onEditLine({ basket: state.basket!, lineIndex: index }, event.currentTarget)
               }}>แก้ตัวเลือก</button>}
               <Comment revision={state.basket!.revision} line={line} disabled={!editable} apply={replace} />
               <DraftPriceLineControls key={JSON.stringify([state.basket!.basketId, state.basket!.revision, state.detail?.session.tableVersion, state.detail?.session.status, index, state.activity, editing])} controller={controller} state={state} index={index} editable={editable && !editing} />

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import type { MenuItem, OrderOption, SessionMenu } from '../api/orderingContracts.ts'
 import { canEditBasket, type createBasketEditor } from './basketEditor.ts'
 import { basketSelectionProblem, isMenuItemAvailable } from './basketSubmission.ts'
+import { sameBasket } from './basketStore.ts'
 import type { DraftLineEdit } from './BasketPanel.tsx'
 
 type Group = MenuItem['optionGroups'][number]
@@ -41,10 +42,12 @@ export function MenuSelector({ controller, onBeginSelection, editTarget, editTri
 }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot)
   const [selection, setSelection] = useState<Selection | null>(() => {
-    if (!editTarget || state.menu?.masterDataVersion !== editTarget.sessionMasterDataVersion) return null
-    const item = state.menu.items.find(value => value.sellableItemId === editTarget.line.sellableItemId)
+    if (!editTarget || state.menu?.masterDataVersion !== editTarget.basket.sessionMasterDataVersion) return null
+    const original = editTarget.basket.lines[editTarget.lineIndex]
+    if (!original) return null
+    const item = state.menu.items.find(value => value.sellableItemId === original.sellableItemId)
     if (!item) return null
-    return { owner: controller, menu: state.menu, item, options: (editTarget.line.options ?? []).map(option => ({ ...option })),
+    return { owner: controller, menu: state.menu, item, options: (original.options ?? []).map(option => ({ ...option })),
       stage: item.optionGroups.some(group => group.optionType === 'SubItem') ? 'subitem' : 'topping', edit: editTarget }
   })
   const [saveFailed, setSaveFailed] = useState(false)
@@ -52,7 +55,7 @@ export function MenuSelector({ controller, onBeginSelection, editTarget, editTri
   const selected = selection?.owner === controller && selection.menu === state.menu ? selection : null
   const editable = canEditBasket(state)
   const menu = state.menu && (!state.basket || state.menu.masterDataVersion === state.basket.sessionMasterDataVersion) ? state.menu : null
-  const editStale = !!editTarget && (!selected || state.basket?.basketId !== editTarget.basketId || state.basket.revision !== editTarget.revision || menu?.masterDataVersion !== editTarget.sessionMasterDataVersion)
+  const editStale = !!editTarget && (!selected || !sameBasket(state.basket, editTarget.basket) || menu?.masterDataVersion !== editTarget.basket.sessionMasterDataVersion)
   const close = () => { setSelection(null); onEndEditing(); trigger.current?.focus() }
   useEffect(() => { if (selected?.stage === 'topping') popover.current?.focus() }, [selected?.stage, selected?.item])
   function change(group: Group, item: MenuItem, quantity: number) {
@@ -65,7 +68,7 @@ export function MenuSelector({ controller, onBeginSelection, editTarget, editTri
       return { ...previous, options, stage: advance ? 'topping' : previous.stage }
     })
   }
-  const line = selected && (selected.edit ? { ...selected.edit.line, options: selected.options } : { sellableItemId: selected.item.sellableItemId, quantity: 1, options: selected.options, fulfillmentType: state.newFulfillment })
+  const line = selected && (selected.edit ? { ...selected.edit.basket.lines[selected.edit.lineIndex], options: selected.options } : { sellableItemId: selected.item.sellableItemId, quantity: 1, options: selected.options, fulfillmentType: state.newFulfillment })
   const invalid = editStale || !line || !menu || line.options.some(option => !Number.isSafeInteger(option.quantity) || option.quantity < 1 || option.quantity > 2_147_483_647) || basketSelectionProblem({ lines: [line] }, menu) !== undefined
   return <section className="menu-selector panel" aria-label="เมนูอาหาร" aria-busy={state.activity === 'saving'}>
     <header><h2>เมนูอาหาร</h2><div className="menu-categories" aria-label="หมวดหมู่">ทั้งหมด</div><p>ราคาต่อหน่วยจากข้อมูลของโต๊ะ ไม่ใช่ยอดสุทธิของตะกร้า</p></header>
@@ -102,7 +105,7 @@ export function MenuSelector({ controller, onBeginSelection, editTarget, editTri
       <button className="add-to-basket" disabled={!editable || invalid} onClick={async () => {
         if (!line) return
         const saved = selected?.edit
-          ? await controller.replaceLine(selected.edit.lineIndex, line, selected.edit)
+          ? await controller.replaceLine(selected.edit.lineIndex, line, selected.edit.basket)
           : await controller.addLine({ sellableItemId: line.sellableItemId, quantity: line.quantity, options: line.options })
         if (saved) close(); else setSaveFailed(true)
       }}>{editTarget ? 'ยืนยันแก้ตัวเลือก' : 'ลงตะกร้า'}</button>

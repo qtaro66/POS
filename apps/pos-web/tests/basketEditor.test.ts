@@ -19,7 +19,7 @@ test('revision-bound line replacement rejects stale or different basket tokens w
   assert.equal(await h.editor.replaceLine(0, { ...original.lines[0], quantity: 2 }), true)
   const current = h.editor.getSnapshot().basket!
   assert.equal(await h.editor.replaceLine(0, { ...original.lines[0], quantity: 5 }, original), false)
-  assert.equal(await h.editor.replaceLine(0, { ...original.lines[0], quantity: 5 }, { basketId: 'WRONG-BASKET', revision: current.revision }), false)
+  assert.equal(await h.editor.replaceLine(0, { ...original.lines[0], quantity: 5 }, { ...current, basketId: 'WRONG-BASKET' }), false)
   assert.deepEqual(h.editor.getSnapshot().basket, current)
   assert.equal(await h.editor.replaceLine(0, { ...current.lines[0], quantity: 3 }, current), true)
   assert.equal(h.editor.getSnapshot().basket!.lines[0].quantity, 3)
@@ -271,3 +271,18 @@ test('retry is explicit and retains original bytes, while editable baskets expos
   assert.equal((await h.editor.retry())?.kind, 'durable')
   assert.equal(h.calls.filter(call => call.init.method === 'POST')[1].init.body, firstBody)
 })
+
+for (const action of ['edit', 'remove', 'approve']) {
+  test('a stale ' + action + ' target cannot act on a different line under the same revision', async () => {
+    const h = harness()
+    await h.editor.refresh(); await h.editor.addLine(selection)
+    const current = h.editor.getSnapshot().basket!
+    const previous = { ...current, lines: [{ ...current.lines[0], comment: 'Previous' }] }
+    if (action === 'edit') assert.equal(await h.editor.replaceLine(0, { ...previous.lines[0], quantity: 3 }, previous), false)
+    if (action === 'remove') assert.equal(await h.editor.removeLine(0, previous), false)
+    if (action === 'approve') await h.editor.approvePrice(0, 25, null, '654321', previous)
+    assert.deepEqual(h.editor.getSnapshot().basket, current)
+    assert.deepEqual(await h.baskets.load(scope), current)
+    assert.equal(h.calls.filter(call => call.init.method === 'POST').length, 0)
+  })
+}

@@ -307,6 +307,15 @@ for (const [field, change] of [
   ['quantity', { quantity: 5 }], ['fulfillment', { fulfillmentType: 'DineIn' }], ['note', { comment: 'Edited' }],
   ['options', { options: [] }],
 ] as const) {
+  for (const operation of ['save', 'remove']) {
+    test('basket ' + operation + ' preserves a same-revision change to ' + field, async () => {
+      const { store, saved, overwrite } = await priceStore()
+      const other = { ...saved, lines: [{ ...saved.lines[0], ...change }] }
+      await overwrite(other)
+      await assert.rejects(operation === 'save' ? store.save({ ...saved, lines: [] }, saved) : store.remove(scope, saved))
+      assert.deepEqual(await store.load(scope), other)
+    })
+  }
   for (const operation of ['stage', 'apply', 'reject', 'reconcile']) {
     test('draft price ' + operation + ' refuses a same-revision change to ' + field, async () => {
       const { store, saved, overwrite } = await priceStore()
@@ -454,3 +463,34 @@ for (const action of ['apply', 'invalidate'] as const) {
     assert.deepEqual(await journal.list(identity), [replacement])
   })
 }
+
+for (const operation of ['save', 'remove']) {
+  for (const difference of ['approval position', 'approval evidence', 'employee', 'session']) {
+    test('basket ' + operation + ' rejects a reused revision with different ' + difference, async () => {
+      const { store, saved, overwrite } = await priceStore()
+      const price = { draftLineId: draftPrice.draftLineId, receipt: grant }
+      const before = difference === 'employee' || difference === 'session' ? saved
+        : await store.save({ ...saved, lines: [line, line], draftPrices: [price, null] }, saved)
+      const other = { ...before, ...(difference === 'employee' ? { employeeId: 'OTHER' }
+        : difference === 'session' ? { tableSessionId: 'OTHER' }
+          : difference === 'approval position' ? { draftPrices: [null, price] }
+            : { draftPrices: [{ ...price, receipt: { ...grant, approverEmployeeId: 'SECOND' } }, null] }) }
+      await overwrite(other)
+      assert.deepEqual(await store.load(other), other)
+      await assert.rejects(operation === 'save' ? store.save({ ...other, lines: [], draftPrices: [] }, before) : store.remove(other, before))
+      assert.deepEqual(await store.load(other), other)
+    })
+  }
+}
+
+test('basket edit keeps the original nested comparison and new lines until commit', async () => {
+  const { store, saved } = await priceStore()
+  const expected = structuredClone(saved), changed = input()
+  const pending = store.save(changed, expected)
+  Object.assign(expected.lines[0], { quantity: 99 })
+  changed.lines[0].options[0].quantity = 99
+  const result = await pending
+  assert.deepEqual(result.lines, saved.lines)
+  assert.equal(result.revision, saved.revision + 1)
+  assert.deepEqual(await store.load(scope), result)
+})

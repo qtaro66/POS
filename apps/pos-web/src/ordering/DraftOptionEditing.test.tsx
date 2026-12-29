@@ -5,6 +5,7 @@ import App from '../App.tsx'
 import type { OrderLine } from '../api/orderingContracts.ts'
 import { createOrderingPreview } from './orderingPreview.ts'
 import { basketPanelStrings as bs, editorIssueLabels } from './basketPanelStrings.ts'
+import { basketsStore, createOrderingDatabase } from './orderingDatabase.ts'
 import * as editorModule from './basketEditor.ts'
 type Fixture = ReturnType<typeof createOrderingPreview>
 const rice: OrderLine = { sellableItemId: 'DEMO-RICE', quantity: 3, fulfillmentType: 'Takeaway', comment: 'ไม่เผ็ด', options: [{ optionGroupId: 'DEMO-TOPPING', sellableItemId: 'DEMO-EGG', quantity: 1 }] }
@@ -134,6 +135,33 @@ describe('persistent draft option editing', () => {
     expect((await fixture.baskets.load(fixture.scope))?.lines).toEqual([rice])
     await user.click(screen.getByRole('button', { name: 'ยกเลิกแก้ตัวเลือก' }))
     expect(document.activeElement).toBe(screen.getByRole('region', { name: 'ตะกร้าและรายการที่ส่งแล้ว' }))
+  })
+
+  it('preserves a changed basket at the same revision and requires a fresh edit after reload', async () => {
+    const fixture = createOrderingPreview(), user = userEvent.setup()
+    const before = await seed(fixture); await open(user, fixture)
+    const edit = () => screen.findByRole('button', { name: 'แก้ตัวเลือก ข้าวผัดกุ้ง' })
+    await user.click(await edit())
+    const eggs = () => screen.getByRole('spinbutton', { name: 'จำนวน ไข่ดาว' }) as HTMLInputElement
+    fireEvent.change(eggs(), { target: { value: '2' } })
+    const other = { ...before, lines: [{ ...before.lines[0], quantity: 8, comment: 'Changed' }] }
+    await createOrderingDatabase(fixture.factory)([basketsStore], 'readwrite', tx => { tx.objectStore(basketsStore).put(other) })
+    await user.click(apply())
+    await screen.findByText(editorIssueLabels.localWriteFailed)
+    expect(await fixture.baskets.load(fixture.scope)).toEqual(other)
+    await user.click(screen.getByRole('button', { name: bs.refresh }))
+    await screen.findByText('ตะกร้าหรือข้อมูลเมนูเปลี่ยนแล้ว กรุณายกเลิกและเลือกแก้รายการใหม่')
+    await user.click(screen.getByRole('button', { name: 'ยกเลิกแก้ตัวเลือก' }))
+    await user.click(await edit())
+    expect(eggs().value).toBe('1')
+    fireEvent.change(eggs(), { target: { value: '2' } })
+    await user.click(apply())
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(await fixture.baskets.load(fixture.scope)).toEqual({
+      ...other, revision: before.revision + 1,
+      lines: [{ ...other.lines[0], options: [{ ...rice.options![0], quantity: 2 }] }],
+    })
+    expect(fixture.state.postedBodies).toHaveLength(0)
   })
 
   it('external-tab compare-and-swap failure preserves the other tab edit and reports a failed save', async () => {

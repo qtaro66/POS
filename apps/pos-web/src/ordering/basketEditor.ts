@@ -1,7 +1,7 @@
 import { boundedRead } from '../shell/systemReadDeadline.ts'
 import { snapshotOrderLines, type createOrderingClient } from '../api/orderingClient.ts'
 import type { FulfillmentType, OrderLine, SessionDetail, SessionMenu } from '../api/orderingContracts.ts'
-import { createBasketStore, type BasketRecord, type BasketVersion } from './basketStore.ts'
+import { createBasketStore, sameBasket, type BasketRecord, type BasketVersion } from './basketStore.ts'
 import { basketSelectionProblem, createBasketSubmission, type BasketSubmissionResult } from './basketSubmission.ts'
 import { validateDraftPriceCommand, type DraftPriceReceipt } from '../api/draftPriceContracts.ts'
 import type { DraftPriceHead } from '../api/draftPriceHeadContracts.ts'
@@ -119,7 +119,7 @@ export function createBasketEditor(client: Client, tableSessionId: string, facto
     finally { if (!controller.signal.aborted) update({ activity: 'idle' }) }
   }
 
-  type Approval = { index: number; value: number; reason: string | null; pin: string; expected: BasketVersion }
+  type Approval = { index: number; value: number; reason: string | null; pin: string; expected: BasketRecord }
   type PriceAction = { kind: 'new' } & Approval | { kind: 'recover' } | { kind: 'retry'; pin: string }
 
   async function price(action: PriceAction) {
@@ -127,7 +127,7 @@ export function createBasketEditor(client: Client, tableSessionId: string, facto
     if (!basket || state.phase !== 'ready' || state.activity !== 'idle' || basket.pendingRequestId || state.priceResolution || abort?.signal.aborted) return
     if (action.kind !== 'recover' && (!action.pin || action.pin.length > 128)) return
     if (action.kind === 'new') {
-      if (!editable() || basket.basketId !== action.expected.basketId || basket.revision !== action.expected.revision ||
+      if (!editable() || !sameBasket(basket, action.expected) ||
         !basket.lines[action.index] || state.detail?.session.status !== 'Ordering') return
     } else if (!basket.pendingPrice || action.kind === 'retry' && !state.priceNotFound) return
     const controller = new AbortController()
@@ -181,9 +181,9 @@ export function createBasketEditor(client: Client, tableSessionId: string, facto
     } finally { if (!signal.aborted) update({ activity: 'idle' }) }
   }
 
-  async function inspectPriceHead(index: number, expected: BasketVersion) {
+  async function inspectPriceHead(index: number, expected: BasketRecord) {
     const basket = state.basket, entry = basket?.draftPrices?.[index]
-    if (!basket || !editable() || !entry?.invalid || !entry.receipt || expected.basketId !== basket.basketId || expected.revision !== basket.revision) return
+    if (!basket || !editable() || !entry?.invalid || !entry.receipt || !sameBasket(basket, expected)) return
     const current = epoch, controller = new AbortController(); abort = controller; update({ activity: 'recoveringPrice', priceMessage: null })
     try {
       const previous = entry.receipt
@@ -241,7 +241,7 @@ export function createBasketEditor(client: Client, tableSessionId: string, facto
     refresh: () => refresh(), cancel,
     inspectPriceHead, acceptPriceHead, finishPrice,
     closePriceHead() { if (state.activity === 'idle') update({ priceHead: null, priceMessage: null }) },
-    approvePrice: (index: number, value: number, reason: string | null, pin: string, expected: BasketVersion) => price({ kind: 'new', index, value, reason, pin, expected }),
+    approvePrice: (index: number, value: number, reason: string | null, pin: string, expected: BasketRecord) => price({ kind: 'new', index, value, reason, pin, expected }),
     recoverPrice: () => price({ kind: 'recover' }),
     retryPrice: (pin: string) => price({ kind: 'retry', pin }),
     setNewFulfillment(type: FulfillmentType) { if (type === 'DineIn' || type === 'Takeaway') update({ newFulfillment: type }) },
@@ -249,13 +249,14 @@ export function createBasketEditor(client: Client, tableSessionId: string, facto
       const line = { ...input, fulfillmentType: state.newFulfillment }
       return persist([...(state.basket?.lines ?? []), line], line, state.basket?.draftPrices ? [...state.basket.draftPrices, null] : undefined)
     },
-    replaceLine(index: number, line: OrderLine, expected?: BasketVersion) {
-      if (expected && (!state.basket || expected.basketId !== state.basket.basketId || expected.revision !== state.basket.revision)) return Promise.resolve(false)
+    replaceLine(index: number, line: OrderLine, expected?: BasketRecord) {
+      if (expected && !sameBasket(state.basket, expected)) return Promise.resolve(false)
       if (!Number.isSafeInteger(index) || index < 0 || index >= (state.basket?.lines.length ?? 0)) return Promise.resolve(false)
       const prices = state.basket!.draftPrices?.map((price, position): DraftPriceLine | null => position === index && line.sellableItemId !== state.basket!.lines[index].sellableItemId ? null : price)
       return persist(state.basket!.lines.map((saved, position) => position === index ? line : saved), line, prices)
     },
-    removeLine(index: number) {
+    removeLine(index: number, expected?: BasketRecord) {
+      if (expected && !sameBasket(state.basket, expected)) return Promise.resolve(false)
       if (!Number.isSafeInteger(index) || index < 0 || index >= (state.basket?.lines.length ?? 0)) return Promise.resolve(false)
       return persist(state.basket!.lines.filter((_saved, position) => position !== index), undefined, state.basket!.draftPrices?.filter((_saved, position) => position !== index))
     },
