@@ -20,14 +20,15 @@ export function OrderEntryWorkspace({ port, sessionId, sent, onAccepted }: {
   const activeEdit = edit?.owner === controller ? edit : null
   const liveEdit = useRef(activeEdit)
   useLayoutEffect(() => { liveEdit.current = activeEdit }, [activeEdit])
-  const id = useId(), acknowledged = useRef<{ owner: typeof controller; requestId: string } | null>(null)
+  const id = useId(), acknowledged = useRef<{ owner: typeof controller; requestId: string; localApplied: boolean } | null>(null)
   const tabs = useRef<HTMLDivElement>(null)
   const basketRegion = useRef<HTMLElement>(null)
   useEffect(() => {
     const outcome = state.outcome
     if (outcome?.kind === 'durable' && outcome.response.result.status === 'BranchAccepted'
-      && (acknowledged.current?.owner !== controller || acknowledged.current.requestId !== outcome.requestId)) {
-      acknowledged.current = { owner: controller, requestId: outcome.requestId }
+      && (acknowledged.current?.owner !== controller || acknowledged.current.requestId !== outcome.requestId ||
+        !acknowledged.current.localApplied && outcome.localApplied)) {
+      acknowledged.current = { owner: controller, requestId: outcome.requestId, localApplied: outcome.localApplied }
       onAccepted(outcome)
     }
   }, [state.outcome, controller, onAccepted])

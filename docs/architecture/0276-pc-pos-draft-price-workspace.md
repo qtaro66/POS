@@ -121,7 +121,7 @@ pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeDraftPrices.ps1 -ReportPath "$dir/edge
 ```
 
 The original workspace handoff required its 11 cases plus accepted-price,
-discount and transfer regressions. The current DraftPrices manifest has 48 cases,
+discount and transfer regressions. The current DraftPrices manifest has 56 cases,
 including the [16 command recovery cases](0339-pc-pos-draft-price-command-recovery.md).
 Its related suites and clean-commit verification gate are listed there.
 Unit/component/IndexedDB tests separately cover strict binding, chain

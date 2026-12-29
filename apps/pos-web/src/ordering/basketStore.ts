@@ -1,6 +1,6 @@
 import { snapshotOrderLines, validateCommandReceipt, validateCommandSnapshot, type CommandScope, type CommandSnapshot } from '../api/orderingClient.ts'
 import type { CommandResponse, OrderLine } from '../api/orderingContracts.ts'
-import { readJournalEntry } from './commandJournal.ts'
+import { readJournalEntry, sameCommand, type JournalEntry } from './commandJournal.ts'
 import { basketsStore, commandsStore, createOrderingDatabase } from './orderingDatabase.ts'
 import { readDraftPrices, bindPendingPrice, readBoundPriceReceipt, basketWireLines, type DraftPriceLine } from './draftPriceBasket.ts'
 import { parseDraftPriceReceipt, validateDraftPriceCommand, type DraftPriceCommand, type DraftPriceReceipt } from '../api/draftPriceContracts.ts'
@@ -47,7 +47,7 @@ function cleanInput(input: BasketInput): BasketInput {
   if (new TextEncoder().encode(JSON.stringify(lines)).byteLength > 64 * 1024) throw new Error('Basket lines exceed 64 KiB.')
   return { ...scope, sessionMasterDataVersion: input.sessionMasterDataVersion, lines, ...(input.draftPrices === undefined ? {} : { draftPrices: readDraftPrices(input.draftPrices, scope, lines) }) }
 }
-function readBasket(value: unknown): BasketRecord {
+export function readBasket(value: unknown): BasketRecord {
   if (!value || typeof value !== 'object') throw new Error('Invalid stored basket.')
   const saved = value as BasketRecord, input = cleanInput(saved)
   if (![1, 2].includes(saved.formatVersion) || (saved.formatVersion === 2) !== (input.draftPrices !== undefined) || !validId(saved.basketId) || !validRevision(saved.revision) || saved.pendingRequestId !== null && !validId(saved.pendingRequestId) || !equalLines(input.lines, saved.lines)) throw new Error('Invalid stored basket.')
@@ -61,13 +61,13 @@ function sameVersion(saved: BasketRecord | undefined, expected: BasketVersion | 
   return expected === null ? saved === undefined : expected && validId(expected.basketId) && validRevision(expected.revision) && saved?.basketId === expected.basketId && saved.revision === expected.revision
 }
 // Both operands are validated snapshots. A revision alone cannot identify a price on one of two identical lines.
-export function samePriceBasket(saved: BasketRecord | null, expected: BasketRecord) {
+export function sameBasket(saved: BasketRecord | null, expected: BasketRecord) {
   return !!saved && JSON.stringify(saved) === JSON.stringify(expected)
 }
 
-function readPriceTarget(raw: unknown, expected: BasketRecord) {
+function readExpectedBasket(raw: unknown, expected: BasketRecord) {
   const saved = readBasket(raw)
-  if (!samePriceBasket(saved, expected)) throw new Error('Draft price basket changed.')
+  if (!sameBasket(saved, expected)) throw new Error('Saved basket changed.')
   return saved
 }
 
@@ -79,6 +79,16 @@ function requireBound(saved: BasketRecord, expected: BasketVersion) {
 }
 function matches(command: CommandSnapshot, basket: BasketScope): boolean {
   return basketKey(command).every((value, index) => value === basketKey(basket)[index])
+}
+
+function submissionEntry(raw: unknown, basket: BasketRecord, original?: CommandSnapshot) {
+  const entry = readJournalEntry(raw)
+  const { command } = entry
+  if (command.requestId !== basket.pendingRequestId || command.action !== 'SubmitOrder' || !matches(command, basket) ||
+      !equalLines(basketWireLines(basket), JSON.parse(command.body).lines) || original && !sameCommand(command, original)) {
+    throw new Error('Order command no longer matches the basket.')
+  }
+  return entry
 }
 
 /** Local draft storage and atomic draft/journal coordination; never contacts Branch. */
@@ -120,7 +130,7 @@ export function createBasketStore(factory?: IDBFactory) {
       return transact([basketsStore], 'readwrite', (tx, result) => {
         const store = tx.objectStore(basketsStore), request = store.get(basketKey(clean))
         request.onsuccess = () => { try {
-          const saved = readPriceTarget(request.result, snapshot); requireEditable(saved, snapshot)
+          const saved = readExpectedBasket(request.result, snapshot); requireEditable(saved, snapshot)
           if (!Number.isSafeInteger(index) || index < 0 || index >= saved.lines.length) throw new Error('Invalid price target.')
           const draftPrices = [...(saved.draftPrices ?? saved.lines.map(() => null))]
           if (draftPrices[index] && draftPrices[index]!.draftLineId !== command.draftLineId) throw new Error('Price target changed.')
@@ -135,7 +145,7 @@ export function createBasketStore(factory?: IDBFactory) {
       return transact([basketsStore], 'readwrite', (tx, result) => {
         const store = tx.objectStore(basketsStore), request = store.get(basketKey(clean))
         request.onsuccess = () => { try {
-          const saved = readPriceTarget(request.result, snapshot)
+          const saved = readExpectedBasket(request.result, snapshot)
           if (!saved.pendingPrice || saved.pendingRequestId) throw new Error('Price command changed.')
           const { index, receipt } = readBoundPriceReceipt(saved, raw)
           const draftPrices = [...saved.draftPrices!]; draftPrices[index] = { draftLineId: receipt.command.draftLineId, receipt }
@@ -150,7 +160,7 @@ export function createBasketStore(factory?: IDBFactory) {
       return transact([basketsStore], 'readwrite', (tx, result) => {
         const store = tx.objectStore(basketsStore), request = store.get(basketKey(clean))
         request.onsuccess = () => { try {
-          const saved = readPriceTarget(request.result, snapshot); requireEditable(saved, snapshot)
+          const saved = readExpectedBasket(request.result, snapshot); requireEditable(saved, snapshot)
           const index = saved.draftPrices?.findIndex(entry => entry?.draftLineId === old.command.draftLineId) ?? -1, entry = saved.draftPrices?.[index]
           if (!entry?.invalid || JSON.stringify(entry.receipt) !== JSON.stringify(old) || saved.lines[index].sellableItemId !== old.command.sellableItemId) throw new Error('Draft price target changed.')
           const draftPrices = [...saved.draftPrices!]; draftPrices[index] = { draftLineId: old.command.draftLineId, receipt: head.receipt }
@@ -163,7 +173,7 @@ export function createBasketStore(factory?: IDBFactory) {
       return transact([basketsStore], 'readwrite', (tx, result) => {
         const store = tx.objectStore(basketsStore), request = store.get(basketKey(clean))
         request.onsuccess = () => { try {
-          const saved = readPriceTarget(request.result, snapshot)
+          const saved = readExpectedBasket(request.result, snapshot)
           if (saved.pendingPrice?.commandRequestId !== id || saved.pendingRequestId) throw new Error('Different price command.')
           const index = bindPendingPrice(saved.pendingPrice, saved), draftPrices = [...saved.draftPrices!], previous = draftPrices[index]
           if (invalidate && previous?.receipt) draftPrices[index] = { ...previous, invalid: true }
@@ -172,17 +182,32 @@ export function createBasketStore(factory?: IDBFactory) {
         } catch { tx.abort() } }
       })
     },
-    async retireDraftSubmission(scope: BasketScope, expected: BasketVersion, id: string): Promise<BasketRecord> {
-      const clean = cleanScope(scope), version = copyVersion(expected)
+    // Observe the basket and frozen bytes together. Two separate reads can straddle a competing edit.
+    async loadSubmission(scope: BasketScope, expected: BasketRecord, original?: CommandSnapshot): Promise<JournalEntry> {
+      const clean = cleanScope(scope), snapshot = readBasket(expected)
+      const command = original && validateCommandSnapshot(original)
+      if (!snapshot.pendingRequestId) throw new Error('Missing order request.')
+      return transact([basketsStore, commandsStore], 'readonly', (tx, result) => {
+        const row = tx.objectStore(basketsStore).get(basketKey(clean))
+        const journal = tx.objectStore(commandsStore).get(commandKey(clean, snapshot.pendingRequestId!))
+        journal.onsuccess = () => {
+          try { result(submissionEntry(journal.result, readExpectedBasket(row.result, snapshot), command)) }
+          catch { tx.abort() }
+        }
+      })
+    },
+    async retireDraftSubmission(scope: BasketScope, expected: BasketRecord, original: CommandSnapshot): Promise<BasketRecord> {
+      const clean = cleanScope(scope), snapshot = readBasket(expected), command = validateCommandSnapshot(original)
+      const id = command.requestId
       return transact([basketsStore, commandsStore], 'readwrite', (tx, result) => {
         const store = tx.objectStore(basketsStore), request = store.get(basketKey(clean))
         request.onsuccess = () => { try {
-          const saved = readBasket(request.result); requireBound(saved, version)
+          const saved = readExpectedBasket(request.result, snapshot); requireBound(saved, snapshot)
           if (saved.pendingRequestId !== id || !saved.draftPrices?.some(entry => entry?.receipt)) throw new Error('Not a priced submission.')
           const journal = tx.objectStore(commandsStore), pending = journal.get(commandKey(clean, id))
           pending.onsuccess = () => { try {
-            const entry = readJournalEntry(pending.result)
-            if (entry.state !== 'pending' || entry.command.action !== 'SubmitOrder' || !matches(entry.command, saved) || !equalLines(basketWireLines(saved), JSON.parse(entry.command.body).lines)) throw new Error('Changed submission.')
+            const entry = submissionEntry(pending.result, saved, command)
+            if (entry.state !== 'pending') throw new Error('Submission already resolved.')
             const next = readBasket({ ...saved, pendingRequestId: null, revision: nextRevision(saved.revision), draftPrices: saved.draftPrices!.map(entry => entry?.receipt ? { ...entry, invalid: true } : entry) })
             journal.delete(commandKey(clean, id)); store.put(next); result(next)
           } catch { tx.abort() } }
@@ -199,15 +224,15 @@ export function createBasketStore(factory?: IDBFactory) {
         }
       })
     },
-    async stage(scope: BasketScope, expected: BasketVersion, value: CommandSnapshot): Promise<BasketRecord> {
-      const clean = cleanScope(scope), command = validateCommandSnapshot(value), version = copyVersion(expected)
+    async stage(scope: BasketScope, expected: BasketRecord, value: CommandSnapshot): Promise<BasketRecord> {
+      const clean = cleanScope(scope), command = validateCommandSnapshot(value), snapshot = readBasket(expected)
       if (command.action !== 'SubmitOrder' || !matches(command, clean)) throw new Error('Command does not belong to this basket.')
       return transact([basketsStore, commandsStore], 'readwrite', (tx, result) => {
         const store = tx.objectStore(basketsStore), request = store.get(basketKey(clean))
         request.onsuccess = () => {
           try {
-            const saved = readBasket(request.result)
-            requireEditable(saved, version)
+            const saved = readExpectedBasket(request.result, snapshot)
+            requireEditable(saved, snapshot)
             if (!equalLines(basketWireLines(saved), JSON.parse(command.body).lines)) throw new Error('Command does not match the saved basket.')
             const journal = tx.objectStore(commandsStore), existing = journal.get(commandKey(command, command.requestId))
             existing.onsuccess = () => {
@@ -222,19 +247,19 @@ export function createBasketStore(factory?: IDBFactory) {
         }
       })
     },
-    async apply(scope: BasketScope, expected: BasketVersion, receipt: CommandResponse): Promise<BasketApplication> {
-      const clean = cleanScope(scope), response = structuredClone(receipt), version = copyVersion(expected)
+    async apply(scope: BasketScope, expected: BasketRecord, original: CommandSnapshot, receipt: CommandResponse): Promise<BasketApplication> {
+      const clean = cleanScope(scope), response = structuredClone(receipt), snapshot = readBasket(expected), command = validateCommandSnapshot(original)
       return transact([basketsStore, commandsStore], 'readwrite', (tx, result) => {
         const store = tx.objectStore(basketsStore), request = store.get(basketKey(clean))
         request.onsuccess = () => {
           try {
-            const saved = readBasket(request.result)
-            requireBound(saved, version)
+            const saved = readExpectedBasket(request.result, snapshot)
+            requireBound(saved, snapshot)
             const journal = tx.objectStore(commandsStore), commandRequest = journal.get(commandKey(saved, saved.pendingRequestId!))
             commandRequest.onsuccess = () => {
               try {
-                const entry = readJournalEntry(commandRequest.result)
-                if (entry.state !== 'resolved' || entry.command.action !== 'SubmitOrder' || !matches(entry.command, saved) || !equalLines(basketWireLines(saved), JSON.parse(entry.command.body).lines)) throw new Error('Unresolved or mismatched journal entry.')
+                const entry = submissionEntry(commandRequest.result, saved, command)
+                if (entry.state !== 'resolved') throw new Error('Submission has no durable outcome.')
                 const checked = validateCommandReceipt(response, entry.command)
                 if (checked.result.status === 'BranchAccepted') { store.delete(basketKey(saved)); result({ kind: 'accepted', basket: null }) }
                 else {

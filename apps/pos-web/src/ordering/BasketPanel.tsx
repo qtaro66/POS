@@ -86,7 +86,8 @@ export function BasketPanel({ controller, onEditLine, editing = false }: {
     </div>
     <footer className="basket-footer">{!state.basket?.pendingRequestId && <p>{s.confirmedTotals}</p>}
       {state.basket?.pendingRequestId && <><p className="basket-notice">{(!outcome || outcome.kind === 'blocked') && <>{s.pending}<br /></>}Request ID: {state.basket.pendingRequestId}</p>
-        <button disabled={busy || !!state.priceResolution} onClick={() => { void controller.recover() }}>{s.check}</button><button disabled={busy || !!state.priceResolution} onClick={() => { void controller.retry() }}>{s.retry}</button></>}
+        <button disabled={busy || !!state.priceResolution} onClick={() => { void controller.recover() }}>{s.check}</button>
+        {!(outcome?.kind === 'durable' && outcome.requestId === state.basket.pendingRequestId) && <button disabled={busy || !!state.priceResolution} onClick={() => { void controller.retry() }}>{s.retry}</button>}</>}
       {editing && <p role="status">กรุณายืนยันหรือยกเลิกการแก้ตัวเลือกก่อนส่งออเดอร์</p>}
       {!state.basket?.pendingRequestId && <button className="basket-submit" disabled={!editable || !lines.length || editing || state.basket?.draftPrices?.some(entry => entry?.invalid)} onClick={() => { void controller.submit() }}>ส่งออเดอร์ {unreadable ? '—' : lines.length} รายการ</button>}</footer>
   </section>

@@ -51,6 +51,8 @@ export function createCommandRecovery(client: Client, journal: CommandJournal) {
     return { saved, checked }
   }
   return {
+    // Basket retries must retain the exact snapshot that was queried across menu checks.
+    inspect,
     list: () => journal.list(client.scope),
     async send(command: PreparedCommand, signal?: AbortSignal, startSignal = signal): Promise<RecoveryOutcome<CommandResult>> {
       startSignal?.throwIfAborted()

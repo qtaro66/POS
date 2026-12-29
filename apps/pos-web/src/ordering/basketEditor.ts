@@ -56,7 +56,7 @@ export function createBasketEditor(client: Client, tableSessionId: string, facto
     try { basket = await readBasket(controller.signal) }
     catch { if (current === epoch) update({ phase: 'ready', issue: 'storageUnavailable' }); return }
     if (current !== epoch) return
-    update({ basket })
+    update({ basket, outcome: submission.confirmedFor(basket) })
     const reads = await Promise.allSettled([
       boundedRead(controller.signal, signal => client.sessionDetail(tableSessionId, signal)),
       boundedRead(controller.signal, signal => client.sessionMenu(tableSessionId, signal)),
@@ -219,6 +219,7 @@ export function createBasketEditor(client: Client, tableSessionId: string, facto
     const basket = state.basket
     if (state.activity !== 'idle' || state.phase !== 'ready' || !basket || state.priceResolution) return null
     if (action === 'submit' ? !editable() : !basket.pendingRequestId) return null
+    if (action === 'retry' && submission.confirmedFor(basket)) return null
     const current = epoch, controller = new AbortController()
     abort = controller
     update({ activity: action === 'submit' ? 'submitting' : action === 'recover' ? 'recovering' : 'retrying', editError: null, outcome: null })
@@ -230,7 +231,7 @@ export function createBasketEditor(client: Client, tableSessionId: string, facto
       if (current === epoch) update({ activity: 'idle', basket: null, outcome, issue: 'storageUnavailable' })
       return outcome
     }
-    if (current === epoch) update({ activity: 'idle', basket: saved, outcome, issue: 'refreshRequired' })
+    if (current === epoch) update({ activity: 'idle', basket: saved, outcome: submission.confirmedFor(saved) ?? outcome, issue: 'refreshRequired' })
     return outcome
   }
 

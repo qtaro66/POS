@@ -132,6 +132,7 @@ describe('persistent PC basket panel', () => {
     expect(screen.getByText(s.accepted)).toBeTruthy()
     expect(screen.getByText(s.localWarning)).toBeTruthy()
     expect(screen.queryByText(s.pending)).toBeNull()
+    expect(screen.queryByRole('button', { name: s.retry })).toBeNull()
     expect(screen.getByRole('button', { name: s.check })).toBeTruthy()
   })
 

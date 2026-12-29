@@ -15,6 +15,7 @@ const cases = [
   'RetryDetail', 'SubmitRecovery', 'SubmitLock', 'DraftLookup', 'DraftAbsent', 'DraftLock',
   'HeadLookup', 'HeadConfirm',
   ...require('./browser-draft-price-command-recovery.cjs').cases,
+  ...require('./browser-basket-submission-recovery.cjs').cases,
 ]
 const origin = 'https://127.0.0.1:17443'
 async function bounded(promise) {

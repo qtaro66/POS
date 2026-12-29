@@ -153,7 +153,7 @@ test('lost response recovers with original request and atomically clears accepte
   const checked = await createCommandRecovery(next.api, journal).recover('REQUEST-01')
   assert.equal(checked.result.kind, 'durable')
   if (checked.result.kind !== 'durable') throw new Error('Expected durable receipt')
-  assert.deepEqual(await createBasketStore(factory).apply(scope, pending, checked.result.response), { kind: 'accepted', basket: null })
+  assert.deepEqual(await createBasketStore(factory).apply(scope, pending, h.snapshot, checked.result.response), { kind: 'accepted', basket: null })
   assert.equal(await store.load(scope), null)
   assert.equal(await journal.load(identity, 'REQUEST-01'), null)
   assert.equal(next.calls.length, 1)
@@ -164,13 +164,13 @@ test('rejection retains the original basket for review and atomically removes it
   const factory = new IDBFactory(), store = createBasketStore(factory), journal = createCommandJournal(factory), h = client()
   const draft = await store.save(input(), null), pending = await store.stage(scope, draft, h.snapshot)
   await journal.resolve(h.snapshot)
-  const applied = await store.apply(scope, pending, receipt('Rejected'))
+  const applied = await store.apply(scope, pending, h.snapshot, receipt('Rejected'))
   assert.equal(applied.kind, 'rejected')
   assert.deepEqual(applied.basket?.lines, draft.lines)
   assert.equal(applied.basket?.pendingRequestId, null)
   assert.equal(applied.basket?.revision, pending.revision + 1)
   assert.equal(await journal.load(identity, 'REQUEST-01'), null)
-  await assert.rejects(store.apply(scope, pending, receipt('Rejected')))
+  await assert.rejects(store.apply(scope, pending, h.snapshot, receipt('Rejected')))
   const revised = client([], 'REQUEST-02')
   assert.equal((await store.stage(scope, applied.basket!, revised.snapshot)).pendingRequestId, 'REQUEST-02')
 })
@@ -178,9 +178,9 @@ test('rejection retains the original basket for review and atomically removes it
 test('unresolved or mismatched receipts never clear basket or recovery evidence', async () => {
   const factory = new IDBFactory(), store = createBasketStore(factory), journal = createCommandJournal(factory), h = client()
   const draft = await store.save(input(), null), pending = await store.stage(scope, draft, h.snapshot)
-  await assert.rejects(store.apply(scope, pending, receipt()))
+  await assert.rejects(store.apply(scope, pending, h.snapshot, receipt()))
   await journal.resolve(h.snapshot)
-  for (const response of [receipt('NoDurableResult'), { ...receipt(), result: { ...receipt().result, requestId: 'OTHER' } }, { ...receipt(), result: { ...receipt().result, tableSessionId: 'OTHER' } }, { ...receipt(), result: { ...receipt().result, schemaVersion: 2 } }]) await assert.rejects(store.apply(scope, pending, response))
+  for (const response of [receipt('NoDurableResult'), { ...receipt(), result: { ...receipt().result, requestId: 'OTHER' } }, { ...receipt(), result: { ...receipt().result, tableSessionId: 'OTHER' } }, { ...receipt(), result: { ...receipt().result, schemaVersion: 2 } }]) await assert.rejects(store.apply(scope, pending, h.snapshot, response))
   assert.deepEqual(await store.load(scope), pending)
   assert.equal((await journal.load(identity, 'REQUEST-01'))?.state, 'resolved')
 })
@@ -251,7 +251,7 @@ test('abort after journal deletion rolls back accepted basket cleanup', async ()
   const store = createBasketStore(factory), journal = createCommandJournal(factory), h = client()
   const draft = await store.save(input(), null), pending = await store.stage(scope, draft, h.snapshot)
   await journal.resolve(h.snapshot); abortDeletion = true
-  await assert.rejects(store.apply(scope, pending, receipt()))
+  await assert.rejects(store.apply(scope, pending, h.snapshot, receipt()))
   assert.deepEqual(await createBasketStore(factory).load(scope), pending)
   assert.equal((await journal.load(identity, 'REQUEST-01'))?.state, 'resolved')
 })
@@ -411,5 +411,46 @@ for (const [name, valid] of [
     assert.deepEqual(adopted.draftPrices, [{ draftLineId: draftPrice.draftLineId, receipt: valid }])
     assert.deepEqual(adopted.lines, before.lines)
     assert.equal(adopted.revision, before.revision + 1)
+  })
+}
+
+async function pricedSubmission() {
+  const factory = new IDBFactory(), store = createBasketStore(factory), journal = createCommandJournal(factory)
+  const api = createOrderingClient({ ...identity, deviceCredential: 'v1.aaaa', employeeSessionToken: 'v1.bbbb' }, { requestId: () => 'REQUEST-01' })
+  const draft = await store.save({ ...input(), draftPrices: [{ draftLineId: draftPrice.draftLineId, receipt: grant }] }, null)
+  const command = api.snapshot(api.prepareSubmitOrder(scope.tableSessionId, [{ ...line, priceAuthorizationId: draftPrice.commandRequestId }]))
+  return { factory, store, journal, draft, command }
+}
+
+for (const phase of ['stage', 'read', 'apply', 'invalidate'] as const) {
+  test('priced submission ' + phase + ' compares local approval evidence beyond the wire ID', async () => {
+    const { factory, store, journal, draft, command } = await pricedSubmission()
+    const expected = phase === 'stage' ? draft : await store.stage(scope, draft, command)
+    const changed = { ...expected, draftPrices: [{ draftLineId: draftPrice.draftLineId, receipt: { ...grant, approverEmployeeId: 'DIFFERENT' } }] }
+    const db = await open(factory)
+    try { await write(db, basketsStore, changed) } finally { db.close() }
+    if (phase === 'apply') await journal.resolve(command)
+    if (phase === 'stage') await assert.rejects(store.stage(scope, draft, command))
+    if (phase === 'read') await assert.rejects(store.loadSubmission(scope, expected, command))
+    if (phase === 'apply') await assert.rejects(store.apply(scope, expected, command, receipt()))
+    if (phase === 'invalidate') await assert.rejects(store.retireDraftSubmission(scope, expected, command))
+    assert.deepEqual(await store.load(scope), changed)
+    assert.deepEqual(await journal.list(identity), phase === 'stage' ? [] : [{ command, state: phase === 'apply' ? 'resolved' : 'pending' }])
+  })
+}
+
+for (const action of ['apply', 'invalidate'] as const) {
+  test('a changed creation timestamp cannot authorize local ' + action + ' with the same order ID', async () => {
+    const { factory, store, journal, draft, command } = await pricedSubmission()
+    const pending = await store.stage(scope, draft, command)
+    const payload = JSON.parse(command.body)
+    payload.context.clientCreatedAt = '2026-12-02T00:00:00.000Z'
+    const replacement = { command: { ...command, body: JSON.stringify(payload) }, state: action === 'apply' ? 'resolved' : 'pending' }
+    const db = await open(factory)
+    try { await write(db, commandsStore, replacement) } finally { db.close() }
+    if (action === 'apply') await assert.rejects(store.apply(scope, pending, command, receipt()))
+    else await assert.rejects(store.retireDraftSubmission(scope, pending, command))
+    assert.deepEqual(await store.load(scope), pending)
+    assert.deepEqual(await journal.list(identity), [replacement])
   })
 }

@@ -6,7 +6,7 @@ import { createBasketStore } from '../src/ordering/basketStore.ts'
 import { createCommandJournal } from '../src/ordering/commandJournal.ts'
 import { createBasketSubmission } from '../src/ordering/basketSubmission.ts'
 import { previewDetail } from '../src/ordering/preview.ts'
-import { commandsStore } from '../src/ordering/orderingDatabase.ts'
+import { basketsStore, commandsStore, orderingDatabaseName } from '../src/ordering/orderingDatabase.ts'
 import type { OrderLine, SessionMenu } from '../src/api/orderingContracts.ts'
 
 const owner = { serviceOrigin: 'https://branch.example.test', branchId: 'BRANCH-01', deviceId: 'DEVICE-01', employeeId: 'EMP-01' }
@@ -25,7 +25,7 @@ function harness(factory = new IDBFactory(), employeeId = owner.employeeId) {
   const calls: { url: string; init: RequestInit }[] = []
   const state = {
     detail: previewDetail(), menu: menu(), detailStatus: 200, menuStatus: 200,
-    lookup: undefined as undefined | ((id: string) => Response),
+    lookup: undefined as undefined | ((id: string) => Response | Promise<Response>),
     post: undefined as undefined | ((id: string) => Response | Promise<Response>),
     beforeDetail: undefined as undefined | (() => Promise<void>),
     beforeMenu: undefined as undefined | (() => Promise<void>),
@@ -328,5 +328,121 @@ test('failure to record the resolved marker preserves the durable result and pen
   assert.equal(result.localApplied, false)
   assert.ok((await h.service.load(scope.tableSessionId))?.pendingRequestId)
   assert.equal((await h.journal.list(owner))[0].state, 'pending')
+  const bound = (await h.baskets.load(scope))!
+  // A later absence cannot erase the accepted result even when the durable marker write failed.
+  assert.deepEqual(await h.service.retry(scope.tableSessionId, bound), result)
+  assert.deepEqual(await h.service.recover(scope.tableSessionId, bound), result)
   assert.equal(posts(h).length, 1)
 })
+
+type Fixture = Awaited<ReturnType<typeof pendingFixture>>
+
+// Independent tab writing the same key while the submitting tab is awaiting Branch.
+async function replaceLocal(factory: IDBFactory, store: string, value: unknown) {
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = factory.open(orderingDatabaseName, 2)
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+  })
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(store, 'readwrite')
+      tx.objectStore(store).put(value)
+      tx.oncomplete = () => resolve()
+      tx.onabort = () => reject(tx.error)
+    })
+  } finally { db.close() }
+}
+
+function changedCommand(h: Fixture, differentLines: boolean) {
+  const payload = JSON.parse(h.command.body)
+  if (differentLines) payload.lines[0].quantity++
+  else payload.context.clientCreatedAt = '2026-11-02T03:30:00.000Z'
+  return { ...h.command, body: JSON.stringify(payload) }
+}
+
+for (const edit of ['menu version', 'quantity', 'comment', 'options', 'fulfillment'] as const) {
+  test('submit rejects a reused revision with changed ' + edit + ' before reading Branch', async () => {
+    const h = harness(), draft = await h.save()
+    const next = structuredClone(draft)
+    const row = next.lines[0]
+    if (edit === 'menu version') Object.assign(next, { sessionMasterDataVersion: 'OTHER' })
+    if (edit === 'quantity') Object.assign(row, { quantity: 3 })
+    if (edit === 'comment') Object.assign(row, { comment: 'Changed' })
+    if (edit === 'options') Object.assign(row, { options: [] })
+    if (edit === 'fulfillment') Object.assign(row, { fulfillmentType: 'DineIn' })
+    await replaceLocal(h.factory, basketsStore, next)
+    assert.deepEqual(await h.service.submit(scope.tableSessionId, draft), { kind: 'blocked', reason: 'staleBasket' })
+    assert.equal(h.calls.length, 0)
+    assert.deepEqual(await h.baskets.load(scope), next)
+    assert.deepEqual(await h.journal.list(owner), [])
+  })
+}
+
+for (const action of ['retry', 'recover'] as const) {
+  for (const change of ['lines', 'foreign table', 'different action'] as const) {
+    test(action + ' does not query or dispatch a mismatched journal with ' + change, async () => {
+      const h = await pendingFixture()
+      const other = createOrderingClient({ ...owner, deviceCredential: 'v1.test', employeeSessionToken: 'v1.test' },
+        { requestId: () => h.command.requestId })
+      const command = change === 'lines' ? changedCommand(h, true) : other.snapshot(change === 'foreign table'
+        ? other.prepareSubmitOrder('OTHER', [line]) : other.prepareOpenTable('A02', scope.tableSessionId))
+      await replaceLocal(h.factory, commandsStore, { command, state: 'pending' })
+      await h.service[action](scope.tableSessionId, h.bound)
+      assert.equal(h.calls.length, 0)
+      assert.deepEqual(await h.baskets.load(scope), h.bound)
+      assert.deepEqual(await h.journal.load(owner, command.requestId), { command, state: 'pending' })
+    })
+  }
+}
+
+for (const phase of ['first dispatch', 'retry menu', 'retry absence'] as const) {
+  for (const change of ['basket', 'body', 'timestamp', 'resolved'] as const) {
+    test('no POST when ' + change + ' changes during ' + phase, async () => {
+      const edit = async (h: Fixture) => {
+        if (change === 'basket') return replaceLocal(h.factory, basketsStore, { ...h.bound, sessionMasterDataVersion: 'NEW' })
+        if (change === 'resolved') return h.journal.resolve(h.command)
+        await replaceLocal(h.factory, commandsStore, { command: changedCommand(h, change === 'body'), state: 'pending' })
+      }
+      const pending = phase === 'first dispatch' ? null : await pendingFixture()
+      const h = pending ?? harness()
+      let lookups = 0
+      h.state.lookup = async id => {
+        lookups++
+        if (phase === 'first dispatch' || phase === 'retry absence' && lookups === 2) {
+          const bound = (await h.baskets.load(scope))!
+          const command = (await h.journal.load(owner, id))!.command
+          await edit({ ...h, bound, command })
+        }
+        return json(receipt(id, 'NoDurableResult'), 404)
+      }
+      if (pending) {
+        if (phase === 'retry menu') h.state.beforeMenu = () => edit(pending)
+        await h.service.retry(scope.tableSessionId, pending.bound)
+      } else await h.service.submit(scope.tableSessionId, await h.save())
+      // A resolved marker can still be queried for the receipt, but never permits another POST.
+      assert.equal(lookups, phase === 'retry absence' || phase === 'retry menu' && change === 'resolved' ? 2 : 1)
+      assert.equal(posts(h).length, 0)
+      const id = 'REQUEST-1'
+      assert.equal((await h.baskets.load(scope))?.pendingRequestId, id)
+      assert.equal((await h.journal.load(owner, id))?.state, change === 'resolved' ? 'resolved' : 'pending')
+    })
+  }
+}
+
+for (const status of ['BranchAccepted', 'Rejected'] as const) {
+  test('a durable ' + status + ' cannot clear a changed same-revision basket', async () => {
+    const h = await pendingFixture()
+    const next = { ...h.bound, sessionMasterDataVersion: 'OTHER' }
+    h.state.lookup = async id => {
+      await replaceLocal(h.factory, basketsStore, next)
+      return json(receipt(id, status))
+    }
+    const outcome = await h.service.recover(scope.tableSessionId, h.bound)
+    assert.equal(outcome.kind, 'durable')
+    if (outcome.kind === 'durable') assert.equal(outcome.localApplied, false)
+    assert.deepEqual(await h.baskets.load(scope), next)
+    assert.equal((await h.journal.load(owner, h.command.requestId))?.state, 'resolved')
+    assert.equal(posts(h).length, 0)
+  })
+}
