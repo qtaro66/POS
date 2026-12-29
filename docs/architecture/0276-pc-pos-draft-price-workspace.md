@@ -68,6 +68,12 @@ does not discover or invent a newer head. The recovery UI
 does not repair corruption, reset authorization chains or reuse a consumed approval.
 Deleting/replacing a line is an explicit basket operation; it never copies its grant.
 
+The subsequent [command recovery work](0339-pc-pos-draft-price-command-recovery.md)
+checks the entire saved basket again before each price POST and inside each local
+price write. It retains a confirmed Branch result in the current editor if the
+local write fails, so the employee can deliberately finish that same result
+without another Branch request.
+
 ## Real Edge acceptance
 
 The opt-in POS_BROWSER_DRAFT_PRICE_FIXTURE=1 requires isolated price-override mode
@@ -107,15 +113,19 @@ without printing private exception details. This does not retry mutations or sup
 failed assertions. The original failure and diagnostic evidence remain in the handoff;
 the exact initial cause is not claimed as established.
 
+Set `$dir` to the ignored handoff directory for the active branch.
+
 ```powershell
 pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeDraftPrices.ps1 -ListCases
-pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeDraftPrices.ps1 -ReportPath .handoff/feat-pc-pos-draft-price-workspace--24ecb196/edge-draft-final.json
+pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeDraftPrices.ps1 -ReportPath "$dir/edge-draft-prices.json"
 ```
 
-READY requires the full11-case matrix and existing accepted-price9, discount8 and
-transfer13 regressions on the final clean commit, plus complete tools/verify.ps1
--Quiet PASS on that commit. Unit/component/IndexedDB tests separately cover strict
-binding, chain contradiction, format upgrade, races, storage faults/corruption, owner
+The original workspace handoff required its 11 cases plus accepted-price,
+discount and transfer regressions. The current DraftPrices manifest has 48 cases,
+including the [16 command recovery cases](0339-pc-pos-draft-price-command-recovery.md).
+Its related suites and clean-commit verification gate are listed there.
+Unit/component/IndexedDB tests separately cover strict binding, chain
+contradiction, format upgrade, races, storage faults/corruption, owner
 isolation, PIN lifecycle and terminal versus uncertain outcomes. These are automated
 browser/Branch/cash simulations, not physical terminal/printer/drawer certification.
 D21.3 explicit approval is required before merge for client contracts, financial

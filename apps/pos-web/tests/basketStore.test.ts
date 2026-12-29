@@ -277,3 +277,139 @@ test('a browser-closed connection is reopened on the next read without dropping 
   assert.equal((await createCommandJournal(factory).load(identity, snapshot.requestId))?.state, 'pending')
   assert.deepEqual(calls, [])
 })
+
+// Reuse the same ID and revision deliberately. No edit can inherit an older price confirmation.
+const draftPrice = {
+  schemaVersion: 1, commandRequestId: '10000000-0000-4000-8000-000000000001', expectedVersion: 1,
+  tableSessionId: scope.tableSessionId, sellableItemId: line.sellableItemId, draftLineId: '20000000-0000-4000-8000-000000000001',
+  newUnitPrice: 40, previousAuthorizationId: null, reason: 'Original',
+} as const
+const grant = {
+  schemaVersion: 1, branchId: scope.branchId, deviceId: scope.deviceId, requesterEmployeeId: scope.employeeId,
+  initiatorEmployeeId: scope.employeeId, approverEmployeeId: 'APPROVER', command: draftPrice, tableVersion: 2,
+  committedAt: '2026-12-01T00:00:00Z', masterUnitPrice: 100, previousUnitPrice: 100, effectiveUnitPrice: 40,
+} as const
+const head = {
+  schemaVersion: 1, receipt: grant, sessionStatus: 'Ordering', tableVersion: 2, consumption: null,
+  observedAt: '2026-12-01T00:01:00Z',
+} as const
+async function priceStore() {
+  const factory = new IDBFactory(), store = createBasketStore(factory)
+  const saved = await store.save(input(), null)
+  async function overwrite(record: unknown) {
+    const db = await open(factory)
+    try { await write(db, basketsStore, record) } finally { db.close() }
+  }
+  return { store, saved, overwrite }
+}
+
+for (const [field, change] of [
+  ['quantity', { quantity: 5 }], ['fulfillment', { fulfillmentType: 'DineIn' }], ['note', { comment: 'Edited' }],
+  ['options', { options: [] }],
+] as const) {
+  for (const operation of ['stage', 'apply', 'reject', 'reconcile']) {
+    test('draft price ' + operation + ' refuses a same-revision change to ' + field, async () => {
+      const { store, saved, overwrite } = await priceStore()
+      const expected = operation === 'stage' ? saved
+        : operation === 'reconcile'
+          ? await store.save({ ...saved, draftPrices: [{ draftLineId: draftPrice.draftLineId, receipt: grant, invalid: true }] }, saved)
+          : await store.stagePrice(scope, saved, 0, draftPrice)
+      const other = { ...expected, lines: [{ ...expected.lines[0], ...change }] }
+      await overwrite(other)
+      const write = operation === 'stage' ? store.stagePrice(scope, expected, 0, draftPrice)
+        : operation === 'apply' ? store.applyPrice(scope, expected, grant)
+          : operation === 'reject' ? store.rejectPrice(scope, expected, draftPrice.commandRequestId, true)
+            : store.reconcilePrice(scope, expected, grant, head)
+      await assert.rejects(write)
+      assert.deepEqual(await store.load(scope), other)
+    })
+  }
+}
+for (const change of [{ reason: 'Replaced' }, { newUnitPrice: 1 }, { expectedVersion: 2 }]) {
+  test('a draft rejection cannot erase a changed ' + Object.keys(change)[0] + ' under the same ID', async () => {
+    const { store, saved, overwrite } = await priceStore()
+    const pending = await store.stagePrice(scope, saved, 0, draftPrice)
+    const other = { ...pending, pendingPrice: { ...draftPrice, ...change } }
+    await overwrite(other)
+    await assert.rejects(store.rejectPrice(scope, pending, draftPrice.commandRequestId, true))
+    assert.deepEqual(await store.load(scope), other)
+  })
+}
+for (const outcome of ['accepted', 'rejected']) {
+  test('a ' + outcome + ' draft result belongs to the original row even when two lines share a SKU', async () => {
+    const { store, saved, overwrite } = await priceStore()
+    const duplicate = await store.save({ ...saved, lines: [line, line] }, saved)
+    const pending = await store.stagePrice(scope, duplicate, 0, draftPrice)
+    const other = { ...pending, draftPrices: [null, pending.draftPrices![0]] }
+    await overwrite(other)
+    await assert.rejects(outcome === 'accepted' ? store.applyPrice(scope, pending, grant)
+      : store.rejectPrice(scope, pending, draftPrice.commandRequestId, false))
+    assert.deepEqual(await store.load(scope), other)
+  })
+}
+
+test('a draft price write validates its owner and complete expectation before waiting for IndexedDB', async () => {
+  const { store, saved } = await priceStore()
+  const pending = await store.stagePrice(scope, saved, 0, draftPrice)
+  await assert.rejects(store.applyPrice(scope, { ...pending, employeeId: 'OTHER' }, grant))
+  await assert.rejects(store.rejectPrice(scope, { ...pending, sessionMasterDataVersion: 'CHANGED' }, draftPrice.commandRequestId, false))
+  const expected = structuredClone(pending)
+  const write = store.applyPrice(scope, expected, grant)
+  Object.assign(expected.lines[0], { quantity: 99 })
+  const applied = await write
+  assert.equal(applied.lines[0].quantity, line.quantity)
+  assert.deepEqual(applied.draftPrices?.[0]?.receipt, grant)
+  assert.equal(applied.pendingPrice, undefined)
+  assert.equal(applied.revision, pending.revision + 1)
+})
+
+test('a competing draft apply and rejection can commit exactly one result', async () => {
+  const { store, saved } = await priceStore()
+  const pending = await store.stagePrice(scope, saved, 0, draftPrice)
+  const results = await Promise.allSettled([
+    store.applyPrice(scope, pending, grant), store.rejectPrice(scope, pending, draftPrice.commandRequestId, false),
+  ])
+  assert.equal(results.filter(r => r.status === 'fulfilled').length, 1)
+  const after = await store.load(scope)
+  assert.equal(after?.pendingPrice, undefined)
+  assert.equal(after?.revision, pending.revision + 1)
+  assert.deepEqual(after?.draftPrices?.[0]?.receipt, results[0].status === 'fulfilled' ? grant : null)
+})
+
+const successor = {
+  ...grant, tableVersion: 3, previousUnitPrice: 40, effectiveUnitPrice: 35,
+  command: { ...draftPrice, commandRequestId: '10000000-0000-4000-8000-000000000002', expectedVersion: 2,
+    newUnitPrice: 35, previousAuthorizationId: draftPrice.commandRequestId },
+}
+for (const [name, changed] of [
+  ['original amount', { ...grant, command: { ...grant.command, newUnitPrice: 39 }, effectiveUnitPrice: 39 }],
+  ['original approver', { ...grant, approverEmployeeId: 'DIFFERENT' }],
+  ['original reason', { ...grant, command: { ...grant.command, reason: 'Different' } }],
+  ['original commit time', { ...grant, committedAt: '2026-12-02T00:00:00Z' }],
+  ['reused ID at a higher version', { ...grant, tableVersion: 3, command: { ...grant.command, expectedVersion: 2 } }],
+  ['second root', { ...successor, previousUnitPrice: 100, command: { ...successor.command, previousAuthorizationId: null } }],
+  ['self-reference', { ...successor, command: { ...successor.command, previousAuthorizationId: successor.command.commandRequestId } }],
+  ['direct predecessor price', { ...successor, previousUnitPrice: 99 }],
+] as const) {
+  test('cannot adopt contradictory draft head evidence for ' + name, async () => {
+    const { store, saved } = await priceStore()
+    const before = await store.save({ ...saved, draftPrices: [{ draftLineId: draftPrice.draftLineId, receipt: grant, invalid: true }] }, saved)
+    await assert.rejects(store.reconcilePrice(scope, before, grant, { ...head, tableVersion: 4, receipt: changed }))
+    assert.deepEqual(await store.load(scope), before)
+  })
+}
+for (const [name, valid] of [
+  ['same receipt', grant], ['direct successor', successor],
+  ['later successor', { ...successor, previousUnitPrice: 25, tableVersion: 5,
+    command: { ...successor.command, commandRequestId: '10000000-0000-4000-8000-000000000004',
+      previousAuthorizationId: '10000000-0000-4000-8000-000000000003', expectedVersion: 4 } }],
+] as const) {
+  test('can reconcile the ' + name + ' with a new observation time and unchanged order details', async () => {
+    const { store, saved } = await priceStore()
+    const before = await store.save({ ...saved, draftPrices: [{ draftLineId: draftPrice.draftLineId, receipt: grant, invalid: true }] }, saved)
+    const adopted = await store.reconcilePrice(scope, before, grant, { ...head, tableVersion: 5, receipt: valid })
+    assert.deepEqual(adopted.draftPrices, [{ draftLineId: draftPrice.draftLineId, receipt: valid }])
+    assert.deepEqual(adopted.lines, before.lines)
+    assert.equal(adopted.revision, before.revision + 1)
+  })
+}

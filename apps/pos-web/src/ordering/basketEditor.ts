@@ -3,14 +3,16 @@ import { snapshotOrderLines, type createOrderingClient } from '../api/orderingCl
 import type { FulfillmentType, OrderLine, SessionDetail, SessionMenu } from '../api/orderingContracts.ts'
 import { createBasketStore, type BasketRecord, type BasketVersion } from './basketStore.ts'
 import { basketSelectionProblem, createBasketSubmission, type BasketSubmissionResult } from './basketSubmission.ts'
-import { DraftPriceRejected, validateDraftPriceCommand, type DraftPriceCommand, type DraftPriceReceipt } from '../api/draftPriceContracts.ts'
+import { validateDraftPriceCommand, type DraftPriceReceipt } from '../api/draftPriceContracts.ts'
 import type { DraftPriceHead } from '../api/draftPriceHeadContracts.ts'
 import type { DraftPriceLine } from './draftPriceBasket.ts'
+import { createDraftPriceRecovery, type DraftPriceResolution } from './draftPriceRecovery.ts'
 
 type Client = ReturnType<typeof createOrderingClient>
 type EditorIssue = 'storageUnavailable' | 'sessionUnavailable' | 'sessionLocked' | 'catalogUnavailable' | 'catalogChanged' | 'localWriteFailed' | 'refreshRequired'
 export interface DraftPriceReview extends BasketVersion { readonly previous: DraftPriceReceipt; readonly value: DraftPriceHead }
 export interface BasketEditorState {
+  readonly priceResolution: DraftPriceResolution | null
   readonly priceHead: DraftPriceReview | null
   readonly phase: 'idle' | 'loading' | 'ready'
   readonly activity: 'idle' | 'saving' | 'submitting' | 'recovering' | 'retrying' | 'authorizingPrice' | 'recoveringPrice'
@@ -25,23 +27,31 @@ export interface BasketEditorState {
   readonly outcome: BasketSubmissionResult | null
 }
 
+const unknownPrice = 'ยังยืนยันผลราคาไม่ได้ เก็บคำสั่งเดิมไว้แล้ว กรุณาตรวจผลก่อนส่งออเดอร์'
+
+export function canEditBasket(state: BasketEditorState) {
+  return state.phase === 'ready' && state.activity === 'idle' && state.issue === null && state.menu !== null &&
+    !state.basket?.pendingRequestId && !state.basket?.pendingPrice && !state.priceHead && !state.priceResolution
+}
+
 /** Device-persistent editor state. No optimistic basket edits or network calls at construction. */
-export function createBasketEditor(client: Client, tableSessionId: string, factory: IDBFactory | undefined = globalThis.indexedDB) {
+export function createBasketEditor(client: Client, tableSessionId: string, factory?: IDBFactory) {
   const baskets = createBasketStore(factory), submission = createBasketSubmission(client, factory)
   const scope = Object.freeze({ ...client.scope, employeeId: client.employeeId, tableSessionId })
-  let state: BasketEditorState = { phase: 'idle', activity: 'idle', basket: null, detail: null, menu: null, issue: null, editError: null, newFulfillment: 'DineIn', outcome: null, priceMessage: null, priceNotFound: false, priceHead: null }
+  const prices = createDraftPriceRecovery(client, baskets, scope)
+  let state: BasketEditorState = { phase: 'idle', activity: 'idle', basket: null, detail: null, menu: null, issue: null, editError: null, newFulfillment: 'DineIn', outcome: null, priceMessage: null, priceNotFound: false, priceHead: null, priceResolution: null }
   const listeners = new Set<() => void>()
   let epoch = 0, abort: AbortController | undefined
   const update = (patch: Partial<BasketEditorState>) => { state = { ...state, ...patch }; for (const listener of listeners) listener() }
   function cancel() { epoch++; abort?.abort() }
   const readBasket = (signal: AbortSignal) => boundedRead(signal, () => baskets.load(scope))
-  function editable() { return state.phase === 'ready' && state.activity === 'idle' && state.issue === null && state.menu !== null && !state.basket?.pendingRequestId && !state.basket?.pendingPrice && !state.priceHead }
+  const editable = () => canEditBasket(state) && !abort?.signal.aborted
 
-  async function refresh() {
+  async function refresh(priceMessage: string | null = null) {
     cancel()
     const current = epoch, controller = new AbortController()
     abort = controller
-    update({ phase: 'loading', activity: 'idle', basket: null, menu: null, detail: null, issue: null, editError: null, outcome: null, priceNotFound: false, priceHead: null })
+    update({ phase: 'loading', activity: 'idle', basket: null, menu: null, detail: null, issue: null, editError: null, outcome: null, priceMessage, priceNotFound: false, priceHead: null })
     let basket: BasketRecord | null
     try { basket = await readBasket(controller.signal) }
     catch { if (current === epoch) update({ phase: 'ready', issue: 'storageUnavailable' }); return }
@@ -78,52 +88,97 @@ export function createBasketEditor(client: Client, tableSessionId: string, facto
     }
   }
 
-  async function price(action: 'new' | 'recover' | 'retry', input?: { index: number; value: number; reason: string | null; pin: string; expected: BasketVersion }, retryPin?: string) {
-    let basket = state.basket
-    if (!basket || state.phase !== 'ready' || state.activity !== 'idle' || basket.pendingRequestId) return
-    if (action === 'new' && (!input || !editable() || basket.basketId !== input.expected.basketId || basket.revision !== input.expected.revision || !basket.lines[input.index] || state.detail?.session.status !== 'Ordering')) return
-    if (action !== 'new' && (!basket.pendingPrice || action === 'retry' && !state.priceNotFound)) return
-    const current = epoch, controller = new AbortController(); abort = controller
-    update({ activity: action === 'recover' ? 'recoveringPrice' : 'authorizingPrice', priceMessage: null, priceNotFound: false })
-    let intent: DraftPriceCommand | undefined = basket.pendingPrice
+  async function finishPriceResult(value: DraftPriceResolution, signal: AbortSignal, retry: boolean) {
     try {
-      if (action === 'new') {
-        const target = basket.draftPrices?.[input!.index]
-        intent = validateDraftPriceCommand({ schemaVersion: 1, commandRequestId: crypto.randomUUID(), tableSessionId, expectedVersion: state.detail!.session.tableVersion, draftLineId: target?.draftLineId ?? crypto.randomUUID(), sellableItemId: basket.lines[input!.index].sellableItemId, previousAuthorizationId: target?.receipt?.command.commandRequestId ?? null, newUnitPrice: input!.value, reason: input!.reason })
-        basket = await baskets.stagePrice(scope, basket, input!.index, intent)
-        if (current !== epoch) return
+      const result = await prices.finish(value, signal, retry)
+      if (signal.aborted) return
+      if (result.kind === 'conflict') {
+        // The old result no longer belongs to the current basket. Reopen its
+        // saved command for a deliberate owner lookup against the latest row.
+        const message = 'ข้อมูลคำขอในเครื่องไม่ตรงกับผลที่สาขายืนยัน เก็บรายการเดิมไว้เพื่อตรวจสอบ'
+        update({ priceResolution: null })
+        await refresh(message)
+        return
+      }
+      const priceMessage = result.kind === 'replaced' ? 'ตะกร้าในเครื่องเปลี่ยนแล้ว ไม่ได้เขียนทับรายการ กรุณาตรวจข้อมูลล่าสุด'
+        : value.receipt ? 'สาขาบันทึกราคาในตะกร้าแล้ว' : 'ข้อมูลโต๊ะหรือราคาเปลี่ยนแล้ว อ่านข้อมูลล่าสุดก่อนเริ่มคำสั่งใหม่'
+      update({ basket: result.basket, priceResolution: null, priceMessage })
+      if (!signal.aborted) await refresh(priceMessage)
+    } catch {
+      if (!signal.aborted) update({ priceMessage: 'บันทึกผลลงตะกร้าในเครื่องไม่ได้ กรุณาลองบันทึกผลเดิมอีกครั้ง' })
+    }
+  }
+
+  async function finishPrice() {
+    const value = state.priceResolution
+    if (!value || state.phase !== 'ready' || state.activity !== 'idle' || abort?.signal.aborted) return
+    const controller = new AbortController()
+    abort = controller
+    update({ activity: 'saving', priceMessage: null })
+    try { await finishPriceResult(value, controller.signal, true) }
+    finally { if (!controller.signal.aborted) update({ activity: 'idle' }) }
+  }
+
+  type Approval = { index: number; value: number; reason: string | null; pin: string; expected: BasketVersion }
+  type PriceAction = { kind: 'new' } & Approval | { kind: 'recover' } | { kind: 'retry'; pin: string }
+
+  async function price(action: PriceAction) {
+    let basket = state.basket
+    if (!basket || state.phase !== 'ready' || state.activity !== 'idle' || basket.pendingRequestId || state.priceResolution || abort?.signal.aborted) return
+    if (action.kind !== 'recover' && (!action.pin || action.pin.length > 128)) return
+    if (action.kind === 'new') {
+      if (!editable() || basket.basketId !== action.expected.basketId || basket.revision !== action.expected.revision ||
+        !basket.lines[action.index] || state.detail?.session.status !== 'Ordering') return
+    } else if (!basket.pendingPrice || action.kind === 'retry' && !state.priceNotFound) return
+    const controller = new AbortController()
+    const { signal } = controller
+    abort = controller
+    update({ activity: action.kind === 'recover' ? 'recoveringPrice' : 'authorizingPrice', priceMessage: null, priceNotFound: false })
+    try {
+      if (signal.aborted) return
+      if (action.kind === 'new') {
+        const target = basket.draftPrices?.[action.index]
+        const intent = validateDraftPriceCommand({
+          schemaVersion: 1, commandRequestId: crypto.randomUUID(), tableSessionId, expectedVersion: state.detail!.session.tableVersion,
+          draftLineId: target?.draftLineId ?? crypto.randomUUID(), sellableItemId: basket.lines[action.index].sellableItemId,
+          previousAuthorizationId: target?.receipt?.command.commandRequestId ?? null, newUnitPrice: action.value, reason: action.reason,
+        })
+        basket = await baskets.stagePrice(scope, basket, action.index, intent)
+        if (signal.aborted) return
         update({ basket })
       }
-      const result = action === 'recover'
-        ? await boundedRead(controller.signal, signal => client.readDraftPrice(intent!, signal))
-        : { kind: 'ok' as const, value: await client.authorizeDraftPrice(intent!, input?.pin ?? retryPin!, controller.signal) }
-      if (current !== epoch) return
-      if (result.kind === 'notFound') { update({ priceNotFound: true, priceMessage: 'สาขายังไม่พบคำสั่งราคา ใช้ PIN ใหม่เพื่อตรวจคำสั่งเดิมโดยไม่เปลี่ยนข้อมูล' }); return }
-      const saved = await baskets.applyPrice(scope, basket, result.value)
-      if (current !== epoch) return
-      update({ basket: saved, priceMessage: 'สาขาบันทึกราคาในตะกร้าแล้ว' }); await refresh()
-    } catch (cause) {
-      if (current !== epoch) return
-      // Only an authorization POST can definitively reject the saved intent.
-      const rejection = action !== 'recover' && cause instanceof DraftPriceRejected ? cause : null
-      if (rejection?.definitive && intent && basket.pendingPrice) {
-        try {
-          const saved = await baskets.rejectPrice(scope, basket, intent.commandRequestId, ['InvalidDraftPriceTarget', 'DraftPriceAuthorizationChanged', 'DraftPriceAlreadyConsumed'].includes(rejection.code))
-          if (current !== epoch) return
-          update({ basket: saved, priceMessage: 'ข้อมูลโต๊ะหรือราคาเปลี่ยนแล้ว อ่านข้อมูลล่าสุดก่อนเริ่มคำสั่งใหม่' }); await refresh(); return
-        } catch { /* Preserve the intent when local retirement cannot commit. */ }
+      const request = action.kind === 'recover' ? { kind: 'lookup' as const } : { kind: 'authorize' as const, pin: action.pin }
+      const result = await prices.request(basket, request, signal)
+      if (signal.aborted) return
+      switch (result.kind) {
+        case 'confirmed':
+          update({ priceResolution: result.value })
+          await finishPriceResult(result.value, signal, false)
+          return
+        case 'changed':
+          update({ basket: null, issue: 'storageUnavailable', priceMessage: 'ตรวจคำขอราคาเดิมในเครื่องไม่ได้ กรุณาอ่านข้อมูลล่าสุดก่อนดำเนินการ' })
+          return
+        case 'absent':
+          update({ priceNotFound: true, priceMessage: 'สาขายังไม่พบคำสั่งราคา ใช้ PIN ใหม่เพื่อตรวจคำสั่งเดิมโดยไม่เปลี่ยนข้อมูล' })
+          return
+        case 'InvalidPin':
+          update({ priceMessage: 'PIN ไม่ถูกต้อง ตรวจผลราคาเดิมก่อนยืนยันใหม่' })
+          return
+        case 'PermissionDenied':
+          update({ priceMessage: 'PIN นี้ไม่มีสิทธิ์เปลี่ยนราคา ตรวจผลเดิมก่อนยืนยันใหม่' })
+          return
+        case 'unknown':
+          update({ priceMessage: unknownPrice })
       }
-      if (!basket.pendingPrice) {
-        try { const saved = await readBasket(controller.signal); if (current === epoch) update({ basket: saved, issue: 'localWriteFailed' }) } catch { if (current === epoch) update({ issue: 'storageUnavailable' }) }
-      }
-      if (current !== epoch) return
-      let message = 'ยังยืนยันผลราคาไม่ได้ เก็บคำสั่งเดิมไว้แล้ว กรุณาตรวจผลก่อนส่งออเดอร์'
-      if (!basket.pendingPrice) message = 'บันทึกคำสั่งราคาไม่ได้ อ่านข้อมูลล่าสุดก่อนดำเนินการ'
-      else if (rejection?.code === 'InvalidPin') message = 'PIN ไม่ถูกต้อง ตรวจผลราคาเดิมก่อนยืนยันใหม่'
-      else if (rejection?.code === 'PermissionDenied') message = 'PIN นี้ไม่มีสิทธิ์เปลี่ยนราคา ตรวจผลเดิมก่อนยืนยันใหม่'
-      else if (rejection) message = 'ยังยืนยันผลราคาไม่ได้ ตรวจผลคำสั่งเดิมก่อน'
-      update({ priceMessage: message })
-    } finally { if (current === epoch) update({ activity: 'idle' }) }
+    } catch {
+      if (signal.aborted) return
+      if (basket.pendingPrice) { update({ priceMessage: unknownPrice }); return }
+      const priceMessage = 'บันทึกคำสั่งราคาไม่ได้ อ่านข้อมูลล่าสุดก่อนดำเนินการ'
+      try {
+        const saved = await readBasket(signal)
+        if (!signal.aborted) update({ basket: saved, issue: 'localWriteFailed', priceMessage })
+      } catch { if (!signal.aborted) update({ issue: 'storageUnavailable', priceMessage }) }
+    } finally { if (!signal.aborted) update({ activity: 'idle' }) }
   }
 
   async function inspectPriceHead(index: number, expected: BasketVersion) {
@@ -152,16 +207,17 @@ export function createBasketEditor(client: Client, tableSessionId: string, facto
         update({ priceHead: null, priceMessage: 'สถานะหรือราคาเปลี่ยนอีกครั้ง กรุณาตรวจราคาล่าสุดใหม่' }); return
       }
       writing = true
-      const saved = await baskets.reconcilePrice(scope, review, review.previous, checked.value)
+      const saved = await baskets.reconcilePrice(scope, basket, review.previous, checked.value)
       if (current !== epoch) return
-      update({ basket: saved, priceHead: null, priceMessage: 'รับราคาอนุมัติล่าสุดจากสาขาแล้ว ยังไม่ได้ส่งออเดอร์' }); await refresh()
+      update({ basket: saved, priceHead: null })
+      if (!controller.signal.aborted) await refresh('รับราคาอนุมัติล่าสุดจากสาขาแล้ว ยังไม่ได้ส่งออเดอร์')
     } catch { if (current === epoch) update({ priceMessage: 'ยังรับราคาล่าสุดไม่ได้ เก็บตะกร้าเดิมไว้ กรุณาอ่านข้อมูลล่าสุด', ...(writing ? { issue: 'localWriteFailed' as const, priceHead: null } : {}) }) }
     finally { if (current === epoch) update({ activity: 'idle' }) }
   }
 
   async function command(action: 'submit' | 'recover' | 'retry'): Promise<BasketSubmissionResult | null> {
     const basket = state.basket
-    if (state.activity !== 'idle' || state.phase !== 'ready' || !basket) return null
+    if (state.activity !== 'idle' || state.phase !== 'ready' || !basket || state.priceResolution) return null
     if (action === 'submit' ? !editable() : !basket.pendingRequestId) return null
     const current = epoch, controller = new AbortController()
     abort = controller
@@ -181,12 +237,12 @@ export function createBasketEditor(client: Client, tableSessionId: string, facto
   return {
     getSnapshot: () => state,
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } },
-    refresh, cancel,
-    inspectPriceHead, acceptPriceHead,
+    refresh: () => refresh(), cancel,
+    inspectPriceHead, acceptPriceHead, finishPrice,
     closePriceHead() { if (state.activity === 'idle') update({ priceHead: null, priceMessage: null }) },
-    approvePrice: (index: number, value: number, reason: string | null, pin: string, expected: BasketVersion) => price('new', { index, value, reason, pin, expected }),
-    recoverPrice: () => price('recover'),
-    retryPrice: (pin: string) => price('retry', undefined, pin),
+    approvePrice: (index: number, value: number, reason: string | null, pin: string, expected: BasketVersion) => price({ kind: 'new', index, value, reason, pin, expected }),
+    recoverPrice: () => price({ kind: 'recover' }),
+    retryPrice: (pin: string) => price({ kind: 'retry', pin }),
     setNewFulfillment(type: FulfillmentType) { if (type === 'DineIn' || type === 'Takeaway') update({ newFulfillment: type }) },
     addLine(input: Omit<OrderLine, 'fulfillmentType'>) {
       const line = { ...input, fulfillmentType: state.newFulfillment }

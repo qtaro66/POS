@@ -39,7 +39,7 @@ export function basketSelectionProblem(basket: Pick<BasketRecord, 'lines'>, menu
 }
 
 /** No I/O on construction; each submission/retry is explicitly requested by its caller. */
-export function createBasketSubmission(client: Client, factory: IDBFactory | undefined = globalThis.indexedDB) {
+export function createBasketSubmission(client: Client, factory?: IDBFactory) {
   const baskets = createBasketStore(factory), journal = createCommandJournal(factory)
   const recovery = createCommandRecovery(client, journal), active = new Set<string>()
   const owner = Object.freeze({ ...client.scope, employeeId: client.employeeId })

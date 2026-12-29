@@ -34,8 +34,11 @@ still stages the basket and command in one transaction. The Branch decides
 acceptance. An expired read never starts a retry. Existing write lifetimes
 and transport limits still apply once the operator starts a command.
 [Draft approval reconciliation](0277-pc-pos-draft-price-head-recovery.md)
-continues to require explicit inspection and confirmation. The sent price and
-discount forms discard PIN input on client replacement, even for the same
+continues to require explicit inspection and confirmation. The later
+[draft price command recovery](0339-pc-pos-draft-price-command-recovery.md)
+also checks the complete original basket before a price POST and when committing
+its result locally. The sent price and discount forms discard PIN input on
+client replacement, even for the same
 employee. They retain the original request in its owner-scoped journal.
 This work leaves the Branch API, local schema, payment rules, PIN permissions
 and printing behavior unchanged.
@@ -56,7 +59,7 @@ pwsh tools/verify.ps1 -Quiet
 
 | Suite | Cases | New coverage |
 | --- | ---: | --- |
-| [Draft prices](0276-pc-pos-draft-price-workspace.md) | 32 | BasketMenu, BasketDetail, BasketBoth, SubmitMenu, SubmitDetail, SubmitStatus, RetryMenu, RetryDetail, SubmitRecovery, SubmitLock, DraftLookup, DraftAbsent, DraftLock, HeadLookup, HeadConfirm |
+| [Draft prices](0339-pc-pos-draft-price-command-recovery.md) | 48 | Includes the earlier basket, submission, head and read cases plus 16 local price command recovery cases. |
 | [Sent prices](0274-pc-pos-price-override-workspace.md) | 26 | PriceLookup, PriceAbsent, PriceLock and the [command recovery cases](0338-pc-pos-adjustment-command-recovery.md) |
 | [Discounts](0272-pc-pos-discount-browser-acceptance.md) | 25 | DiscountLookup, DiscountAbsent, DiscountLock and the same 14 command recovery cases |
 | [Table transfers](0265-pc-pos-transfer-items-acceptance.md) | 39 | Includes [transfer command recovery](0336-pc-pos-transfer-command-recovery.md) for shared storage |

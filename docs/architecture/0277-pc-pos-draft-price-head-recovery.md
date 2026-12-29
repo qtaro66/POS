@@ -41,6 +41,12 @@ unconsumed Ordering head is adopted only through an IndexedDB basket revision/ow
 slot/previous-receipt compare-and-swap. Quantity, Options, fulfillment and comment
 remain unchanged. Concurrent local edits or storage failures fail closed. There is
 no POST, implicit resend, automatic order acceptance, Catalog fallback or chain reset.
+
+The [later draft price recovery](0339-pc-pos-draft-price-command-recovery.md)
+also checks the full original basket during local reconciliation. A same-ID head
+must repeat the immutable prior receipt. A direct successor must name that
+receipt and its effective price. Branch continues to validate the complete
+chain for later successors.
 Normal explicit SubmitOrder still validates and consumes the grant atomically.
 
 ## Validation and boundaries
@@ -50,13 +56,14 @@ ancestors, private ownership, guards and read-only behavior. Eleven additional c
 tests cover strict parsing, explicit two-read adoption, errors, consumed/locked heads,
 changed observations, stale-tab CAS, late reads and the comparison UI.
 
-The draft-price Edge matrix retains its eleven original cases and adds HeadRecovery,
-HeadConsumed, HeadChanged, HeadRestart, HeadMalformed and HeadOwner. It proves
+The original head recovery handoff retained eleven workspace cases and added HeadRecovery,
+HeadConsumed, HeadChanged, HeadRestart, HeadMalformed and HeadOwner. Those cases remain
+in the current 48-case DraftPrices manifest. They prove
 read-only inspection/recheck, no PIN or implicit submission, reload/restart retention,
 owner isolation, malformed response retention, consumed rejection and normal explicit
 submission with the reconciled price. All fixtures are synthetic and hardware free.
-Final clean-commit validation also includes accepted-price9, discount8 and transfer13
-regressions and the complete `pwsh tools/verify.ps1 -Quiet` gate.
+The current related regression suites and final clean-commit gate are described in
+[draft price command recovery](0339-pc-pos-draft-price-command-recovery.md).
 
 No schema migration, new permission, Mobile, Back Office, Stock, deployment or physical
 device certification is included. D21.3 explicit user approval is required before
