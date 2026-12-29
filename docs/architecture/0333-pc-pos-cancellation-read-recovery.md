@@ -65,7 +65,7 @@ pwsh tools/verify.ps1 -Quiet
 | --- | ---: | --- |
 | CancelBills | 31 | Includes BillLookup, BillAbsent, BillLock, BillAbsentLock, BillRetryPrompt, BillJournal, BillRetryJournal and 14 [command recovery cases](0338-pc-pos-adjustment-command-recovery.md). |
 | [CancelPayment](0241-pc-pos-cancel-payment-browser-cycle.md) | 84 | Includes PaymentLookup, PaymentAbsent, PaymentLock, PaymentAbsentLock, PaymentRetry, PaymentRetryLock, PaymentJournal and PaymentRetryJournal. The later [table command recovery cases](0337-pc-pos-table-command-recovery.md) add 33 checks of staging, cleanup and lock behavior. |
-| DraftPrices | 32 | Shared ordering storage, basket submission and approval recovery. |
+| [DraftPrices](0339-pc-pos-draft-price-command-recovery.md) | 48 | Shared ordering storage, basket submission and approval recovery, including 16 draft price command cases. |
 | PriceOverrides | 26 | Shared adjustment journal and sent item prices. |
 | Discounts | 25 | Shared adjustment journal and discount approvals. |
 

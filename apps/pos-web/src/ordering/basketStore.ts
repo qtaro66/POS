@@ -2,7 +2,7 @@ import { snapshotOrderLines, validateCommandReceipt, validateCommandSnapshot, ty
 import type { CommandResponse, OrderLine } from '../api/orderingContracts.ts'
 import { readJournalEntry } from './commandJournal.ts'
 import { basketsStore, commandsStore, createOrderingDatabase } from './orderingDatabase.ts'
-import { readDraftPrices, bindPendingPrice, basketWireLines, type DraftPriceLine } from './draftPriceBasket.ts'
+import { readDraftPrices, bindPendingPrice, readBoundPriceReceipt, basketWireLines, type DraftPriceLine } from './draftPriceBasket.ts'
 import { parseDraftPriceReceipt, validateDraftPriceCommand, type DraftPriceCommand, type DraftPriceReceipt } from '../api/draftPriceContracts.ts'
 import { parseDraftPriceHead, type DraftPriceHead } from '../api/draftPriceHeadContracts.ts'
 
@@ -60,6 +60,17 @@ function readBasket(value: unknown): BasketRecord {
 function sameVersion(saved: BasketRecord | undefined, expected: BasketVersion | null) {
   return expected === null ? saved === undefined : expected && validId(expected.basketId) && validRevision(expected.revision) && saved?.basketId === expected.basketId && saved.revision === expected.revision
 }
+// Both operands are validated snapshots. A revision alone cannot identify a price on one of two identical lines.
+export function samePriceBasket(saved: BasketRecord | null, expected: BasketRecord) {
+  return !!saved && JSON.stringify(saved) === JSON.stringify(expected)
+}
+
+function readPriceTarget(raw: unknown, expected: BasketRecord) {
+  const saved = readBasket(raw)
+  if (!samePriceBasket(saved, expected)) throw new Error('Draft price basket changed.')
+  return saved
+}
+
 function requireEditable(saved: BasketRecord | undefined, expected: BasketVersion | null) {
   if (!sameVersion(saved, expected) || saved?.pendingRequestId || saved?.pendingPrice) throw new Error('Basket changed or is awaiting a command result.')
 }
@@ -71,7 +82,7 @@ function matches(command: CommandSnapshot, basket: BasketScope): boolean {
 }
 
 /** Local draft storage and atomic draft/journal coordination; never contacts Branch. */
-export function createBasketStore(factory: IDBFactory | undefined = globalThis.indexedDB) {
+export function createBasketStore(factory?: IDBFactory) {
   const transact = createOrderingDatabase(factory)
   return {
     async load(scope: BasketScope): Promise<BasketRecord | null> {
@@ -104,12 +115,12 @@ export function createBasketStore(factory: IDBFactory | undefined = globalThis.i
         }
       })
     },
-    async stagePrice(scope: BasketScope, expected: BasketVersion, index: number, value: DraftPriceCommand): Promise<BasketRecord> {
-      const clean = cleanScope(scope), version = copyVersion(expected), command = validateDraftPriceCommand(value)
+    async stagePrice(scope: BasketScope, expected: BasketRecord, index: number, value: DraftPriceCommand): Promise<BasketRecord> {
+      const clean = cleanScope(scope), snapshot = readBasket(expected), command = validateDraftPriceCommand(value)
       return transact([basketsStore], 'readwrite', (tx, result) => {
         const store = tx.objectStore(basketsStore), request = store.get(basketKey(clean))
         request.onsuccess = () => { try {
-          const saved = readBasket(request.result); requireEditable(saved, version)
+          const saved = readPriceTarget(request.result, snapshot); requireEditable(saved, snapshot)
           if (!Number.isSafeInteger(index) || index < 0 || index >= saved.lines.length) throw new Error('Invalid price target.')
           const draftPrices = [...(saved.draftPrices ?? saved.lines.map(() => null))]
           if (draftPrices[index] && draftPrices[index]!.draftLineId !== command.draftLineId) throw new Error('Price target changed.')
@@ -119,28 +130,27 @@ export function createBasketStore(factory: IDBFactory | undefined = globalThis.i
         } catch { tx.abort() } }
       })
     },
-    async applyPrice(scope: BasketScope, expected: BasketVersion, value: DraftPriceReceipt): Promise<BasketRecord> {
-      const clean = cleanScope(scope), version = copyVersion(expected), raw = structuredClone(value)
+    async applyPrice(scope: BasketScope, expected: BasketRecord, value: DraftPriceReceipt): Promise<BasketRecord> {
+      const clean = cleanScope(scope), snapshot = readBasket(expected), raw = structuredClone(value)
       return transact([basketsStore], 'readwrite', (tx, result) => {
         const store = tx.objectStore(basketsStore), request = store.get(basketKey(clean))
         request.onsuccess = () => { try {
-          const saved = readBasket(request.result)
-          if (!sameVersion(saved, version) || !saved.pendingPrice || saved.pendingRequestId) throw new Error('Price command changed.')
-          const index = bindPendingPrice(saved.pendingPrice, saved), receipt = parseDraftPriceReceipt(raw, clean, saved.pendingPrice), previous = saved.draftPrices![index]?.receipt
-          if (previous && (previous.masterUnitPrice !== receipt.masterUnitPrice || previous.effectiveUnitPrice !== receipt.previousUnitPrice)) throw new Error('Contradictory price chain.')
+          const saved = readPriceTarget(request.result, snapshot)
+          if (!saved.pendingPrice || saved.pendingRequestId) throw new Error('Price command changed.')
+          const { index, receipt } = readBoundPriceReceipt(saved, raw)
           const draftPrices = [...saved.draftPrices!]; draftPrices[index] = { draftLineId: receipt.command.draftLineId, receipt }
           const { pendingPrice: _pending, ...withoutPending } = saved
           const next = readBasket({ ...withoutPending, draftPrices, revision: nextRevision(saved.revision) }); store.put(next); result(next)
         } catch { tx.abort() } }
       })
     },
-    async reconcilePrice(scope: BasketScope, expected: BasketVersion, previous: DraftPriceReceipt, value: DraftPriceHead): Promise<BasketRecord> {
-      const clean = cleanScope(scope), version = copyVersion(expected), old = parseDraftPriceReceipt(previous, clean, validateDraftPriceCommand(previous.command)), head = parseDraftPriceHead(value, clean, old)
+    async reconcilePrice(scope: BasketScope, expected: BasketRecord, previous: DraftPriceReceipt, value: DraftPriceHead): Promise<BasketRecord> {
+      const clean = cleanScope(scope), snapshot = readBasket(expected), old = parseDraftPriceReceipt(previous, clean, validateDraftPriceCommand(previous.command)), head = parseDraftPriceHead(value, clean, old)
       if (head.consumption || head.sessionStatus !== 'Ordering') throw new Error('Draft price is not reusable.')
       return transact([basketsStore], 'readwrite', (tx, result) => {
         const store = tx.objectStore(basketsStore), request = store.get(basketKey(clean))
         request.onsuccess = () => { try {
-          const saved = readBasket(request.result); requireEditable(saved, version)
+          const saved = readPriceTarget(request.result, snapshot); requireEditable(saved, snapshot)
           const index = saved.draftPrices?.findIndex(entry => entry?.draftLineId === old.command.draftLineId) ?? -1, entry = saved.draftPrices?.[index]
           if (!entry?.invalid || JSON.stringify(entry.receipt) !== JSON.stringify(old) || saved.lines[index].sellableItemId !== old.command.sellableItemId) throw new Error('Draft price target changed.')
           const draftPrices = [...saved.draftPrices!]; draftPrices[index] = { draftLineId: old.command.draftLineId, receipt: head.receipt }
@@ -148,13 +158,13 @@ export function createBasketStore(factory: IDBFactory | undefined = globalThis.i
         } catch { tx.abort() } }
       })
     },
-    async rejectPrice(scope: BasketScope, expected: BasketVersion, id: string, invalidate: boolean): Promise<BasketRecord> {
-      const clean = cleanScope(scope), version = copyVersion(expected)
+    async rejectPrice(scope: BasketScope, expected: BasketRecord, id: string, invalidate: boolean): Promise<BasketRecord> {
+      const clean = cleanScope(scope), snapshot = readBasket(expected)
       return transact([basketsStore], 'readwrite', (tx, result) => {
         const store = tx.objectStore(basketsStore), request = store.get(basketKey(clean))
         request.onsuccess = () => { try {
-          const saved = readBasket(request.result)
-          if (!sameVersion(saved, version) || saved.pendingPrice?.commandRequestId !== id || saved.pendingRequestId) throw new Error('Different price command.')
+          const saved = readPriceTarget(request.result, snapshot)
+          if (saved.pendingPrice?.commandRequestId !== id || saved.pendingRequestId) throw new Error('Different price command.')
           const index = bindPendingPrice(saved.pendingPrice, saved), draftPrices = [...saved.draftPrices!], previous = draftPrices[index]
           if (invalidate && previous?.receipt) draftPrices[index] = { ...previous, invalid: true }
           const { pendingPrice: _pending, ...withoutPending } = saved

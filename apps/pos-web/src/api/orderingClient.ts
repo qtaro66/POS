@@ -400,7 +400,7 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
     async readDraftPriceHead(value: DraftPriceReceipt, signal?: AbortSignal) {
       const owner = { ...scope, employeeId: identity.employeeId }, previous = parseDraftPriceReceipt(value, owner, validateDraftPriceCommand(value.command))
       const result = await request('/draft-price-authorizations/heads/' + encodeURIComponent(previous.command.tableSessionId) + '/' + previous.command.draftLineId, 'GET', undefined, signal)
-      if ('status' in result && result.status === 404 && record(result.body) && Object.keys(result.body).length === 2 && result.body.schemaVersion === 1 && result.body.errorCode === 'DraftPriceHeadNotFound') return { kind: 'notFound' as const }
+      if ('status' in result && result.status === 404 && adjustmentError(result.body) && result.body.errorCode === 'DraftPriceHeadNotFound') return { kind: 'notFound' as const }
       if (!('status' in result) || result.status !== 200) throw new Error('Draft price observation unavailable.')
       return { kind: 'ok' as const, value: parseDraftPriceHead(result.body, owner, previous) }
     },
@@ -593,13 +593,13 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
       requireValid(typeof pin === 'string' && pin.length > 0 && pin.length <= 128)
       const result = await request('/draft-price-authorizations', 'POST', JSON.stringify({ command, pin }), signal)
       if ('status' in result && [401, 403].includes(result.status)) throw new DraftPriceRejected(result.status === 401 ? 'InvalidPin' : 'PermissionDenied')
-      if ('status' in result && result.status === 409 && record(result.body) && result.body.schemaVersion === 1 && ['TableSessionNotFound', 'InvalidTableSessionState', 'TableVersionConflict', 'InvalidDraftPriceTarget', 'DraftPriceAuthorizationChanged', 'DraftPriceAlreadyConsumed'].includes(String(result.body.errorCode))) throw new DraftPriceRejected(String(result.body.errorCode), true)
+      if ('status' in result && result.status === 409 && adjustmentError(result.body) && ['TableSessionNotFound', 'InvalidTableSessionState', 'TableVersionConflict', 'InvalidDraftPriceTarget', 'DraftPriceAuthorizationChanged', 'DraftPriceAlreadyConsumed'].includes(result.body.errorCode)) throw new DraftPriceRejected(result.body.errorCode, true)
       if (!('status' in result) || result.status !== 200) throw new Error('Draft price outcome unconfirmed.')
       return parseDraftPriceReceipt(result.body, { ...scope, employeeId: identity.employeeId }, command)
     },
     async readDraftPrice(value: DraftPriceCommand, signal?: AbortSignal) {
       const command = validateDraftPriceCommand(value), result = await request('/draft-price-authorizations/' + command.commandRequestId, 'GET', undefined, signal)
-      if ('status' in result && result.status === 404 && record(result.body) && result.body.schemaVersion === 1 && result.body.errorCode === 'DraftPriceNotFound') return { kind: 'notFound' as const }
+      if ('status' in result && result.status === 404 && adjustmentError(result.body) && result.body.errorCode === 'DraftPriceNotFound') return { kind: 'notFound' as const }
       if (!('status' in result) || result.status !== 200) throw new Error('Draft price recovery unavailable.')
       return { kind: 'ok' as const, value: parseDraftPriceReceipt(result.body, { ...scope, employeeId: identity.employeeId }, command) }
     },

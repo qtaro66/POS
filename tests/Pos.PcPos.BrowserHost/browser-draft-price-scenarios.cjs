@@ -1,5 +1,6 @@
 const { randomUUID, createHash } = require('node:crypto')
 const { createReadProbe, orderCases } = require('./browser-order-read-recovery.cjs')
+const recovery = require('./browser-draft-price-command-recovery.cjs')
 async function execute({ page, setup, login, api, button, check, rows, fingerprint, result, startHost, stopHost, origin }) {
   const probe = createReadProbe({ page, origin, button, result, check, fingerprint })
   const unsent = result.Case === 'UnsentReplay' || result.Case === 'DraftAbsent'
@@ -29,14 +30,15 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     if (pathname.startsWith(path + '/') && request.method() === 'GET') reads.push(request)
     if (pathname === '/api/v1/ordering/orders' && request.method() === 'POST') orders.push(request)
   })
-  await page.route('**' + path, async route => {
+  const guardPrice = async route => {
     if (route.request().method() !== 'POST') return route.continue()
     const body = route.request().postDataJSON(), saved = await basket()
     check(saved?.formatVersion === 2 && JSON.stringify(saved.pendingPrice) === JSON.stringify(body.command) && Object.keys(body).sort().join(',') === 'command,pin', 'atomic-intent-before-post')
     check(safe(await local()) && saved.pendingRequestId === null && saved.lines.every(line => line.priceAuthorizationId === undefined), 'local-price-journal-no-pin-or-raw-grants')
     if (intercept) return intercept(route, body)
     return route.continue()
-  })
+  }
+  await page.route('**' + path, guardPrice)
   await page.route('**/api/v1/ordering/orders', async route => {
     const saved = await basket(), body = route.request().postDataJSON(), stored = await local()
     check(saved?.pendingRequestId === body.context.requestId && stored.commands.some(entry => entry.command.requestId === body.context.requestId && JSON.stringify(JSON.parse(entry.command.body)) === JSON.stringify(body)), 'priced-order-frozen-before-post')
@@ -80,13 +82,32 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     await page.locator('.workspace-receipt').filter({ hasText: 'สาขารับออร์เดอร์แล้ว' }).waitFor()
     check(!(await basket()) && (await local()).commands.length === 0, 'accepted-order-clears-basket-and-journal')
   }
+  const compete = async (route, body) => {
+    intercept = null
+    check((await route.fetch({ postData: JSON.stringify({ command: { ...body.command, commandRequestId: randomUUID(), draftLineId: randomUUID(), newUnitPrice: 5 }, pin }) })).status() === 200, 'competing-approval-committed')
+    const before = fingerprint(), rejected = await route.fetch(); check(rejected.status() === 409 && (await rejected.json()).errorCode === 'TableVersionConflict' && before === fingerprint(), 'stale-original-rejected-atomically'); await route.fulfill({ response: rejected })
+  }
+  async function replaceHead(approved) {
+    await page.unroute('**' + path, guardPrice)
+    try {
+      const replacement = await api('POST', path, { command: { ...approved.command, commandRequestId: randomUUID(), expectedVersion: approved.tableVersion, previousAuthorizationId: approved.command.commandRequestId, newUnitPrice: 25 }, pin })
+      check(replacement?.status === 200, 'server-head-changed-outside-client')
+      return replacement.body
+    } finally { await page.route('**' + path, guardPrice) }
+  }
   result.Phase = 'login'; await login(setup, true)
   if (result.Case === 'Flow') {
     await page.locator('select[name=operation]').selectOption('open'); await page.getByLabel('เงินตั้งต้นหรือยอดนับจริง').fill('100'); await page.getByLabel('ยืนยัน PIN').fill(setup.pin); await button('บันทึกกะทดสอบ').click(); await page.getByText('เปิดกะทดสอบแล้ว', { exact: true }).waitFor()
   }
   result.Phase = 'create-local-basket'; await button('เปิดโต๊ะ Browser table A01').click(); await button('เปิดหน้ารายการ').click(); await add()
   check(rows('order_lines').length === 0 && rows('draft_price_authorizations').length === 0 && posts.length === 0, 'draft-starts-local-and-catalog-priced')
-  if (result.Case === 'Flow') {
+  if (recovery.cases.includes(result.Case)) {
+    await recovery.exercise({
+      page, result, check, rows, fingerprint, origin, path, button, price, pending, basket, local, safe,
+      prepare, send, change, submit, getPending, accepted, retry, probe, resume, posts, reads, orders,
+      compete, replaceHead, intercept: handler => { intercept = handler },
+    })
+  } else if (result.Case === 'Flow') {
     result.Phase = 'price-edit-flow'
     const first = await change('150.125', 1, 'Manager draft price'); await change('0'); const last = await change('20')
     check(first.command.draftLineId === last.command.draftLineId && last.previousUnitPrice === 0 && last.masterUnitPrice === 100, 'stable-line-price-replacements-and-zero')
@@ -121,11 +142,7 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     check(posts.length === 3 && posts.every(post => JSON.stringify(post.postDataJSON().command) === JSON.stringify(posts[0].postDataJSON().command)), 'fresh-pins-use-exact-original-command'); await submit()
   } else if (result.Case === 'StaleVersion') {
     result.Phase = 'stale-price-target'
-    intercept = async (route, body) => {
-      intercept = null
-      check((await route.fetch({ postData: JSON.stringify({ command: { ...body.command, commandRequestId: randomUUID(), draftLineId: randomUUID(), newUnitPrice: 5 }, pin }) })).status() === 200, 'competing-approval-committed')
-      const before = fingerprint(), rejected = await route.fetch(); check(rejected.status() === 409 && (await rejected.json()).errorCode === 'TableVersionConflict' && before === fingerprint(), 'stale-original-rejected-atomically'); await route.fulfill({ response: rejected })
-    }
+    intercept = compete
     await prepare(); const rejected = page.waitForResponse(r => new URL(r.url()).pathname === path && r.status() === 409); await send(); await rejected
     await page.getByText('ข้อมูลโต๊ะหรือราคาเปลี่ยนแล้ว อ่านข้อมูลล่าสุดก่อนเริ่มคำสั่งใหม่', { exact: true }).waitFor(); check(!(await basket()).pendingPrice, 'known-rejection-retires-only-original-intent'); await change('30'); await submit()
   } else if (orderCases.includes(result.Case)) {

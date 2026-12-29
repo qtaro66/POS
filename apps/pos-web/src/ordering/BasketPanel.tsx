@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useSyncExternalStore } from 'react'
-import type { createBasketEditor } from './basketEditor.ts'
+import { canEditBasket, type createBasketEditor } from './basketEditor.ts'
 import type { MenuItem, OrderLine } from '../api/orderingContracts.ts'
 import { basketPanelStrings as s, editorIssueLabels, submissionBlockLabels } from './basketPanelStrings.ts'
 import './BasketPanel.css'
@@ -30,7 +30,7 @@ export function BasketPanel({ controller, onEditLine, editing = false }: {
   useEffect(() => { void controller.refresh(); return controller.cancel }, [controller])
   useEffect(() => { if (state.outcome) result.current?.focus() }, [state.outcome])
   const busy = state.activity !== 'idle' || state.phase !== 'ready'
-  const editable = !busy && state.issue === null && !state.basket?.pendingRequestId && !state.basket?.pendingPrice && !state.priceHead
+  const editable = canEditBasket(state)
   const lines = state.basket?.lines ?? [], outcome = state.outcome
   const unreadable = state.issue === 'storageUnavailable' && !state.basket
   const status = outcome?.kind === 'durable' ? outcome.response.result.status === 'BranchAccepted' ? s.accepted : s.rejected
@@ -79,14 +79,14 @@ export function BasketPanel({ controller, onEditLine, editing = false }: {
                 onEditLine({ basketId: state.basket!.basketId, revision: state.basket!.revision, sessionMasterDataVersion: state.basket!.sessionMasterDataVersion, lineIndex: index, line }, event.currentTarget)
               }}>แก้ตัวเลือก</button>}
               <Comment revision={state.basket!.revision} line={line} disabled={!editable} apply={replace} />
-              <DraftPriceLineControls key={JSON.stringify([state.basket!.basketId, state.basket!.revision, state.detail?.session.tableVersion, state.detail?.session.status, index])} controller={controller} state={state} index={index} editable={editable && !editing} />
+              <DraftPriceLineControls key={JSON.stringify([state.basket!.basketId, state.basket!.revision, state.detail?.session.tableVersion, state.detail?.session.status, index, state.activity, editing])} controller={controller} state={state} index={index} editable={editable && !editing} />
             </article>
           })}</section>
       })}
     </div>
     <footer className="basket-footer">{!state.basket?.pendingRequestId && <p>{s.confirmedTotals}</p>}
       {state.basket?.pendingRequestId && <><p className="basket-notice">{(!outcome || outcome.kind === 'blocked') && <>{s.pending}<br /></>}Request ID: {state.basket.pendingRequestId}</p>
-        <button disabled={busy} onClick={() => { void controller.recover() }}>{s.check}</button><button disabled={busy} onClick={() => { void controller.retry() }}>{s.retry}</button></>}
+        <button disabled={busy || !!state.priceResolution} onClick={() => { void controller.recover() }}>{s.check}</button><button disabled={busy || !!state.priceResolution} onClick={() => { void controller.retry() }}>{s.retry}</button></>}
       {editing && <p role="status">กรุณายืนยันหรือยกเลิกการแก้ตัวเลือกก่อนส่งออเดอร์</p>}
       {!state.basket?.pendingRequestId && <button className="basket-submit" disabled={!editable || !lines.length || editing || state.basket?.draftPrices?.some(entry => entry?.invalid)} onClick={() => { void controller.submit() }}>ส่งออเดอร์ {unreadable ? '—' : lines.length} รายการ</button>}</footer>
   </section>

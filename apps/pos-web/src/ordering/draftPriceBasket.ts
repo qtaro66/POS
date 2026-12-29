@@ -26,6 +26,18 @@ export function bindPendingPrice(command: DraftPriceCommand, basket: Pick<Basket
   if (index < 0 || command.tableSessionId !== basket.tableSessionId || command.sellableItemId !== basket.lines[index].sellableItemId || command.previousAuthorizationId !== (basket.draftPrices![index]?.receipt?.command.commandRequestId ?? null)) throw new Error('Pending price target changed.')
   return index
 }
+export function readBoundPriceReceipt(basket: BasketRecord, value: unknown) {
+  const command = basket.pendingPrice
+  if (!command) throw new Error('Missing draft price command.')
+  const index = bindPendingPrice(command, basket)
+  const receipt = parseDraftPriceReceipt(value, basket, command)
+  const previous = basket.draftPrices![index]?.receipt
+  if (previous && (previous.masterUnitPrice !== receipt.masterUnitPrice || previous.effectiveUnitPrice !== receipt.previousUnitPrice)) {
+    throw new Error('Contradictory price chain.')
+  }
+  return { index, receipt }
+}
+
 export function basketWireLines(basket: Pick<BasketRecord, 'lines' | 'draftPrices' | 'pendingPrice'>): readonly OrderLine[] {
   if (basket.pendingPrice || basket.draftPrices?.some(entry => entry?.invalid)) throw new Error('Unresolved draft price.')
   return basket.lines.map((line, index) => {

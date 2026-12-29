@@ -7,7 +7,7 @@ actions below use the same recovery steps and separate local records.
 | Action | What stays fixed | Existing boundary |
 | --- | --- | --- |
 | [ApplyDiscount](0271-pc-pos-discount-workspace.md) | Bill or line, discount kind and requested value, including removal | D01.1. The Branch applies the discount and returns the recorded amounts. |
-| [OverrideItemPrice](0274-pc-pos-price-override-workspace.md) | Sent line, new unit price and optional reason | D01.2. An unsent [draft price](0276-pc-pos-draft-price-workspace.md) has its own approval workflow. |
+| [OverrideItemPrice](0274-pc-pos-price-override-workspace.md) | Sent line, new unit price and optional reason | D01.2. An unsent [draft price](0339-pc-pos-draft-price-command-recovery.md) has its own approval workflow. |
 | [CancelBill](0278-pc-pos-cancel-bill-finalization.md) | Original unpaid bill and optional reason | D01.3. Resolve active items through D06, pending inspections and effective payments first. [Cancelling a payment request](0238-pc-pos-cancel-payment-request.md) is a separate action. |
 
 All three preserve the request ID, table session and expected version. The
@@ -88,8 +88,10 @@ pwsh tools/verify.ps1 -Quiet
 ~~~
 
 Discounts (25), PriceOverrides (26), CancelBills (31), TransferItems (39)
-and NoticeCopy (18) cover 139 cases. DraftPrices (32) and CancelPayment (84)
-retain coverage of separate approval and table workflows for a total of 255.
+and NoticeCopy (18) cover 139 cases. The current DraftPrices manifest (48) and
+CancelPayment (84) cover separate approval and table workflows. These seven
+suites now contain 271 cases. The draft price additions are described in
+[draft price command recovery](0339-pc-pos-draft-price-command-recovery.md).
 Each of the first three suites includes the following 14 checks.
 
 | Cases | Evidence |

@@ -4,6 +4,11 @@ import type { createBasketEditor } from './basketEditor.ts'
 type Controller = ReturnType<typeof createBasketEditor>
 type State = ReturnType<Controller['getSnapshot']>
 const amount = (value: number) => value.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 20 })
+function targetLine(basket: NonNullable<State['basket']>, draftLineId: string) {
+  const index = basket.draftPrices?.findIndex(entry => entry?.draftLineId === draftLineId) ?? -1
+  const line = basket.lines[index]
+  return line ? `รายการที่ ${index + 1} · ${line.sellableItemId} · จำนวน ${line.quantity}` : 'ไม่พบรายการเดิมในตะกร้า'
+}
 function Pin({ label, confirm, cancel }: { label: string; confirm: (value: string) => void; cancel: () => void }) {
   const [pin, setPin] = useState('')
   return <form aria-label={label} onSubmit={event => { event.preventDefault(); if (!pin || pin.length > 128) return; const fresh = pin; setPin(''); confirm(fresh) }}>
@@ -21,13 +26,29 @@ export function DraftPriceRecovery({ controller, state }: { controller: Controll
           : <><p>เป็นราคาอนุมัติที่สาขาบันทึกแล้ว การรับข้อมูลนี้ไม่ส่งออเดอร์หรือเปลี่ยนราคาที่สาขา</p><button disabled={state.activity !== 'idle'} onClick={() => { void controller.acceptPriceHead() }}>ยืนยันรับราคาล่าสุดกับรายการเดิม</button></>}
       <button disabled={state.activity !== 'idle'} onClick={() => controller.closePriceHead()}>ปิดผลตรวจราคาล่าสุด</button>
     </section>}
-    {state.basket?.pendingPrice && <PendingPrice key={JSON.stringify([state.basket.basketId, state.basket.revision, state.basket.pendingPrice.commandRequestId, state.priceNotFound, state.activity])} controller={controller} state={state} />}
+    {state.priceResolution && <KnownPrice controller={controller} state={state} />}
+    {!state.priceResolution && state.basket?.pendingPrice && <PendingPrice key={JSON.stringify([state.basket.basketId, state.basket.revision, state.basket.pendingPrice.commandRequestId, state.priceNotFound, state.activity])} controller={controller} state={state} />}
   </>
 }
+function KnownPrice({ controller, state }: { controller: Controller; state: State }) {
+  const { basket, receipt } = state.priceResolution!
+  const command = basket.pendingPrice!
+  return <section aria-label="ผลราคาตะกร้าที่สาขายืนยันแล้ว">
+    <h3>{receipt ? 'สาขาอนุมัติราคาแล้ว' : 'สาขาปฏิเสธคำขอราคาแล้ว'}</h3>
+    <p>{targetLine(basket, command.draftLineId)} · ราคาที่ขอ {amount(command.newUnitPrice)} บาทต่อหน่วย</p>
+    <p>คำขอ {command.commandRequestId} · รุ่นโต๊ะ {command.expectedVersion}</p>
+    {receipt && <p>ผู้อนุมัติ {receipt.approverEmployeeId} · ราคาเดิม {amount(receipt.previousUnitPrice)} บาทต่อหน่วย</p>}
+    <p>บันทึกผลเดิมลงตะกร้าในเครื่องเท่านั้น ไม่มีการส่งออเดอร์หรือขออนุมัติราคาซ้ำ</p>
+    <button disabled={state.phase !== 'ready' || state.activity !== 'idle'} onClick={() => { void controller.finishPrice() }}>บันทึกผลราคาที่ทราบแล้วในเครื่อง</button>
+  </section>
+}
+
 function PendingPrice({ controller, state }: { controller: Controller; state: State }) {
-  const [prompt, setPrompt] = useState(false), command = state.basket!.pendingPrice!, busy = state.activity !== 'idle' || state.phase !== 'ready'
+  const [prompt, setPrompt] = useState(false), basket = state.basket!, command = basket.pendingPrice!, busy = state.activity !== 'idle' || state.phase !== 'ready'
   return <section aria-label="คำสั่งราคาตะกร้าที่ค้าง"><h3>มีคำสั่งราคาตะกร้าค้าง</h3>
-    <p>รายการเดิม {command.sellableItemId} · ราคาใหม่ {amount(command.newUnitPrice)} บาท · ยังส่งหรือแก้ตะกร้านี้ไม่ได้</p>
+    <p>{targetLine(basket, command.draftLineId)} · ราคาใหม่ {amount(command.newUnitPrice)} บาท · ยังส่งหรือแก้ตะกร้านี้ไม่ได้</p>
+    <p>คำขอ {command.commandRequestId} · รุ่นโต๊ะ {command.expectedVersion}</p>
+    {command.reason && <p>เหตุผลที่บันทึก {command.reason}</p>}
     <button disabled={busy || prompt} onClick={() => { void controller.recoverPrice() }}>ตรวจผลราคาตะกร้าที่ค้าง</button>
     {state.priceNotFound && <><button disabled={busy || prompt} onClick={() => setPrompt(true)}>🔑 ใช้ PIN ใหม่กับคำสั่งราคาเดิม</button>
       {prompt && <Pin label="ยืนยันคำสั่งราคาตะกร้าเดิม" cancel={() => setPrompt(false)} confirm={pin => { setPrompt(false); void controller.retryPrice(pin) }} />}</>}
@@ -52,6 +73,6 @@ export function DraftPriceLineControls({ controller, state, index, editable }: {
     <p>ราคาต่อหน่วยสำหรับทั้งจำนวนของรายการนี้ ตัวเลือกคิดเพิ่มตามเดิม ทุกการเปลี่ยนราคาต้องใช้ PIN</p>
     {!valid && value && <p>กรอกราคาตั้งแต่ 0 ขึ้นไปในช่วงที่หน้าจอรองรับ และเหตุผลไม่เกิน 500 ตัวอักษร</p>}
     <button disabled={!editable || !valid || prompt} onClick={() => setPrompt(true)}>🔑 ยืนยันราคาตะกร้ารายการ {index + 1}</button>
-    {prompt && <><p>ยืนยันราคา {amount(numeric)} บาทต่อหน่วย · {line.sellableItemId} · ทั้งจำนวนที่มีผลของรายการนี้</p><Pin label={`อนุมัติราคาตะกร้ารายการ ${index + 1}`} cancel={() => setPrompt(false)} confirm={pin => { setPrompt(false); void controller.approvePrice(index, numeric, reason.trim() || null, pin, { basketId: basket.basketId, revision: basket.revision }) }} /></>}
+    {prompt && <><p>ยืนยันราคา {amount(numeric)} บาทต่อหน่วย · รายการที่ {index + 1} · {line.sellableItemId} · จำนวน {line.quantity}</p><Pin label={`อนุมัติราคาตะกร้ารายการ ${index + 1}`} cancel={() => setPrompt(false)} confirm={pin => { setPrompt(false); void controller.approvePrice(index, numeric, reason.trim() || null, pin, { basketId: basket.basketId, revision: basket.revision }) }} /></>}
   </section>
 }

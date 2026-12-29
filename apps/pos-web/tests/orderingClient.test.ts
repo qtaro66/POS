@@ -801,10 +801,15 @@ const adjustmentBase = {
 const discountIntent = { ...adjustmentBase, orderLineId: null, discountKind: 'FixedAmount', requestedValue: 10 } as const
 const priceIntent = { ...adjustmentBase, orderLineId: 'LINE', newUnitPrice: 20, reason: null }
 const cancellationIntent = { ...adjustmentBase, reason: null }
+const draftIntent = {
+  ...adjustmentBase, draftLineId: '11111111-2222-4333-8444-555555555556', sellableItemId: 'ITEM',
+  newUnitPrice: 20, previousAuthorizationId: null, reason: null,
+}
 type AdjustmentClient = ReturnType<typeof createOrderingClient>
 const adjustments = [
   ['Discount', client => client.readDiscount(discountIntent), client => client.applyDiscount(discountIntent, '123456')],
   ['PriceOverride', client => client.readPriceOverride(priceIntent), client => client.overrideItemPrice(priceIntent, '123456')],
+  ['DraftPrice', client => client.readDraftPrice(draftIntent), client => client.authorizeDraftPrice(draftIntent, '123456')],
   ['CancelBill', client => client.readCancelBill(cancellationIntent), client => client.cancelBill(cancellationIntent, '123456')],
 ] as const satisfies readonly (readonly [string, (client: AdjustmentClient) => Promise<unknown>, (client: AdjustmentClient) => Promise<unknown>])[]
 

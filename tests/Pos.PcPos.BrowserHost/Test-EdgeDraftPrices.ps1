@@ -1,13 +1,23 @@
 [CmdletBinding()]
 param(
-    [ValidateNotNullOrEmpty()][string[]]$Cases = @('Flow', 'LostResponse', 'UnsentReplay', 'BranchRestart', 'DeniedPin', 'StaleVersion', 'OwnerIsolation', 'MalformedRecovery', 'LineIsolation', 'SubmitLostResponse', 'RejectedSubmission', 'HeadRecovery', 'HeadConsumed', 'HeadChanged', 'HeadRestart', 'HeadMalformed', 'HeadOwner', 'BasketMenu', 'BasketDetail', 'BasketBoth', 'SubmitMenu', 'SubmitDetail', 'SubmitStatus', 'RetryMenu', 'RetryDetail', 'SubmitRecovery', 'SubmitLock', 'DraftLookup', 'DraftAbsent', 'DraftLock', 'HeadLookup', 'HeadConfirm'),
+    [ValidateNotNullOrEmpty()][string[]]$Cases,
     [switch]$ListCases,
     [ValidateNotNullOrEmpty()][string]$ReportPath
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$allowed = @('Flow', 'LostResponse', 'UnsentReplay', 'BranchRestart', 'DeniedPin', 'StaleVersion', 'OwnerIsolation', 'MalformedRecovery', 'LineIsolation', 'SubmitLostResponse', 'RejectedSubmission', 'HeadRecovery', 'HeadConsumed', 'HeadChanged', 'HeadRestart', 'HeadMalformed', 'HeadOwner', 'BasketMenu', 'BasketDetail', 'BasketBoth', 'SubmitMenu', 'SubmitDetail', 'SubmitStatus', 'RetryMenu', 'RetryDetail', 'SubmitRecovery', 'SubmitLock', 'DraftLookup', 'DraftAbsent', 'DraftLock', 'HeadLookup', 'HeadConfirm')
+$allowed = @(
+    'Flow', 'LostResponse', 'UnsentReplay', 'BranchRestart', 'DeniedPin', 'StaleVersion',
+    'OwnerIsolation', 'MalformedRecovery', 'LineIsolation', 'SubmitLostResponse', 'RejectedSubmission', 'HeadRecovery',
+    'HeadConsumed', 'HeadChanged', 'HeadRestart', 'HeadMalformed', 'HeadOwner', 'BasketMenu',
+    'BasketDetail', 'BasketBoth', 'SubmitMenu', 'SubmitDetail', 'SubmitStatus', 'RetryMenu',
+    'RetryDetail', 'SubmitRecovery', 'SubmitLock', 'DraftLookup', 'DraftAbsent', 'DraftLock',
+    'HeadLookup', 'HeadConfirm', 'StorageStage', 'ReservationTimeout', 'ReservationLock', 'AbsentReadTimeout',
+    'AbsentReadLock', 'ReplayTimeout', 'ReplayLock', 'PostStorage', 'LookupStorage', 'RejectedStorage',
+    'CompletionTimeout', 'CompletionLock', 'PostLock', 'AbsentLock', 'ReplacementStorage', 'InvalidationStorage'
+)
+if (-not $PSBoundParameters.ContainsKey('Cases')) { $Cases = $allowed }
 if (-not $Cases.Count -or @($Cases | Where-Object { $_ -cnotin $allowed }).Count -or
     @($Cases | Select-Object -Unique).Count -ne $Cases.Count) { throw 'Select unique canonical draft price cases.' }
 if ($ListCases) { $Cases; return }

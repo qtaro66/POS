@@ -11,7 +11,16 @@ export function parseDraftPriceHead(value: unknown, owner: NoticeCopyScope, prev
   const old = parseDraftPriceReceipt(previous, owner, validateDraftPriceCommand(previous.command))
   requireValue(object(value) && exact(value, ['schemaVersion', 'receipt', 'sessionStatus', 'tableVersion', 'consumption', 'observedAt']) && value.schemaVersion === 1 && object(value.receipt))
   const receipt = parseDraftPriceReceipt(value.receipt, owner, validateDraftPriceCommand(value.receipt.command))
-  requireValue(receipt.command.tableSessionId === old.command.tableSessionId && receipt.command.draftLineId === old.command.draftLineId && receipt.command.sellableItemId === old.command.sellableItemId && receipt.masterUnitPrice === old.masterUnitPrice && receipt.tableVersion >= old.tableVersion && (receipt.tableVersion !== old.tableVersion || receipt.command.commandRequestId === old.command.commandRequestId))
+  requireValue(receipt.command.tableSessionId === old.command.tableSessionId && receipt.command.draftLineId === old.command.draftLineId &&
+    receipt.command.sellableItemId === old.command.sellableItemId && receipt.masterUnitPrice === old.masterUnitPrice)
+  if (receipt.command.commandRequestId === old.command.commandRequestId) {
+    // Observation time and session state can change, but an approval receipt is immutable.
+    requireValue(JSON.stringify(receipt) === JSON.stringify(old))
+  } else {
+    const previous = receipt.command.previousAuthorizationId
+    requireValue(receipt.tableVersion > old.tableVersion && previous !== null && previous !== receipt.command.commandRequestId)
+    if (previous === old.command.commandRequestId) requireValue(receipt.previousUnitPrice === old.effectiveUnitPrice)
+  }
   requireValue(typeof value.tableVersion === 'number' && Number.isSafeInteger(value.tableVersion) && value.tableVersion >= receipt.tableVersion && typeof value.sessionStatus === 'string' && ['Ordering', 'PaymentPending', 'PaymentInProgress', 'PartiallyPaid', 'Completed', 'Closed', 'Cancelled'].includes(value.sessionStatus) && isUtcTimestamp(value.observedAt))
   let consumption: DraftPriceHead['consumption'] = null
   if (value.consumption !== null) {
