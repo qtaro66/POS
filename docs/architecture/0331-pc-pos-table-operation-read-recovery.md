@@ -35,6 +35,11 @@ limits, command persistence, durable receipt checks, manual retry policy and
 the transfer preview POST are unchanged. The shared status lookup also serves
 order submission and payment cancellation recovery.
 
+[Table command recovery](0337-pc-pos-table-command-recovery.md) also
+checks the saved row after staging and after an absent status result.
+It separates confirmed table outcomes from local cleanup and applies
+the same read deadline to each additional read.
+
 ## Reproduction and evidence
 
 From a clean local commit, run these suites sequentially on the Windows

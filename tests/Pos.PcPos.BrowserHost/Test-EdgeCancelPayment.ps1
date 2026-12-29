@@ -1,12 +1,22 @@
 [CmdletBinding()]
 param(
-    [ValidateNotNullOrEmpty()][string[]]$Cases = @('Flow', 'LostResponse', 'Unsent', 'BranchRestart', 'StatusFailure', 'OwnerReplacement', 'SecondTerminal', 'ConcurrentCancel', 'StaleVersion', 'CashWins', 'CashWrongOwner', 'CashWrongAmounts', 'CashMalformed200', 'CashMalformed409', 'CloseEmpty', 'CloseLost', 'CloseUnsent', 'CloseRestart', 'CloseStatusFailure', 'CloseOwnerReplacement', 'CloseDraft', 'CloseSecondTerminal', 'CloseConcurrent', 'CloseOrderWins', 'CloseWinsOrder', 'CloseRequestConflict', 'CloseWrongReceipt', 'CloseUnsentRestart', 'MoveFlow', 'MoveLost', 'MoveUnsent', 'MoveRestart', 'MoveOccupied', 'MoveStatusFailure', 'MoveOwnerReplacement', 'MoveWrongReceipt', 'MoveUnsentRestart', 'MoveRequestConflict', 'MoveConcurrent', 'MovePaymentWins', 'MoveDraft', 'MoveDeselect', 'MoveSubset', 'PaymentLookup', 'PaymentAbsent', 'PaymentLock', 'PaymentAbsentLock', 'PaymentRetry', 'PaymentRetryLock', 'PaymentJournal', 'PaymentRetryJournal'),
+    [ValidateNotNullOrEmpty()][string[]]$Cases,
     [switch]$ListCases,
     [Parameter()][ValidateNotNullOrEmpty()][string]$ReportPath
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$allowed = @('Flow', 'LostResponse', 'Unsent', 'BranchRestart', 'StatusFailure', 'OwnerReplacement', 'SecondTerminal', 'ConcurrentCancel', 'StaleVersion', 'CashWins', 'CashWrongOwner', 'CashWrongAmounts', 'CashMalformed200', 'CashMalformed409', 'CloseEmpty', 'CloseLost', 'CloseUnsent', 'CloseRestart', 'CloseStatusFailure', 'CloseOwnerReplacement', 'CloseDraft', 'CloseSecondTerminal', 'CloseConcurrent', 'CloseOrderWins', 'CloseWinsOrder', 'CloseRequestConflict', 'CloseWrongReceipt', 'CloseUnsentRestart', 'MoveFlow', 'MoveLost', 'MoveUnsent', 'MoveRestart', 'MoveOccupied', 'MoveStatusFailure', 'MoveOwnerReplacement', 'MoveWrongReceipt', 'MoveUnsentRestart', 'MoveRequestConflict', 'MoveConcurrent', 'MovePaymentWins', 'MoveDraft', 'MoveDeselect', 'MoveSubset', 'PaymentLookup', 'PaymentAbsent', 'PaymentLock', 'PaymentAbsentLock', 'PaymentRetry', 'PaymentRetryLock', 'PaymentJournal', 'PaymentRetryJournal')
+$allowed = @(
+    'Flow', 'LostResponse', 'Unsent', 'BranchRestart', 'StatusFailure', 'OwnerReplacement', 'SecondTerminal', 'ConcurrentCancel', 'StaleVersion', 'CashWins', 'CashWrongOwner', 'CashWrongAmounts', 'CashMalformed200', 'CashMalformed409',
+    'CloseEmpty', 'CloseLost', 'CloseUnsent', 'CloseRestart', 'CloseStatusFailure', 'CloseOwnerReplacement', 'CloseDraft', 'CloseSecondTerminal', 'CloseConcurrent', 'CloseOrderWins', 'CloseWinsOrder', 'CloseRequestConflict', 'CloseWrongReceipt', 'CloseUnsentRestart',
+    'MoveFlow', 'MoveLost', 'MoveUnsent', 'MoveRestart', 'MoveOccupied', 'MoveStatusFailure', 'MoveOwnerReplacement', 'MoveWrongReceipt', 'MoveUnsentRestart', 'MoveRequestConflict', 'MoveConcurrent', 'MovePaymentWins', 'MoveDraft', 'MoveDeselect', 'MoveSubset',
+    'PaymentLookup', 'PaymentAbsent', 'PaymentLock', 'PaymentAbsentLock', 'PaymentRetry', 'PaymentRetryLock', 'PaymentJournal', 'PaymentRetryJournal',
+    'OpenStorageAdd', 'OpenReservationTimeout', 'OpenReservationLock', 'OpenPostRecord', 'OpenLookupCleanup', 'OpenPostLock', 'OpenReplayRead', 'OpenCleanupRead', 'OpenLookupLock',
+    'MoveStorageAdd', 'MoveReservationTimeout', 'MoveReservationLock', 'MovePostRecord', 'MoveLookupCleanup', 'MovePostLock', 'MoveReplayRead', 'MoveCleanupRead', 'MoveLookupLock',
+    'CloseStorageAdd', 'CloseReservationTimeout', 'CloseReservationLock', 'ClosePostRecord', 'CloseLookupCleanup', 'ClosePostLock', 'CloseReplayRead', 'CloseCleanupRead', 'CloseLookupLock',
+    'PaymentStorageAdd', 'PaymentReservationTimeout', 'PaymentReservationLock', 'PaymentPostRecord', 'PaymentLookupCleanup', 'PaymentPostLock'
+)
+if (-not $PSBoundParameters.ContainsKey('Cases')) { $Cases = $allowed }
 if (-not $Cases.Count -or @($Cases | Where-Object { $_ -cnotin $allowed }).Count -or
     @($Cases | Select-Object -Unique).Count -ne $Cases.Count) { throw 'Select unique canonical cancellation cases.' }
 if ($ListCases) { $Cases; return }

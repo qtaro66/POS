@@ -64,7 +64,7 @@ pwsh tools/verify.ps1 -Quiet
 | Suite | Cases | Coverage |
 | --- | ---: | --- |
 | CancelBills | 17 | Adds BillLookup, BillAbsent, BillLock, BillAbsentLock, BillRetryPrompt, BillJournal and BillRetryJournal. |
-| [CancelPayment](0241-pc-pos-cancel-payment-browser-cycle.md) | 51 | Adds PaymentLookup, PaymentAbsent, PaymentLock, PaymentAbsentLock, PaymentRetry, PaymentRetryLock, PaymentJournal and PaymentRetryJournal. Includes close-table and cash settlement regressions. |
+| [CancelPayment](0241-pc-pos-cancel-payment-browser-cycle.md) | 84 | Includes PaymentLookup, PaymentAbsent, PaymentLock, PaymentAbsentLock, PaymentRetry, PaymentRetryLock, PaymentJournal and PaymentRetryJournal. The later [table command recovery cases](0337-pc-pos-table-command-recovery.md) add 33 checks of staging, cleanup and lock behavior. |
 | DraftPrices | 32 | Shared ordering storage, basket submission and approval recovery. |
 | PriceOverrides | 12 | Shared adjustment journal and sent item prices. |
 | Discounts | 11 | Shared adjustment journal and discount approvals. |

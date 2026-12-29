@@ -10,16 +10,27 @@ pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeCancelPayment.ps1 -ListCases
 pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeCancelPayment.ps1 -ReportPath .handoff/cancel-payment-final.json
 ```
 
-The default canonical plan is Flow, LostResponse, Unsent, BranchRestart,
+The default plan contains 84 cases. The first 43 are Flow, LostResponse, Unsent, BranchRestart,
 StatusFailure, OwnerReplacement, SecondTerminal, ConcurrentCancel, StaleVersion,
 CashWins, CashWrongOwner, CashWrongAmounts, CashMalformed200, CashMalformed409,
 CloseEmpty, CloseLost, CloseUnsent, CloseRestart, CloseStatusFailure,
 CloseOwnerReplacement, CloseDraft, CloseSecondTerminal, CloseConcurrent,
-CloseOrderWins, CloseWinsOrder, CloseRequestConflict, CloseWrongReceipt and
+CloseOrderWins, CloseWinsOrder, CloseRequestConflict, CloseWrongReceipt,
 CloseUnsentRestart, MoveFlow, MoveLost, MoveUnsent, MoveRestart, MoveOccupied,
 MoveStatusFailure, MoveOwnerReplacement, MoveWrongReceipt, MoveUnsentRestart,
 MoveRequestConflict, MoveConcurrent, MovePaymentWins, MoveDraft, MoveDeselect
 and MoveSubset.
+
+The next eight cover payment cancellation reads. They are PaymentLookup,
+PaymentAbsent, PaymentLock, PaymentAbsentLock, PaymentRetry, PaymentRetryLock,
+PaymentJournal and PaymentRetryJournal. See the [cancellation checks](../architecture/0333-pc-pos-cancellation-read-recovery.md).
+The last 33 cover [table command recovery](../architecture/0337-pc-pos-table-command-recovery.md).
+Open, Move and Close each exercise nine scenarios. Payment exercises six.
+Use `-ListCases` for the ordered manifest. Each new case checks one command
+receipt, one matching audit, one outbox event and no hardware dispatch.
+A cashier recovering a move after unlock starts on the floor and can select
+the destination to inspect the same session.
+
 `-Cases` accepts unique exact case names.
 Empty, unknown, duplicate and noncanonical selections fail before build. A report
 must be a fresh JSON path below .handoff with no parent directory links. Build
@@ -102,8 +113,8 @@ explicit retry with another GET and original bytes. Each case then opens a new
 session on the same physical table and replays the old close, proving the new
 session stays Ordering with no duplicate close event.
 
-The extended close-table matrix adds ten cases; with fifteen ChangeTable cases,
-the combined default suite contains 43 canonical cases:
+The following ten extended closure cases and fifteen ChangeTable cases
+belong to the first group of 43.
 
 | Case | Fault or boundary | Required outcome |
 | --- | --- | --- |

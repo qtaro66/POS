@@ -4,15 +4,21 @@ import { sameCommand, type CommandJournal } from './commandJournal.ts'
 
 type Client = ReturnType<typeof createOrderingClient>
 type Target = string | CommandSnapshot
+export class SavedCommandMismatch extends Error {}
 export interface RecoveryOutcome<T> { readonly result: T; readonly recoveryRecorded: boolean }
 
 /** Explicit calls only. Construction, reload and listing never send a mutation. */
 export function createCommandRecovery(client: Client, journal: CommandJournal) {
   async function load(target: Target) {
     const saved = await journal.load(client.scope, typeof target === 'string' ? target : target.requestId)
-    if (saved && typeof target !== 'string' && !sameCommand(saved.command, target)) throw new Error('Saved command changed.')
-    if (!saved) throw new Error('Command recovery entry is missing.')
+    if (saved && typeof target !== 'string' && !sameCommand(saved.command, target)) throw new SavedCommandMismatch('Saved command changed.')
+    if (!saved) throw new SavedCommandMismatch('Command recovery entry is missing.')
     return saved
+  }
+  async function requirePending(command: CommandSnapshot, signal?: AbortSignal) {
+    const latest = await boundedRead(signal, () => load(command))
+    signal?.throwIfAborted()
+    if (latest.state !== 'pending') throw new Error('Command already resolved.')
   }
   async function record<T extends CommandResult | CommandQueryResult>(command: CommandSnapshot, result: T): Promise<RecoveryOutcome<T>> {
     if (result.kind !== 'durable') return { result, recoveryRecorded: true }
@@ -38,18 +44,21 @@ export function createCommandRecovery(client: Client, journal: CommandJournal) {
     const saved = await boundedRead(signal, () => load(target))
     const checked = await lookup(saved.command, signal)
     // An absence can authorize an explicit replay only while the displayed command is still pending.
-    if (typeof target !== 'string' && checked.result.kind === 'noDurableResult') {
-      const latest = await boundedRead(signal, () => load(target))
-      if (saved.state !== 'pending' || latest.state !== 'pending') throw new Error('Command already resolved.')
+    if (checked.result.kind === 'noDurableResult' && (typeof target !== 'string' || saved.command.action !== 'SubmitOrder')) {
+      if (saved.state !== 'pending') throw new Error('Command already resolved.')
+      await requirePending(saved.command, signal)
     }
     return { saved, checked }
   }
   return {
     list: () => journal.list(client.scope),
-    async send(command: PreparedCommand, signal?: AbortSignal, startSignal?: AbortSignal): Promise<RecoveryOutcome<CommandResult>> {
+    async send(command: PreparedCommand, signal?: AbortSignal, startSignal = signal): Promise<RecoveryOutcome<CommandResult>> {
+      startSignal?.throwIfAborted()
       const snapshot = client.snapshot(command)
       // Commit the request before any network operation. Never overwrite an existing ID.
       if (!await journal.add(snapshot)) throw new Error('Command already journaled; recover or explicitly retry it.')
+      // A second tab can change the committed row before dispatch. The basket has its own staging transaction.
+      if (snapshot.action !== 'SubmitOrder') await requirePending(snapshot, startSignal)
       startSignal?.throwIfAborted()
       return record(snapshot, await client.execute(command, signal))
     },

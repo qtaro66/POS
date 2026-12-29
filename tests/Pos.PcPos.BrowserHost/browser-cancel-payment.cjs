@@ -10,6 +10,7 @@ const { randomUUID } = require('node:crypto')
 const { chromium } = require('playwright')
 const closeAcceptance = require('./browser-close-acceptance.cjs')
 const changeTable = require('./browser-change-table.cjs')
+const tableCommands = require('./browser-table-command-recovery.cjs')
 
 async function run(dist, scenario) {
   const readCase = paymentCases.includes(scenario)
@@ -20,7 +21,8 @@ async function run(dist, scenario) {
   const closeCase = ['CloseEmpty', 'CloseLost', 'CloseUnsent', 'CloseRestart'].includes(scenario)
   const extendedCloseCase = closeAcceptance.cases.includes(scenario)
   const moveCase = changeTable.cases.includes(scenario)
-  assert.ok(scenario === 'Flow' || recoveryCase || terminalCase || cashFaultCase || closeCase || extendedCloseCase || moveCase)
+  const commandCase = tableCommands.cases.includes(scenario)
+  assert.ok(commandCase || scenario === 'Flow' || recoveryCase || terminalCase || cashFaultCase || closeCase || extendedCloseCase || moveCase)
   const result = { Case: scenario, State: 'Failed', Phase: 'startup', Assertions: 0, EdgeVersion: null }
   const id = randomUUID().replaceAll('-', ''), directory = join(tmpdir(), 'pc-pos-browser-' + id)
   const origin = 'https://127.0.0.1:17443', pattern = '**/tables/cancel-payment-request'
@@ -106,6 +108,12 @@ async function run(dist, scenario) {
     await page.getByLabel('ยืนยัน PIN').fill(fixture.pin)
     await button('บันทึกกะทดสอบ').click()
     await page.getByText('เปิดกะทดสอบแล้ว', { exact: true }).waitFor()
+    if (commandCase) {
+      await tableCommands.run({ scenario, page, origin, button, result, check, rows, order,
+        resume: () => signIn(fixture.pin), select })
+      check(badCache, []); check(errors, []); check(failed, false)
+      result.State = 'Passed'; result.Phase = 'complete'; return
+    }
     await button('เปิดโต๊ะ Browser table A01').click()
     if (extendedCloseCase || moveCase) {
       await (moveCase ? changeTable : closeAcceptance).run({ scenario, page, browser, fixture, origin, check, rows, replayHeaders, observe, result,
