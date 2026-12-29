@@ -11,8 +11,10 @@ Branch detail/menu; ignore stale responses using epochs and abort signals.
 
 Persist edits before publishing a changed basket. Do not optimistically show
 unsaved lines. Serialize actions within the controller, then rely on the
-store's generation/revision compare-and-swap for other tabs. A write conflict
-retains the last committed view and requires refresh before another edit.
+[store's full basket comparison](0174-pc-pos-transactional-basket-store.md)
+for other tabs. Row edits, removal, price approval and price lookup first check
+that the displayed basket still matches the controller. A local write conflict
+keeps the last committed view and blocks further edits until refresh.
 Basic line normalization and the existing advisory selection checks protect
 new/replaced lines, without inventing a pricing or stock calculation.
 

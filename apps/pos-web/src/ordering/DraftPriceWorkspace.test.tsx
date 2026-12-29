@@ -299,3 +299,14 @@ it.each(['inspect', 'confirm'])('a timed out %s read cannot install a different 
   expect((await h.store.load(scope))?.draftPrices?.[0]?.receipt).toEqual(latest)
   expect(h.calls.filter(call => call.init.method === 'POST')).toHaveLength(writes)
 })
+
+it('ignores an old price lookup when the displayed line differs at the same revision', async () => {
+  const h = harness()
+  await invalidHead(h)
+  const current = h.editor.getSnapshot().basket!
+  const previous = { ...current, lines: [{ ...current.lines[0], quantity: current.lines[0].quantity + 1 }] }
+  await h.editor.inspectPriceHead(0, previous)
+  expect(h.calls.filter(call => call.url.includes('/heads/'))).toHaveLength(0)
+  expect(h.editor.getSnapshot().priceHead).toBeNull()
+  expect(await h.store.load(scope)).toEqual(current)
+})

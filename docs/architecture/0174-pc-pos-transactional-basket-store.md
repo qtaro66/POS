@@ -19,12 +19,18 @@ options and comments use the same normalization as prepared SubmitOrder commands
 An editable basket may be empty; line JSON is capped at 64 KiB. A prepared full
 command still must satisfy its own existing 64 KiB body limit.
 
-Save/delete require compare-and-swap against the caller's read basket ID and
-revision, captured before asynchronous work. A recreated basket has a new ID,
-so an old tab cannot overwrite it even if its revision counter starts at 1.
-Reject stale concurrent edits, changing the pinned master version, and edits/deletion
-of a command-bound basket. Origin/device/employee partitioning is data scope,
-not authentication or authorization against another same-origin script.
+Save and delete capture the complete validated basket before asynchronous
+work. A new basket requires an absent record. For an existing basket, compare
+the captured record with the current row inside the write transaction. Include
+scope, basket ID, revision, pinned catalog, line order, quantities, fulfillment,
+options, comments, per-line price approvals and pending commands. Even if an ID
+and revision are reused, a change to any of these fields aborts the write.
+A matching basket with a pending order or price command remains locked.
+
+The same comparison protects [draft edits](0181-pc-pos-draft-option-editing.md)
+and [order submission](0340-pc-pos-basket-submission-recovery.md). It detects
+conflicting local state. Branch still authenticates requests and checks
+permissions. The storage schema and owner keys are unchanged.
 
 Staging validates a prepared SubmitOrder snapshot against the exact saved lines
 and identity. In one read-write transaction, insert its journal entry and bind

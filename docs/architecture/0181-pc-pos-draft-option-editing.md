@@ -18,16 +18,20 @@ unconfirmed option selection. It does not undo other committed basket edits.
 
 ## Revision and lifecycle boundaries
 
-An edit captures basketId, revision, row index, sessionMasterDataVersion and the
-original line. A changed revision, shifted index or refreshed menu invalidates
-the editor. Confirmation is disabled with an explicit reopen message. There is
-no automatic reset/rebase of unsaved options onto newer state.
+An edit captures the displayed basket and the row index. Read the original
+line from that snapshot. A changed basket or refreshed menu invalidates the
+selection, including when the ID and revision still match. The controller
+checks the original target again at confirmation. The
+[storage transaction](0174-pc-pos-transactional-basket-store.md) compares
+the saved row before writing so a concurrent change survives.
 
-createBasketEditor.replaceLine accepts an optional expected basket-version token.
-It rejects stale/different tokens before persisting. The existing save operation
-then uses IndexedDB compare-and-swap to protect against an external tab writing
-between the in-memory check and durable save. A failed save retains the committed
-basket and existing refresh-required error. No business event, schema or database
+If saving fails, refresh the basket, cancel the stale selection and open the
+intended row again. Review the current quantity, fulfillment, notes, options
+and approved price before confirming. Only the choices made in the reopened
+editor are applied. The conflict itself sends no order or approval request.
+The option editing component test covers this recovery using an isolated
+IndexedDB fixture. Store tests also move an approval between identical rows
+and reuse revisions across employees and sessions. No business event, schema or database
 migration is added.
 
 While customization is open, new SubmitOrder is disabled to avoid sending the
