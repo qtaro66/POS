@@ -46,13 +46,14 @@ export function createRecoveryController(port: RecoveryReadPort, now = () => new
       finally { if (listing === owner) listing = undefined }
     },
     async check(requestId: string) {
-      if (state.phase !== 'ready' || !state.rows.some(row => row.entry.command.requestId === requestId)) return
+      const displayed = state.rows.find(row => row.entry.command.requestId === requestId)
+      if (state.phase !== 'ready' || !displayed) return
       const current = epoch, abort = new AbortController()
       checks.get(requestId)?.abort(); checks.set(requestId, abort)
       const replace = (patch: Omit<RecoveryRow, 'entry'>) => update({ ...state, rows: state.rows.map(row => row.entry.command.requestId === requestId ? { entry: row.entry, ...patch } : row) })
       replace({ phase: 'checking' })
       try {
-        const outcome = await boundedRead(abort.signal, signal => port.recover(requestId, signal))
+        const outcome = await boundedRead(abort.signal, signal => port.recover(displayed.entry.command, signal))
         if (current !== epoch || abort.signal.aborted) return
         replace({ phase: outcome.result.kind === 'unavailable' ? 'unavailable' : 'checked', outcome, checkedAt: now().toISOString() })
       } catch {

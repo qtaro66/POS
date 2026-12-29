@@ -15,12 +15,15 @@ const key = (command: CommandScope & { requestId: string }) => [...scopeKey(comm
 export const sameCommand = (left: CommandSnapshot, right: CommandSnapshot) => JSON.stringify(left) === JSON.stringify(right)
 
 export function readJournalEntry(value: unknown): JournalEntry {
-  if (!value || typeof value !== 'object' || !('command' in value) || !('state' in value) || (value.state !== 'pending' && value.state !== 'resolved')) throw new Error('Invalid command journal entry.')
+  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 2 ||
+    !('command' in value) || !('state' in value) || (value.state !== 'pending' && value.state !== 'resolved')) {
+    throw new Error('Invalid command journal entry.')
+  }
   return { command: validateCommandSnapshot(value.command), state: value.state }
 }
 
 /** Frozen command requests contain no credentials or financial authority. Basket receipts have their own validated format. */
-export function createCommandJournal(factory: IDBFactory | undefined = globalThis.indexedDB): CommandJournal {
+export function createCommandJournal(factory?: IDBFactory): CommandJournal {
   const transact = createOrderingDatabase(factory)
   function transaction<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore, result: (value: T) => void) => void, includeBaskets = false) {
     return transact<T>(includeBaskets ? [commandsStore, basketsStore] : [commandsStore], mode, (tx, result) => work(tx.objectStore(commandsStore), result))

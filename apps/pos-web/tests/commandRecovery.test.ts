@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { IDBFactory } from 'fake-indexeddb'
-import { createOrderingClient, validateCommandSnapshot } from '../src/api/orderingClient.ts'
-import { createCommandJournal } from '../src/ordering/commandJournal.ts'
+import { createOrderingClient, validateCommandSnapshot, type PreparedCommand } from '../src/api/orderingClient.ts'
+import { createRecoveryController } from '../src/ordering/recoveryController.ts'
+import { createCommandJournal, readJournalEntry } from '../src/ordering/commandJournal.ts'
 import { createCommandRecovery } from '../src/ordering/commandRecovery.ts'
 
 const session = { serviceOrigin: 'https://branch.example.test', branchId: 'BRANCH-01', deviceId: 'DEVICE-01', employeeId: 'EMP-01', deviceCredential: 'v1.aaaa', employeeSessionToken: 'v1.bbbb' }
@@ -314,4 +315,100 @@ test('the payment retry owner can retire the final journal read before a late co
   await assert.rejects(recovery.retry(original, undefined, owner.signal), { name: 'AbortError' })
   assert.deepEqual(h.calls.map(call => call.init.method), ['GET'])
   assert.deepEqual(await recovery.list(), [{ command: original, state: 'pending' }])
+})
+
+const tableCommands = [
+  ['open', (client, changed) => client.prepareOpenTable(changed ? 'B02' : 'A01', 'PROPOSED')],
+  ['move', (client, changed) => client.prepareChangeTable('SESSION-01', 2, 'B01', 'Move', [{ orderLineId: 'LINE-1', quantity: changed ? 0 : 1 }])],
+  ['close', (client, changed) => client.prepareCloseTable('SESSION-01', 2, changed ? 'Different reason' : 'Empty')],
+  ['cancel payment', (client, changed) => client.prepareCancelPaymentRequest('SESSION-01', changed ? 9 : 2)],
+] as const satisfies readonly (readonly [string, (client: ReturnType<typeof createOrderingClient>, changed: boolean) => PreparedCommand])[]
+
+for (const [name, prepare] of tableCommands) {
+  for (const change of ['missing', 'resolved', 'replaced', 'unreadable']) {
+    test(name + ' refuses a first POST if the committed reservation is ' + change, async () => {
+      const h = harness(), other = harness(), store = createCommandJournal(new IDBFactory())
+      const original = prepare(h.client, false), expected = h.client.snapshot(original)
+      const replacement = other.client.snapshot(prepare(other.client, true))
+      const recovery = createCommandRecovery(h.client, {
+        ...store,
+        async load(scope, id) {
+          assert.deepEqual(await store.load(scope, id), { command: expected, state: 'pending' })
+          if (change === 'unreadable') throw new Error('local read unavailable')
+          await store.resolve(expected)
+          if (change !== 'resolved') await store.finalize(expected)
+          if (change === 'replaced') await store.add(replacement)
+          return store.load(scope, id)
+        },
+      })
+      await assert.rejects(recovery.send(original))
+      assert.deepEqual(h.calls, [])
+      assert.deepEqual(await store.list(h.client.scope), change === 'missing' ? [] : [{
+        command: change === 'replaced' ? replacement : expected, state: change === 'resolved' ? 'resolved' : 'pending',
+      }])
+    })
+  }
+
+  test(name + ' stops after the saved record read if the initiating view left', async () => {
+    const h = harness(), store = createCommandJournal(new IDBFactory()), view = new AbortController()
+    const original = prepare(h.client, false)
+    const recovery = createCommandRecovery(h.client, {
+      ...store,
+      async load(scope, id) {
+        const entry = await store.load(scope, id)
+        view.abort()
+        return entry
+      },
+    })
+    await assert.rejects(recovery.send(original, undefined, view.signal), { name: 'AbortError' })
+    assert.deepEqual(await recovery.list(), [{ command: h.client.snapshot(original), state: 'pending' }])
+    assert.deepEqual(h.calls, [])
+  })
+
+  test(name + ' checks the original bytes again after a missing GET even for a request-ID retry', async () => {
+    const h = harness([missing()]), store = createCommandJournal(new IDBFactory()), other = harness()
+    const original = h.client.snapshot(prepare(h.client, false)), replacement = other.client.snapshot(prepare(other.client, true))
+    await store.add(original)
+    let reads = 0
+    const recovery = createCommandRecovery(h.client, {
+      ...store,
+      async load(scope, id) {
+        if (++reads === 2) {
+          await store.resolve(original)
+          await store.finalize(original)
+          await store.add(replacement)
+        }
+        return store.load(scope, id)
+      },
+    })
+    await assert.rejects(recovery.retry(original.requestId), /changed/)
+    assert.deepEqual(h.calls.map(call => call.init.method), ['GET'])
+    assert.deepEqual(await store.list(h.client.scope), [{ command: replacement, state: 'pending' }])
+  })
+}
+
+test('the recovery panel verifies the command it displayed even if another tab reuses the ID', async () => {
+  const first = harness(), other = harness(), store = createCommandJournal(new IDBFactory())
+  const original = first.client.snapshot(first.client.prepareOpenTable('A01', 'PROPOSED'))
+  const replacement = other.client.snapshot(other.client.prepareOpenTable('A02', 'PROPOSED'))
+  await store.add(original)
+  const panel = createRecoveryController(createCommandRecovery(first.client, store))
+  await panel.refresh()
+  await store.resolve(original)
+  await store.finalize(original)
+  await store.add(replacement)
+  await panel.check(original.requestId)
+  assert.equal(panel.getSnapshot().rows[0].phase, 'unavailable')
+  assert.deepEqual(first.calls, [])
+  assert.deepEqual(await store.list(first.client.scope), [{ command: replacement, state: 'pending' }])
+})
+
+test('a damaged command wrapper never authorizes a new table command', () => {
+  const first = harness()
+  const command = first.client.snapshot(first.client.prepareOpenTable('A01', 'PROPOSED'))
+  const valid = { command, state: 'pending' }
+  assert.deepEqual(readJournalEntry(valid), valid)
+  for (const row of [{ ...valid, other: true }, { command }, { ...valid, state: 'unconfirmed' }, [valid]]) {
+    assert.throws(() => readJournalEntry(row))
+  }
 })

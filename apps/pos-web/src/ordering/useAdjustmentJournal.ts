@@ -4,10 +4,15 @@ import { boundedRead } from '../shell/systemReadDeadline.ts'
 import type { OrderingEntryPort } from './OrderEntryWorkspace.tsx'
 
 /** A new authenticated client must discard the old prompt even for the same employee. */
-export function useAdjustmentFormKey({ client, factory }: OrderingEntryPort, detail: SessionDetail | null) {
+export function useOrderingOwnerKey({ client, factory }: OrderingEntryPort) {
   const [owner, setOwner] = useState({ client, factory, revision: 0 })
   if (owner.client !== client || owner.factory !== factory) setOwner({ client, factory, revision: owner.revision + 1 })
-  return JSON.stringify([owner.revision, detail?.session.tableSessionId, detail?.session.tableVersion, detail?.session.status])
+  return owner.revision
+}
+
+export function useAdjustmentFormKey(port: OrderingEntryPort, detail: SessionDetail | null) {
+  const owner = useOrderingOwnerKey(port)
+  return JSON.stringify([owner, detail?.session.tableSessionId, detail?.session.tableVersion, detail?.session.status])
 }
 
 type Journal<T> = { load: () => Promise<T | null>; add: (command: T) => Promise<void>; clear: (id: string, expected?: T) => Promise<void> }

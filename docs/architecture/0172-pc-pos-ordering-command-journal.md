@@ -1,5 +1,8 @@
 # PC POS durable ordering command journal
 
+For the current operator workflow, see [table command recovery](0337-pc-pos-table-command-recovery.md).
+This decision describes the original storage and coordinator boundary.
+
 Before enabling mutation controls, preserve request identity across browser
 reloads and lost responses. Branch deduplicates by branch/request ID, so generating
 a replacement ID for an uncertain basket can create another order.

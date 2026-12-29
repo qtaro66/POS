@@ -3,14 +3,16 @@ export const commandsStore = 'commands'
 export const basketsStore = 'baskets'
 
 /** Local schema 2 adds baskets without modifying schema-1 command records. */
-export function createOrderingDatabase(factory: IDBFactory | undefined = globalThis.indexedDB) {
+export function createOrderingDatabase(factory?: IDBFactory) {
   // Share only a usable connection. A stalled open must not trap an explicit reread.
   let database: IDBDatabase | undefined
   function open(): Promise<IDBDatabase> {
-    if (!factory) return Promise.reject(new Error('Ordering recovery storage is unavailable.'))
     if (database) return Promise.resolve(database)
     return new Promise((resolve, reject) => {
-      const request = factory.open(orderingDatabaseName, 2)
+      // The getter itself can throw. A failed open must not prevent an explicit reread.
+      const storage = factory ?? globalThis.indexedDB
+      if (!storage) throw new Error('Ordering recovery storage is unavailable.')
+      const request = storage.open(orderingDatabaseName, 2)
       let settled = false
       request.onupgradeneeded = () => {
         const db = request.result

@@ -16,7 +16,7 @@ export function CancelPaymentActions(props: Props) {
 
 function PaymentCancellation({ port, detail, refresh, children }: Props) {
   const { client } = port
-  const { recovery, entries, loaded, failed, reload, signal, remember, forget } = useTableCommands(port, 'CancelPaymentRequest')
+  const { send, check, finalize, entries, loaded, failed, reload, signal, forget } = useTableCommands(port, 'CancelPaymentRequest')
   const [confirm, setConfirm] = useState(false)
   const [retryAllowed, setRetryAllowed] = useState(false)
   const [settled, setSettled] = useState<{ id: string; message: string }>()
@@ -37,12 +37,11 @@ function PaymentCancellation({ port, detail, refresh, children }: Props) {
     try {
       if (mode === 'send') {
         const command = client.prepareCancelPaymentRequest(sessionId, detail.session.tableVersion)
-        const original = remember(command)
         setConfirm(false)
-        const outcome = await recovery.send(command, undefined, signal)
+        const { original, outcome } = await send(command)
         if (!signal.aborted) await apply(original, outcome, signal)
       } else if (pending) {
-        const outcome = mode === 'check' ? await recovery.recover(pending.command) : await recovery.retry(pending.command)
+        const outcome = await check(pending.command, mode === 'retry')
         if (!signal.aborted) await apply(pending.command, outcome, signal)
       }
     } catch {
@@ -53,15 +52,15 @@ function PaymentCancellation({ port, detail, refresh, children }: Props) {
     }
   }
 
-  async function apply(original: CommandSnapshot, outcome: Awaited<ReturnType<typeof recovery.retry>>, owner: AbortSignal) {
+  async function apply(original: CommandSnapshot, outcome: Awaited<ReturnType<typeof check>>, owner: AbortSignal) {
     if (outcome.result.kind === 'durable') {
       const accepted = outcome.result.response.result.status === 'BranchAccepted'
       setSettled({ id: original.requestId, message: accepted ? 'ยกเลิกคำขอชำระเงินแล้ว' : 'Branch ไม่รับคำขอ กรุณาตรวจสถานะโต๊ะล่าสุด' })
       if (!outcome.recoveryRecorded) { setMessage(localWarning); return }
-      try { await recovery.finalize(original) }
+      try { await finalize(original) }
       catch { if (!owner.aborted) setMessage(localWarning); return }
       if (owner.aborted) return
-      forget(original.requestId)
+      forget(original)
       try { refresh() } catch { setMessage('อ่านข้อมูลโต๊ะล่าสุดไม่ได้ กรุณารีเฟรชข้อมูล') }
     } else if (outcome.result.kind === 'noDurableResult' && pending?.state === 'pending' && settled?.id !== original.requestId) {
       setMessage('ยังไม่พบผลที่ Branch ส่งคำขอเดิมซ้ำได้โดยกดยืนยัน')
@@ -71,7 +70,7 @@ function PaymentCancellation({ port, detail, refresh, children }: Props) {
 
   return <section aria-label="จัดการคำขอชำระเงิน" aria-busy={busy || !loaded && !failed}>
     {failed && <><p role="alert">อ่านคำขอยกเลิกการชำระในเครื่องไม่ได้ ยังทำรายการชำระเงินไม่ได้</p>
-      <button onClick={reload}>อ่านคำขอยกเลิกการชำระอีกครั้ง</button></>}
+      <button onClick={() => { setMessage(''); reload() }}>อ่านคำขอยกเลิกการชำระอีกครั้ง</button></>}
     {loaded && !busy && !pending && !confirm && !settled && children}
     {loaded && !pending && !settled && detail.session.status === 'PaymentPending' && (confirm ? <>
       <p>ยกเลิกคำขอชำระเงินเพื่อกลับไปสั่งอาหารต่อ?</p>
