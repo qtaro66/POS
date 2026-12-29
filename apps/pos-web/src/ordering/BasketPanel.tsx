@@ -1,8 +1,9 @@
-import { useEffect, useId, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useId, useMemo, useRef, useSyncExternalStore } from 'react'
 import type { BasketRecord } from './basketStore.ts'
 import { canEditBasket, type createBasketEditor } from './basketEditor.ts'
 import type { MenuItem, OrderLine } from '../api/orderingContracts.ts'
 import { basketPanelStrings as s, editorIssueLabels, submissionBlockLabels } from './basketPanelStrings.ts'
+import { basketSelectionMessages } from './basketSelectionMessages.ts'
 import './BasketPanel.css'
 import { DraftPriceLineControls, DraftPriceRecovery } from './DraftPriceControls.tsx'
 
@@ -36,6 +37,12 @@ export function BasketPanel({ controller, onEditLine, editing = false }: {
   const status = outcome?.kind === 'durable' ? outcome.response.result.status === 'BranchAccepted' ? s.accepted : s.rejected
     : outcome?.kind === 'pending' ? s.pending : outcome?.kind === 'blocked' ? submissionBlockLabels[outcome.reason] : null
   const menu = state.menu && (!state.basket || state.menu.masterDataVersion === state.basket.sessionMasterDataVersion) ? state.menu : null
+  const messages = useMemo(() => basketSelectionMessages(state, menu), [state, menu])
+  const lineList = useRef<HTMLDivElement>(null)
+  const summary = messages.size > 0 && <button type="button" className="basket-issue-summary"
+    onClick={() => lineList.current?.querySelector<HTMLElement>('.basket-line-issue')?.focus()}>
+    ตรวจรายการที่ต้องแก้ {messages.size} รายการ
+  </button>
   const items = new Map(menu?.items.map(item => [item.sellableItemId, item]) ?? [])
   return <section className="basket-panel" aria-labelledby={headingId} aria-busy={busy}>
     <header className="basket-heading"><div><h2 id={headingId}>{s.title} ({unreadable ? '—' : lines.length})</h2>{state.detail && <p>โต๊ะ: {state.detail.session.tableId}</p>}</div>
@@ -49,8 +56,10 @@ export function BasketPanel({ controller, onEditLine, editing = false }: {
     <DraftPriceRecovery controller={controller} state={state} />
     {status && <div ref={result} className={`basket-result ${outcome?.kind === 'durable' ? outcome.response.result.status === 'BranchAccepted' ? 'accepted' : 'rejected' : ''}`} tabIndex={-1} role="status"><strong>{status}</strong>
       {outcome?.kind === 'durable' && <><p>Request ID: {outcome.requestId}</p>{!outcome.localApplied && <p>{s.localWarning}</p>}</>}
-      {(outcome?.kind === 'blocked' || outcome?.kind === 'pending' && unreadable) && outcome.requestId && <p>Request ID: {outcome.requestId}</p>}</div>}
-    <div className="basket-lines" role="region" aria-label="รายการในตะกร้า" tabIndex={0}>
+      {(outcome?.kind === 'blocked' || outcome?.kind === 'pending' && unreadable) && outcome.requestId && <p>Request ID: {outcome.requestId}</p>}
+      {summary}</div>}
+    <div className="basket-lines" ref={lineList} role="region" aria-label="รายการในตะกร้า" tabIndex={0}>
+      {!status && summary}
       {state.phase === 'ready' && !unreadable && !lines.length && <p className="basket-empty">{s.empty}</p>}
       {(['DineIn', 'Takeaway'] as const).map(type => {
         const matching = lines.map((line, index) => ({ line, index })).filter(row => row.line.fulfillmentType === type)
@@ -58,6 +67,7 @@ export function BasketPanel({ controller, onEditLine, editing = false }: {
         return <section key={type} aria-label={type === 'DineIn' ? s.dineIn : s.takeaway}><h3>{type === 'DineIn' ? s.dineIn : s.takeaway}</h3>
           {matching.map(({ line, index }) => {
             const item = items.get(line.sellableItemId), name = item?.displayName ?? line.sellableItemId
+            const problems = messages.get(index)
             const replace = async (next: OrderLine, target?: HTMLElement) => {
               const saved = await controller.replaceLine(index, next, state.basket!)
               if (saved && target?.isConnected && document.activeElement === document.body) target.focus()
@@ -65,6 +75,10 @@ export function BasketPanel({ controller, onEditLine, editing = false }: {
             }
             return <article className="basket-line" key={`${state.basket!.basketId}:${index}`} aria-label={`รายการ ${index + 1}: ${name}`}>
               <div className="basket-line-title"><strong>{name}</strong><span>{type === 'DineIn' ? s.dineIn : s.takeaway}</span></div>
+              {problems && <div className="basket-line-issue" tabIndex={-1} role="group" aria-label={`ตรวจรายการ ${index + 1} ${name}`}>
+                <strong>รายการ {index + 1} · {outcome?.kind === 'durable' ? 'สาขาปฏิเสธ' : 'ตรวจสอบก่อนส่ง'}</strong>
+                <ul>{[...problems].map(message => <li key={message}>{message}</li>)}</ul>
+              </div>}
               <p className="basket-unit">{s.unitPrice}: {state.basket?.draftPrices?.[index]?.receipt ? money.format(state.basket.draftPrices[index]!.receipt!.effectiveUnitPrice) : item?.unitPrice == null ? '—' : money.format(item.unitPrice)} บาท</p>
               {line.options?.map((option, optionIndex) => {
                 const value: MenuItem | undefined = item?.optionGroups.find(group => group.optionGroupId === option.optionGroupId)?.options.find(value => value.sellableItemId === option.sellableItemId)

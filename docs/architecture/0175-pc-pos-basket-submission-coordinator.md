@@ -14,6 +14,9 @@ duplicate selection, repeated quantity and summed group cardinality rules.
 Accept zero prices, do not reprice, and do not consult stock quantities. Enforce
 the existing v1 signed 32-bit quantity wire fields. Branch still decides against
 its own current state and catalog when it commits the whole batch.
+Return [line feedback](0341-pc-pos-basket-selection-feedback.md) from the
+fresh menu check and from a validated catalog rejection. A status lookup
+uses the same mapping as a direct response.
 
 Only after successful checks, prepare one immutable command and atomically stage
 it with the basket. Query Branch before POST. A bound basket returns the original

@@ -22,7 +22,7 @@ export function createOrderingPreview(options: { factory?: IDBFactory; employeeI
     { sellableItemId: 'DEMO-WATER', kind: 'Item', displayName: 'น้ำเปล่า', unitPrice: 20, availability, optionGroups: [] },
     { sellableItemId: 'DEMO-CRAB', kind: 'Item', displayName: 'ข้าวผัดปู', unitPrice: 200, availability: { ...availability, soldOut: true }, optionGroups: [] },
   ] }
-  const state = { menu, locked: false, failReads: false, postBehavior: 'accept' as 'accept' | 'lostAfterAccept' | 'unavailable' | 'reject', postedBodies: [] as string[], detailReads: 0 }
+  const state = { menu, locked: false, failReads: false, postBehavior: 'accept' as 'accept' | 'lostAfterAccept' | 'unavailable' | 'reject' | 'lostAfterReject', rejectionDetails: null as unknown, postedBodies: [] as string[], detailReads: 0 }
   const receipts = new Map<string, CommandResponse>(), batches: AcceptedBatch[] = []
   const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
   const detail = () => {
@@ -47,8 +47,8 @@ export function createOrderingPreview(options: { factory?: IDBFactory; employeeI
         state.postedBodies.push(body)
         if (state.postBehavior === 'unavailable') return reply(null, 503)
         if (!receipts.has(requestId)) {
-          const rejected = state.postBehavior === 'reject'
-          const receipt: CommandResponse = { result: { schemaVersion: 1, requestId, status: rejected ? 'Rejected' : 'BranchAccepted', tableSessionId: scope.tableSessionId, tableSessionStatus: 'Ordering', tableVersion: batches.length + 2, branchSequence: batches.length + 1, serverReceivedAt: '2026-11-01T09:30:00Z', errorCode: rejected ? 'CatalogValidationFailed' : null }, validationDetails: null }
+          const rejected = state.postBehavior === 'reject' || state.postBehavior === 'lostAfterReject'
+          const receipt: CommandResponse = { result: { schemaVersion: 1, requestId, status: rejected ? 'Rejected' : 'BranchAccepted', tableSessionId: scope.tableSessionId, tableSessionStatus: 'Ordering', tableVersion: batches.length + 2, branchSequence: batches.length + 1, serverReceivedAt: '2026-11-01T09:30:00Z', errorCode: rejected ? 'CatalogValidationFailed' : null }, validationDetails: rejected ? state.rejectionDetails : null }
           receipts.set(requestId, receipt)
           if (!rejected) {
             const lines: AcceptedLine[] = command.lines.map((line: OrderLine, index: number) => {
@@ -64,7 +64,7 @@ export function createOrderingPreview(options: { factory?: IDBFactory; employeeI
             batches.push({ orderBatchId: `DEMO-BATCH-${batches.length + 1}`, requestId, branchSequence: batches.length + 1, serverReceivedAt: '2026-11-01T09:30:00Z', acceptanceStatus: 'BranchAccepted', lines, activeGrossAmount: amount, activeLineDiscountAmount: 0, activeItemNetAmount: amount })
           }
         }
-        if (state.postBehavior === 'lostAfterAccept') throw new Error('Synthetic lost acknowledgement')
+        if (state.postBehavior === 'lostAfterAccept' || state.postBehavior === 'lostAfterReject') throw new Error('Synthetic lost acknowledgement')
         const receipt = receipts.get(requestId)!
         return reply(receipt, receipt.result.status === 'Rejected' ? 409 : 200)
       }

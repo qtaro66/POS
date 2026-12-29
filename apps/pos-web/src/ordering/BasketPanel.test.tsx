@@ -162,3 +162,19 @@ describe('persistent PC basket panel', () => {
     expect(screen.queryByText('185.00 บาท')).toBeNull()
   })
 })
+
+for (const change of ['quantity', 'employee', 'session', 'revision']) {
+  it('does not attach selection feedback to a basket with different ' + change, async () => {
+    const fixture = await createBasketPreview()
+    await fixture.controller.refresh()
+    const state = fixture.controller.getSnapshot(), basket = state.basket!
+    const original = { ...basket, ...(change === 'quantity' ? { lines: [{ ...basket.lines[0], quantity: 8 }, ...basket.lines.slice(1)] }
+      : change === 'employee' ? { employeeId: 'OTHER' } : change === 'session' ? { tableSessionId: 'OTHER' } : { revision: basket.revision + 1 }) }
+    const snapshot: BasketEditorState = { ...state, issue: 'refreshRequired', outcome: {
+      kind: 'blocked', reason: 'selectionUnavailable', feedback: { basket: original, issues: [{ lineIndex: 0, reason: 'soldOut' }] },
+    } }
+    render(<BasketPanel controller={{ ...fixture.controller, getSnapshot: () => snapshot, subscribe: () => () => {}, refresh: async () => {} }} />)
+    expect(screen.getByRole('article', { name: /ข้าวผัดกุ้ง/ })).toBeTruthy()
+    expect(screen.queryByText(/หมดแล้ว|ตรวจรายการที่ต้องแก้/)).toBeNull()
+  })
+}

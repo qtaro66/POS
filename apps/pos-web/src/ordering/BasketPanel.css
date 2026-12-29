@@ -35,3 +35,8 @@
 .basket-result.rejected { background: #fff1f3; color: #912437; }
 .basket-result:focus-visible,.basket-lines:focus-visible { outline: 3px solid #007d93; outline-offset: -3px; }
 .basket-preview { max-width: 720px; height: calc(100svh - 100px); padding: 16px; margin: auto; }
+
+.basket-panel .basket-issue-summary { margin-top: 6px; font-weight: 600; background: white; border-color: #b85542; color: #862c20; }
+.basket-line-issue { padding: 8px 12px; border-inline-start: 4px solid #bb4728; background: #fff2ea; color: #812b1b; font-size: 14px; overflow-wrap: anywhere; }
+.basket-line-issue ul { padding-inline-start: 20px; margin: 4px 0 0; }
+.basket-line-issue:focus { outline: 3px solid #007d93; outline-offset: 2px; }

@@ -79,7 +79,9 @@ test('zero frozen prices remain sellable, but quantities must fit the v1 integer
   free.state.menu = { ...free.state.menu, items: [{ ...item, unitPrice: 0, optionGroups: item.optionGroups.map(group => ({ ...group, options: group.options.map(option => ({ ...option, unitPrice: 0 })) })) }] }
   assert.equal((await free.service.submit(scope.tableSessionId, draft)).kind, 'durable')
   const huge = harness(), oversized = await huge.save([{ ...line, quantity: 2_147_483_648 }])
-  assert.deepEqual(await huge.service.submit(scope.tableSessionId, oversized), { kind: 'blocked', reason: 'invalidSelection' })
+  assert.deepEqual(await huge.service.submit(scope.tableSessionId, oversized), {
+    kind: 'blocked', reason: 'invalidSelection', feedback: { basket: oversized, issues: [{ lineIndex: 0, reason: 'quantity' }] },
+  })
   assert.equal(huge.generated(), 0)
 })
 
@@ -105,33 +107,38 @@ for (const status of ['PaymentPending', 'PaymentInProgress', 'PartiallyPaid'] as
   })
 }
 
-for (const [name, change, expected] of [
+for (const [name, change, expected, reason] of [
   ['changed version', (m: SessionMenu) => ({ ...m, masterDataVersion: 'NEW-MASTER' }), 'catalogChanged'],
-  ['sold out parent', (m: SessionMenu) => ({ ...m, items: m.items.map(i => ({ ...i, availability: { ...i.availability, soldOut: true } })) }), 'selectionUnavailable'],
-  ['missing current price', (m: SessionMenu) => ({ ...m, items: m.items.map(i => ({ ...i, availability: { ...i.availability, hasCurrentPrice: false } })) }), 'selectionUnavailable'],
-  ['removed item', (m: SessionMenu) => ({ ...m, items: [] }), 'selectionUnavailable'],
+  ['sold out parent', (m: SessionMenu) => ({ ...m, items: m.items.map(i => ({ ...i, availability: { ...i.availability, soldOut: true } })) }), 'selectionUnavailable', 'soldOut'],
+  ['missing current price', (m: SessionMenu) => ({ ...m, items: m.items.map(i => ({ ...i, availability: { ...i.availability, hasCurrentPrice: false } })) }), 'selectionUnavailable', 'price'],
+  ['removed item', (m: SessionMenu) => ({ ...m, items: [] }), 'selectionUnavailable', 'unavailable'],
 ] as const) {
   test(`${name} preserves the basket without staging or sending`, async () => {
     const h = harness(), draft = await h.save()
     h.state.menu = change(h.state.menu)
-    assert.deepEqual(await h.service.submit(scope.tableSessionId, draft), { kind: 'blocked', reason: expected })
+    assert.deepEqual(await h.service.submit(scope.tableSessionId, draft), {
+      kind: 'blocked', reason: expected, ...(reason && { feedback: { basket: draft, issues: [{ lineIndex: 0, reason }] } }),
+    })
     assert.equal(h.generated(), 0)
     assert.equal(posts(h).length, 0)
     assert.deepEqual(await h.journal.list(owner), [])
   })
 }
 
-for (const [name, options, maximum, expected] of [
-  ['duplicate option', [line.options![0], line.options![0]], 4, 'invalidSelection'],
-  ['quantity above per-option maximum', [{ ...line.options![0], quantity: 4 }], 4, 'invalidSelection'],
-  ['quantity above group maximum', [{ ...line.options![0], quantity: 2 }], 1, 'invalidSelection'],
-  ['unknown group', [{ ...line.options![0], optionGroupId: 'UNKNOWN' }], 4, 'invalidSelection'],
+for (const [name, options, maximum, reason] of [
+  ['duplicate option', [line.options![0], line.options![0]], 4, 'duplicate'],
+  ['quantity above per-option maximum', [{ ...line.options![0], quantity: 4 }], 4, 'quantity'],
+  ['quantity above group maximum', [{ ...line.options![0], quantity: 2 }], 1, 'maximum'],
+  ['unknown group', [{ ...line.options![0], optionGroupId: 'UNKNOWN' }], 4, 'missingOption'],
 ] as const) {
   test(`${name} is an advisory local block, not a durable Branch rejection`, async () => {
     const h = harness(), draft = await h.save([{ ...line, options }])
     const item = h.state.menu.items[0]
     h.state.menu = { ...h.state.menu, items: [{ ...item, optionGroups: [{ ...item.optionGroups[0], maxSelections: maximum }] }] }
-    assert.deepEqual(await h.service.submit(scope.tableSessionId, draft), { kind: 'blocked', reason: expected })
+    assert.deepEqual(await h.service.submit(scope.tableSessionId, draft), {
+      kind: 'blocked', reason: 'invalidSelection',
+      feedback: { basket: draft, issues: [{ lineIndex: 0, reason, optionGroupId: options[0].optionGroupId, ...(reason !== 'maximum' && { optionId: 'EGG' }) }] },
+    })
     assert.equal(h.generated(), 0)
     assert.equal(posts(h).length, 0)
   })
@@ -443,6 +450,83 @@ for (const status of ['BranchAccepted', 'Rejected'] as const) {
     if (outcome.kind === 'durable') assert.equal(outcome.localApplied, false)
     assert.deepEqual(await h.baskets.load(scope), next)
     assert.equal((await h.journal.load(owner, h.command.requestId))?.state, 'resolved')
+    assert.equal(posts(h).length, 0)
+  })
+}
+
+const unavailableEgg = { lineSequence: 1, code: 'optionSoldOut', optionGroupId: 'TOP', sellableItemId: 'EGG' }
+const rejectedOrder = (id: string, validationDetails: unknown) => ({
+  ...receipt(id, 'Rejected'), validationDetails,
+})
+
+for (const action of ['submit', 'retry'] as const) {
+  test(action + ' reports each affected line from the fresh menu without posting', async () => {
+    const h = harness()
+    const draft = await h.save([line, { ...line, options: [] }, { ...line, fulfillmentType: 'DineIn' }])
+    const target = action === 'retry'
+      ? await h.baskets.stage(scope, draft, h.client.snapshot(h.client.prepareSubmitOrder(scope.tableSessionId, draft.lines)))
+      : draft
+    Object.assign(h.state.menu.items[0].optionGroups[0].options[0].availability, { soldOut: true })
+    const result = await h.service[action](scope.tableSessionId, target)
+    assert.equal(result.kind, 'blocked')
+    if (result.kind !== 'blocked') throw new Error('Expected a blocked batch')
+    assert.equal(result.reason, 'selectionUnavailable')
+    assert.deepEqual(result.feedback, { basket: target, issues: [0, 2].map(lineIndex => ({
+      lineIndex, reason: 'soldOut', optionGroupId: 'TOP', optionId: 'EGG',
+    })) })
+    assert.equal(posts(h).length, 0)
+    assert.deepEqual(await h.baskets.load(scope), target)
+  })
+}
+
+for (const action of ['submit', 'recover', 'retry'] as const) {
+  test(action + ' binds durable catalog errors to the restored draft and original line order', async () => {
+    const h = harness(), before = await h.save([line, { ...line, fulfillmentType: 'DineIn' }])
+    const target = action === 'submit' ? before
+      : await h.baskets.stage(scope, before, h.client.snapshot(h.client.prepareSubmitOrder(scope.tableSessionId, before.lines)))
+    const rejected = (id: string) => rejectedOrder(id, { schemaVersion: 1, errors: [
+      { lineSequence: 2, code: 'itemSoldOut', sellableItemId: 'F001', optionGroupId: null },
+      unavailableEgg, unavailableEgg, { ...unavailableEgg, code: 'optionQuantityNotAllowed' },
+      { lineSequence: 2, code: 'optionGroupBelowMinimum', optionGroupId: 'TOP', sellableItemId: null },
+    ] })
+    h.state.post = id => json(rejected(id), 409)
+    if (action !== 'submit') h.state.lookup = id => json(rejected(id))
+    const result = await h.service[action](scope.tableSessionId, target)
+    assert.equal(result.kind, 'durable')
+    if (result.kind !== 'durable') throw new Error('Expected a durable receipt')
+    const saved = await h.baskets.load(scope)
+    assert.equal(result.localApplied, true)
+    assert.deepEqual(result.feedback?.basket, saved)
+    assert.deepEqual(result.feedback?.issues, [
+      { lineIndex: 1, reason: 'soldOut' },
+      { lineIndex: 0, reason: 'soldOut', optionGroupId: 'TOP', optionId: 'EGG' },
+      { lineIndex: 0, reason: 'quantity', optionGroupId: 'TOP', optionId: 'EGG' },
+      { lineIndex: 1, reason: 'minimum', optionGroupId: 'TOP' },
+    ])
+    assert.deepEqual(saved?.lines, before.lines)
+    assert.equal(saved?.pendingRequestId, null)
+    assert.equal(posts(h).length, action === 'submit' ? 1 : 0)
+  })
+}
+
+for (const [name, details] of [
+  ['unsupported version', { schemaVersion: 2, errors: [unavailableEgg] }],
+  ['malformed list', { schemaVersion: 1, errors: {} }],
+  ['unrecognized or mismatched targets', { schemaVersion: 1, errors: [
+    null, 'invalid', ...[0, -1, 2, 0.5, '1'].map(lineSequence => ({ ...unavailableEgg, lineSequence })),
+    { ...unavailableEgg, code: 'unknown' }, { ...unavailableEgg, code: 'constructor' },
+    { ...unavailableEgg, optionGroupId: 'OTHER' }, { ...unavailableEgg, sellableItemId: 'OTHER' },
+    { ...unavailableEgg, code: 'itemSoldOut' }, { lineSequence: 1, code: 'itemSoldOut', sellableItemId: 'OTHER' },
+  ] }],
+] as const) {
+  test('durable rejection with ' + name + ' keeps the draft without inventing line guidance', async () => {
+    const h = await pendingFixture()
+    h.state.lookup = id => json(rejectedOrder(id, details))
+    const result = await h.service.recover(scope.tableSessionId, h.bound)
+    if (result.kind !== 'durable') throw new Error('Lost durable receipt')
+    assert.equal(result.feedback, undefined)
+    assert.equal(result.localApplied, true)
+    assert.equal((await h.baskets.load(scope))?.pendingRequestId, null)
     assert.equal(posts(h).length, 0)
   })
 }
