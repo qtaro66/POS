@@ -18,7 +18,14 @@ export interface CommentEdit {
   readonly text: string
 }
 export interface MenuAddition { readonly item: MenuItem }
+export interface PriceEdit {
+  readonly basket: BasketRecord
+  readonly index: number
+  readonly value: string
+  readonly reason: string
+}
 export interface BasketEditorState {
+  readonly priceEdit: PriceEdit | null
   readonly addition: MenuAddition | null
   readonly commentEdit: CommentEdit | null
   readonly priceResolution: DraftPriceResolution | null
@@ -47,6 +54,24 @@ export function canChooseMenu(state: BasketEditorState) {
 }
 
 function canWriteBasket(state: BasketEditorState) {
+  return !state.priceEdit && readyToWrite(state)
+}
+
+export function canEditPrice(state: BasketEditorState, index: number) {
+  return readyToWrite(state) && !state.addition && !state.commentEdit &&
+    (!state.priceEdit || state.priceEdit.index === index) && !!state.basket?.lines[index]
+}
+
+export function proposedPrice(edit: PriceEdit, version: number | undefined): number | null {
+  const { value, reason } = edit
+  const numeric = /^\d+(?:\.\d+)?$/.test(value.trim()) ? Number(value) : NaN
+  if (typeof version !== 'number' || !Number.isSafeInteger(version) || version >= Number.MAX_SAFE_INTEGER ||
+    !Number.isFinite(numeric) || numeric < 0 || numeric * edit.basket.lines[edit.index].quantity > Number.MAX_SAFE_INTEGER ||
+    reason.trim().length > 500 || [...reason].some(c => { const code = c.charCodeAt(0); return code < 32 || code >= 127 && code <= 159 })) return null
+  return numeric
+}
+
+function readyToWrite(state: BasketEditorState) {
   return state.phase === 'ready' && state.activity === 'idle' && state.issue === null && state.menu !== null &&
     !state.basket?.pendingRequestId && !state.basket?.pendingPrice && !state.priceHead && !state.priceResolution
 }
@@ -56,7 +81,7 @@ export function createBasketEditor(client: Client, tableSessionId: string, facto
   const baskets = createBasketStore(factory), submission = createBasketSubmission(client, factory)
   const scope = Object.freeze({ ...client.scope, employeeId: client.employeeId, tableSessionId })
   const prices = createDraftPriceRecovery(client, baskets, scope)
-  let state: BasketEditorState = { addition: null, commentEdit: null, phase: 'idle', activity: 'idle', basket: null, detail: null, menu: null, issue: null, editError: null, newFulfillment: 'DineIn', outcome: null, priceMessage: null, priceNotFound: false, priceHead: null, priceResolution: null }
+  let state: BasketEditorState = { priceEdit: null, addition: null, commentEdit: null, phase: 'idle', activity: 'idle', basket: null, detail: null, menu: null, issue: null, editError: null, newFulfillment: 'DineIn', outcome: null, priceMessage: null, priceNotFound: false, priceHead: null, priceResolution: null }
   const listeners = new Set<() => void>()
   let epoch = 0, abort: AbortController | undefined
   const update = (patch: Partial<BasketEditorState>) => { state = { ...state, ...patch }; for (const listener of listeners) listener() }
@@ -68,7 +93,7 @@ export function createBasketEditor(client: Client, tableSessionId: string, facto
     cancel()
     const current = epoch, controller = new AbortController()
     abort = controller
-    update({ addition: null, commentEdit: null, phase: 'loading', activity: 'idle', basket: null, menu: null, detail: null, issue: null, editError: null, outcome: null, priceMessage, priceNotFound: false, priceHead: null })
+    update({ priceEdit: null, addition: null, commentEdit: null, phase: 'loading', activity: 'idle', basket: null, menu: null, detail: null, issue: null, editError: null, outcome: null, priceMessage, priceNotFound: false, priceHead: null })
     let basket: BasketRecord | null
     try { basket = await readBasket(controller.signal) }
     catch { if (current === epoch) update({ phase: 'ready', issue: 'storageUnavailable' }); return }
@@ -136,7 +161,7 @@ export function createBasketEditor(client: Client, tableSessionId: string, facto
     finally { if (!controller.signal.aborted) update({ activity: 'idle' }) }
   }
 
-  type Approval = { index: number; value: number; reason: string | null; pin: string; expected: BasketRecord }
+  type Approval = { edit?: PriceEdit; index: number; value: number; reason: string | null; pin: string; expected: BasketRecord }
   type PriceAction = { kind: 'new' } & Approval | { kind: 'recover' } | { kind: 'retry'; pin: string }
 
   async function price(action: PriceAction) {
@@ -144,13 +169,13 @@ export function createBasketEditor(client: Client, tableSessionId: string, facto
     if (!basket || state.phase !== 'ready' || state.activity !== 'idle' || basket.pendingRequestId || state.priceResolution || abort?.signal.aborted) return
     if (action.kind !== 'recover' && (!action.pin || action.pin.length > 128)) return
     if (action.kind === 'new') {
-      if (!editable() || !sameBasket(basket, action.expected) ||
+      if (state.priceEdit !== (action.edit ?? null) || !canEditPrice(state, action.index) || !sameBasket(basket, action.expected) ||
         !basket.lines[action.index] || state.detail?.session.status !== 'Ordering') return
     } else if (!basket.pendingPrice || action.kind === 'retry' && !state.priceNotFound) return
     const controller = new AbortController()
     const { signal } = controller
     abort = controller
-    update({ activity: action.kind === 'recover' ? 'recoveringPrice' : 'authorizingPrice', priceMessage: null, priceNotFound: false })
+    update({ priceEdit: null, activity: action.kind === 'recover' ? 'recoveringPrice' : 'authorizingPrice', priceMessage: null, priceNotFound: false })
     try {
       if (signal.aborted) return
       if (action.kind === 'new') {
@@ -258,6 +283,21 @@ export function createBasketEditor(client: Client, tableSessionId: string, facto
     refresh: () => refresh(), cancel,
     inspectPriceHead, acceptPriceHead, finishPrice,
     closePriceHead() { if (state.activity === 'idle') update({ priceHead: null, priceMessage: null }) },
+    // Volatile form data only. The PIN is supplied once, at confirmation, and never joins this snapshot.
+    changePriceEdit(index: number, expected: BasketRecord, previous: PriceEdit | null, value: string, reason: string) {
+      if (state.basket !== expected || state.priceEdit !== previous || abort?.signal.aborted ||
+        !Number.isSafeInteger(index) || !canEditPrice(state, index)) return
+      update({ priceEdit: value || reason ? { basket: expected, index, value, reason } : null })
+    },
+    discardPriceEdit(edit: PriceEdit) {
+      if (state.priceEdit === edit && state.activity === 'idle') update({ priceEdit: null })
+    },
+    async confirmPriceEdit(edit: PriceEdit, pin: string) {
+      if (state.priceEdit !== edit || state.basket !== edit.basket) return
+      const value = proposedPrice(edit, state.detail?.session.tableVersion)
+      if (value === null) return
+      await price({ kind: 'new', edit, index: edit.index, value, reason: edit.reason.trim() || null, pin, expected: edit.basket })
+    },
     approvePrice: (index: number, value: number, reason: string | null, pin: string, expected: BasketRecord) => price({ kind: 'new', index, value, reason, pin, expected }),
     recoverPrice: () => price({ kind: 'recover' }),
     retryPrice: (pin: string) => price({ kind: 'retry', pin }),

@@ -569,3 +569,38 @@ it('a delayed successful add cannot close or refocus a newer selection of the sa
   expect((await fixture.baskets.load(fixture.scope))?.lines).toHaveLength(1)
   expect(fixture.state.postedBodies).toHaveLength(0)
 })
+
+it('keeps a proposed price across Sent, drops the PIN and resumes only after confirmation or discard', async () => {
+  const user = userEvent.setup(), fixture = createOrderingPreview()
+  await open(user, fixture)
+  await addWater(user)
+  const before = await fixture.baskets.load(fixture.scope)
+  const value = 'ราคาใหม่รายการ 1', reason = 'เหตุผลราคาตะกร้ารายการ 1 (ไม่บังคับ)'
+  const request = '🔑 ยืนยันราคาตะกร้ารายการ 1', pin = 'PIN ผู้อนุมัติราคาตะกร้า'
+  await user.type(screen.getByLabelText(value), '0')
+  await user.type(screen.getByLabelText(reason), 'sample')
+  for (const name of ['เลือกเมนู น้ำเปล่า', 'แก้ตัวเลือก น้ำเปล่า', 'เพิ่มจำนวน น้ำเปล่า', 'ลบรายการ น้ำเปล่า', 'ส่งออเดอร์ 1 รายการ']) {
+    expect(screen.getByRole<HTMLButtonElement>('button', { name }).disabled).toBe(true)
+  }
+  await user.click(screen.getByText(bs.comment))
+  expect(screen.getByLabelText<HTMLInputElement>('หมายเหตุ').disabled).toBe(true)
+  await user.click(screen.getByRole('button', { name: request }))
+  await user.type(screen.getByLabelText(pin), '654321')
+  await user.click(screen.getByRole('button', { name: 'กลับไปแก้ราคา รายการ 1' }))
+  expect(document.activeElement).toBe(screen.getByLabelText(pin))
+  await user.click(screen.getByRole('tab', { name: 'ส่งแล้ว' }))
+  expect(screen.queryByLabelText(pin)).toBeNull()
+  expect(screen.getByText('มีราคาที่ยังไม่ได้ยืนยันในแท็บตะกร้า รายการ 1')).toBeTruthy()
+  await user.click(screen.getByRole('tab', { name: 'ตะกร้า (1)' }))
+  expect(screen.getByLabelText<HTMLInputElement>(value).value).toBe('0')
+  expect(screen.getByLabelText<HTMLInputElement>(reason).value).toBe('sample')
+  await user.click(screen.getByRole('button', { name: request }))
+  expect(screen.getByLabelText<HTMLInputElement>(pin).value).toBe('')
+  await user.click(screen.getByRole('button', { name: 'ยกเลิก PIN ราคาตะกร้า' }))
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'ส่งออเดอร์ 1 รายการ' }).disabled).toBe(true)
+  await user.click(screen.getByRole('button', { name: 'ยกเลิกแก้ราคา รายการ 1' }))
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'ส่งออเดอร์ 1 รายการ' }).disabled).toBe(false)
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'เลือกเมนู น้ำเปล่า' }).disabled).toBe(false)
+  expect(await fixture.baskets.load(fixture.scope)).toEqual(before)
+  expect(fixture.state.postedBodies).toHaveLength(0)
+})
