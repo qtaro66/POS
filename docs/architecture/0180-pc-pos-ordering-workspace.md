@@ -20,7 +20,11 @@ switching tabs. Accepted rows stay read-only. The right-hand selector uses the
 session-frozen menu and the existing advisory availability predicate. SubItems
 are a separate column, followed by a Topping-only non-modal dialog. Menus without
 SubItems open Topping selection directly. Optional/multiple SubItem groups can
-advance explicitly; a single-choice group advances after its selection.
+advance explicitly. A single-choice group advances after a valid selection.
+The picker checks availability, per-option limits and total quantities before
+opening Topping. A saved unavailable SubItem cannot satisfy this step.
+Use **กลับไปเลือกรายการย่อย** to change the SubItem while retaining unconfirmed
+Toppings. See [repairing saved options](0181-pc-pos-draft-option-editing.md).
 
 Selections preserve root item and option-group/item IDs, enforce min/max counts
 including repeated quantities, and persist through createBasketEditor.addLine.

@@ -3,9 +3,10 @@ import type { BasketEditorState } from './basketEditor.ts'
 import { selectionIssues, type SelectionIssue } from './basketSelection.ts'
 import { sameBasket } from './basketStore.ts'
 
-const reasons: Record<SelectionIssue['reason'], string> = {
+export const selectionReasons: Record<SelectionIssue['reason'], string> = {
   soldOut: 'หมดแล้ว', unavailable: 'ไม่พร้อมขาย', price: 'ไม่มีราคาที่ใช้ได้',
   duplicate: 'เลือกซ้ำ', missingOption: 'ตัวเลือกไม่ตรงกับเมนู',
+  invalidQuantity: 'กรอกจำนวนเต็มที่มากกว่า 0',
   quantity: 'จำนวนเกินที่กำหนด', minimum: 'เลือกไม่ครบขั้นต่ำ', maximum: 'เลือกเกินจำนวนที่กำหนด',
 }
 
@@ -34,7 +35,7 @@ export function basketSelectionMessages(state: BasketEditorState, menu: SessionM
         : group!.displayName
     }
     const entries = messages.get(lineIndex) ?? new Set<string>()
-    entries.add(target + ' · ' + reasons[reason])
+    entries.add(target + ' · ' + selectionReasons[reason])
     messages.set(lineIndex, entries)
   }
   return messages

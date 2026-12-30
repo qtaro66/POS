@@ -53,6 +53,14 @@
 .menu-selector button:not(.menu-row) { border: 1px solid #b7d4df; border-radius: 6px; padding: 8px; background: #edf7fa; color: #174e63; }
 .menu-selector button.clear-options { font-size: 11px; }
 .menu-selector button:disabled { cursor: not-allowed; }
+.option-review { overflow-y: auto; min-height: 0; padding: 14px 16px; overflow-wrap: anywhere; }
+.option-review h3 { font-size: 16px; }
+.option-review p { margin: 4px 0; font-size: 13px; color: #586e84; }
+.option-review ul { list-style: none; padding: 0; margin: 12px 0; }
+.option-review li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid #d8e3ed; }
+.menu-selector .option-review button:not(.menu-row) { flex-shrink: 0; background: #fff2ea; color: #812b1b; border-color: #c7755b; }
+.option-problems { margin: 6px 0; padding: 6px 8px 6px 22px; color: #812b1b; background: #fff2ea; font-size: 13px; overflow-wrap: anywhere; }
+.option-review:focus-visible, .subitem-column:focus-visible { outline: 3px solid #007d93; outline-offset: -3px; }
 .topping-popover { position: absolute; z-index: 3; right: 10px; top: 95px; width: min(350px, calc(100% - 20px)); max-height: calc(100% - 105px); overflow-y: auto; border: 1px solid #b7d4df; border-radius: 10px; padding: 16px; background: white; box-shadow: 0 10px 30px #12394c30; }
 .topping-popover > header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .topping-popover > header h3 { font-size: 18px; }

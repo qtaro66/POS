@@ -48,9 +48,29 @@ All existing group minimum/maximum, repeated-count, per-option and advisory
 availability checks apply. A currently unavailable selected option may be
 explicitly deselected/reduced, never increased or newly selected. Required groups
 must still have an available replacement before confirmation. No option is
-silently dropped. If an option ID is entirely missing from the frozen menu,
-validation fails closed; cancellation/removal and re-entry remain available
-rather than guessing replacement IDs. Branch preflight remains authoritative.
+silently dropped. Branch preflight remains authoritative.
+
+## Repairing a saved selection
+
+After a [basket warning](0341-pc-pos-basket-selection-feedback.md), refresh
+and open **แก้ตัวเลือก** on the affected row. The review uses the same frozen
+menu version and the original basket snapshot.
+
+| What the cashier sees | How to proceed |
+| --- | --- |
+| Missing group or option | **ตรวจตัวเลือกเดิม** shows the stored ID when the current menu has no name. Choose **นำออก** beside the obsolete entry. |
+| Duplicate group and item pair | Compare each occurrence and its quantity. Remove one occurrence at a time. The remaining quantity is preserved. |
+| Required SubItem unavailable or invalid | Select an available replacement. Clear a malformed single-choice quantity and select again. The group must satisfy its minimum before proceeding. |
+| Group or individual quantity outside the allowed range | Review the count and the message beside the group. Correct the value before advancing or saving. |
+| Wrong SubItem after choosing Toppings | **กลับไปเลือกรายการย่อย** returns focus to the separate SubItem column. The Toppings stay in the editor. |
+
+Removing a choice changes only the open editor. Escape or cancellation discards
+the entire proposed edit. **ยืนยันแก้ตัวเลือก** commits the corrected options
+once through the [existing basket checks](0174-pc-pos-transactional-basket-store.md).
+Other rows, the item quantity, fulfillment, comment and any price association
+on the unchanged root item are retained. No repair submits an order or obtains
+a replacement approval. If the root item itself is missing, remove or re-enter
+the row using the existing basket actions.
 
 ## Verification and limits
 
@@ -58,7 +78,10 @@ Controller tests cover stale and different basket tokens. Integrated UI tests
 cover prefill, in-place replacement and submitted bytes, field preservation,
 cancel/focus, remount persistence, in-memory revision changes, row-index shifts,
 external-tab CAS failure, menu refresh, unavailable required replacement,
-pending freeze and employee isolation. Synthetic desktop checks exercise the
+pending freeze and employee isolation. Additional cases cover missing group
+and member IDs, both duplicate removal choices, required radio reset, focus
+and navigation, invalid quantities and conflicts during repair. Synthetic
+desktop checks exercise the
 whole edit/confirm/cancel/submit path at 1280x720 and 1920x1080 without hardware.
 
 This is the same explicit authenticated-host opt-in as note 0180. Production
