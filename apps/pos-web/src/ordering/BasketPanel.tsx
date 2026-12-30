@@ -43,7 +43,8 @@ function Comment({ controller, state, index, disabled }: { controller: Controlle
   </form></details>
 }
 
-export function BasketPanel({ controller, onEditLine, editing = false, visible = true }: {
+export function BasketPanel({ controller, onSubmitStart, onEditLine, editing = false, visible = true }: {
+  onSubmitStart?: () => void
   controller: Controller; onEditLine?: (edit: DraftLineEdit, trigger: HTMLButtonElement) => void; editing?: boolean; visible?: boolean
 }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot)
@@ -144,6 +145,6 @@ export function BasketPanel({ controller, onEditLine, editing = false, visible =
         {state.issue ? ' · ยกเลิกการเลือกแล้วอ่านข้อมูลใหม่' : ' · ลงตะกร้าหรือยกเลิกก่อนส่งออเดอร์'}
       </p>}
       {editing && <p role="status">กรุณายืนยันหรือยกเลิกการแก้ตัวเลือกก่อนส่งออเดอร์</p>}
-      {!state.basket?.pendingRequestId && <button className="basket-submit" disabled={!editable || !lines.length || editing || state.basket?.draftPrices?.some(entry => entry?.invalid)} onClick={() => { void controller.submit() }}>ส่งออเดอร์ {unreadable ? '—' : lines.length} รายการ</button>}</footer>
+      {!state.basket?.pendingRequestId && <button className="basket-submit" disabled={!editable || !lines.length || editing || state.basket?.draftPrices?.some(entry => entry?.invalid)} onClick={() => { onSubmitStart?.(); void controller.submit() }}>ส่งออเดอร์ {unreadable ? '—' : lines.length} รายการ</button>}</footer>
   </section>
 }

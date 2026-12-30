@@ -179,9 +179,15 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     check(afterCancel.revision === saved.revision && afterCancel.lines.length === 1 && afterCancel.lines[0].options[0].quantity === 2 &&
       afterCancel.draftPrices[0].receipt.command.commandRequestId === last.command.commandRequestId &&
       orders.length === 0 && posts.length === 3, 'cancel-menu-preserves-approved-line-without-post')
-    result.Phase = 'submit-and-cash'; await submit(); await button('กลับผังโต๊ะ').click(); await page.getByRole('button', { name: /^A01 / }).click(); await button('ขอชำระเงิน').click(); await page.getByLabel('เงินสดที่รับ').fill('145')
+    result.Phase = 'submit-and-cash'; await submit(); await button('กลับผังโต๊ะ').click()
+    await page.getByRole('button', { name: /^A01 / }).click(); await button('ขอชำระเงิน').click(); await page.getByLabel('เงินสดที่รับ').fill('145')
+    const notice = page.locator('.workspace-receipt')
+    check((await notice.innerText()).includes(orders[0].postDataJSON().context.requestId), 'same-session-keeps-order-acceptance')
     const cash = page.waitForResponse(r => r.url().endsWith('/tables/complete-cash-sale')); await button('ปิดบิลเงินสด (ทดสอบ)').click(); const response = await cash, value = await response.json()
     check(response.status() === 200 && value.appliedAmount === 120 && value.changeAmount === 25, 'cash-uses-approved-base-and-current-options')
+    await button('รีเฟรชข้อมูล').click()
+    await notice.waitFor({ state: 'detached' })
+    check(orders.length === 1, 'closed-session-retires-notice-without-another-order')
     const snapshot = JSON.parse(rows('bill_preview_snapshots').at(-1).content_json)
     check(snapshot.items[0].unitPrice === 20 && snapshot.items[0].quantity === 3 && snapshot.items[0].options[0].unitPrice === 10 && snapshot.netTotal === 120, 'frozen-payment-snapshot-keeps-approved-price')
     check(rows('order_lines')[0].fulfillment_type === 'Takeaway' && rows('order_lines')[0].comment === 'Changed after approval' && rows('order_line_options')[0].quantity_per_item === 2, 'accepted-line-keeps-edited-fields')

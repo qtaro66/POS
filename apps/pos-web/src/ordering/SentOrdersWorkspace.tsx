@@ -118,7 +118,14 @@ export function SentOrdersWorkspace({ client, branchLabel, preview, onLock, reco
   const selectionVisible = inSession || !tableFilter || visibleTables.some(table => table.tableSessionId === state.selectedSessionId)
   const detail = selectionVisible && state.tablesPhase === 'ready' && state.detailPhase === 'ready' ? state.detail : null
   const heading = useRef<HTMLHeadingElement>(null), moveFocus = useRef(false)
-  const [receipt, setReceipt] = useState<{ owner: OrderingReadClient; outcome: Extract<BasketSubmissionResult, { kind: 'durable' }> } | null>(null)
+  const [receipt, setReceipt] = useState<{
+    owner: typeof controller
+    factory: IDBFactory
+    outcome: Extract<BasketSubmissionResult, { kind: 'durable' }>
+  } | null>(null)
+  // Keep the notice through failed reads, but retire it before painting a different selection or store.
+  if (receipt && (receipt.owner !== controller || receipt.factory !== ordering?.factory ||
+    receipt.outcome.response.result.tableSessionId !== state.selectedSessionId)) setReceipt(null)
   useEffect(() => {
     if (moveFocus.current) { heading.current?.focus(); moveFocus.current = false }
   }, [inSession])
@@ -185,12 +192,14 @@ export function SentOrdersWorkspace({ client, branchLabel, preview, onLock, reco
           refresh={() => { setFloorRefresh(version => version + 1); void controller.refresh(); void freshness.refresh() }} />}
         {!preview && ordering && <TransferItemsHistory key={'transfer-history:' + reportScope} client={ordering.client} selectedSessionId={detail?.session.tableSessionId} />}
         {inSession && <button className="workspace-back" onClick={() => leaveTables('ผังโต๊ะ', () => { moveFocus.current = true; setEntry(null) })}>{s.backToTables}</button>}
-        {receipt?.owner === client && <div className="workspace-receipt" role="status"><strong>สาขารับออร์เดอร์แล้ว</strong> · Request ID: {receipt.outcome.requestId}
+        {receipt && selectionVisible && <div className="workspace-receipt" role="status"><strong>สาขารับออร์เดอร์แล้ว</strong> · Request ID: {receipt.outcome.requestId}
           {!receipt.outcome.localApplied && <p>ข้อมูลในเครื่องยังปรับปรุงไม่ครบ กรุณาตรวจผลคำขอเดิม ห้ามสร้างออร์เดอร์ใหม่แทน</p>}
           <button aria-label="ปิดข้อความรับออร์เดอร์" onClick={() => setReceipt(null)}>×</button></div>}
-        {inSession && ordering ? <OrderEntryWorkspace exitRef={exitRef} port={ordering} sessionId={state.selectedSessionId!} sent={sentPanel} onAccepted={outcome => {
-          setReceipt({ owner: client, outcome }); void controller.refresh(); void freshness.refresh()
-        }} /> : <div className={inSession ? 'session-ordering-panels' : 'ordering-panels'}>
+        {inSession && ordering ? <OrderEntryWorkspace exitRef={exitRef} port={ordering} sessionId={state.selectedSessionId!} sent={sentPanel}
+          onSubmitStart={() => setReceipt(null)} onAccepted={outcome => {
+            setReceipt({ owner: controller, factory: ordering.factory, outcome })
+            void controller.refresh(); void freshness.refresh()
+          }} /> : <div className={inSession ? 'session-ordering-panels' : 'ordering-panels'}>
           {!inSession && <div className="floor-plan-column">
           {!inSession && client.floorPlan && <RegisteredFloorPlan read={client.floorPlan} observation={state.tables} status={floorStatus} onStatus={value => { setFloorStatus(value); setTableFilter(value === 'Available' ? undefined : value) }} />}
           {!inSession && <section key="tables" className="table-panel panel" aria-labelledby="table-list-heading"><header><h2 id="table-list-heading">{s.tables}{state.tablesPhase === 'ready' && ` (${visibleTables.length})`}</h2><p>{s.partialFloorPlan}</p>

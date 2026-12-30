@@ -89,12 +89,35 @@ an acceptance refresh. Existing refreshRequired rules require the operator to
 read current data before another edit. Screen lock unmounts all private views;
 replacement clients cannot inherit selection, draft scope or receipt messages.
 
+### Acceptance notice lifetime
+
+The host shows one order acceptance notice for the selected table session.
+It matches the session ID in the durable result, the current read controller
+and the IndexedDB factory. Returning to the floor with the same selection
+keeps the request ID and any local-write warning. During an unsuccessful
+refresh the selected session can remain known even though its totals are
+unavailable. A filter that hides the selection also hides the notice.
+
+Selecting another session retires the notice immediately, even before its
+detail loads. A successful active-table read that drops the session also
+retires it. Reusing the table name, switching back to an old store or
+reselecting a previous session cannot restore the retired message.
+
+Starting a new submit clears the previous success before preflight. A rejection
+or uncertain result must never appear alongside the earlier success. Explicit
+recovery can display a new notice for its own accepted request. Dismissing or
+retiring the host notice changes no basket, command journal entry or Sent data.
+
 ## Evidence and remaining work
 
 Synthetic integration tests cover both option paths, cardinality, Escape/focus,
 mixed fulfillment, durable navigation/reload, accepted/rejected/uncertain results,
 same-body retry, frozen-menu mismatch, locked preflight, employee isolation and
-acceptance with local-write failure. Existing store/editor/recovery tests remain
+acceptance with local-write failure. Notice tests cover table reselection,
+same-name reuse, store replacement, failed reads, dismissal and a second order
+that is rejected or needs recovery. The native DraftPrices Flow checks the
+request ID through payment and confirms retirement after a post-sale refresh.
+Existing store/editor/recovery tests remain
 the integrity foundation. DEV-only orderingPreview emulates a Branch using fake
 IndexedDB and injected transport; its simplified monetary response values are
 fixtures, not production pricing logic. No hardware tests are performed.

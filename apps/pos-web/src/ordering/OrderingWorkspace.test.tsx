@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from '../App.tsx'
+import { previewDetail } from './preview.ts'
 import { createOrderingPreview } from './orderingPreview.ts'
 import { basketPanelStrings as bs, editorIssueLabels } from './basketPanelStrings.ts'
 import * as editorModule from './basketEditor.ts'
@@ -272,6 +273,15 @@ describe('PC POS complete ordering workspace', () => {
     await screen.findByRole('button', { name: 'ปิดข้อความรับออร์เดอร์' })
     expect(screen.getByText(bs.localWarning)).toBeTruthy()
     expect(screen.getByText(/ข้อมูลในเครื่องยังปรับปรุงไม่ครบ/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'กลับผังโต๊ะ' }))
+    await screen.findByRole('button', { name: 'เปิดหน้ารายการ' })
+    expect(screen.getByText(/ข้อมูลในเครื่องยังปรับปรุงไม่ครบ/)).toBeTruthy()
+    vi.spyOn(fixture.client, 'activeTables').mockResolvedValue({ kind: 'ok', value: {
+      schemaVersion: 1, includesAvailableTables: false, sessions: [],
+    } })
+    await user.click(screen.getByRole('button', { name: 'รีเฟรชข้อมูล' }))
+    await waitFor(() => expect(screen.queryByText(/ข้อมูลในเครื่องยังปรับปรุงไม่ครบ/)).toBeNull())
+    expect(screen.queryByText(/DEMO-LOCAL-WARNING/)).toBeNull()
     expect(fixture.state.postedBodies).toHaveLength(0)
   })
 })
@@ -746,4 +756,101 @@ describe('leaving order entry with unconfirmed changes', () => {
     await user.click(button('หน้าหลัก'))
     expect(button('หน้าหลัก').getAttribute('aria-current')).toBe('page')
   })
+})
+
+describe('order acceptance notice isolation', () => {
+  const notice = () => screen.queryByRole('button', { name: 'ปิดข้อความรับออร์เดอร์' })
+  async function accept(user: ReturnType<typeof userEvent.setup>, fixture: Fixture) {
+    const view = await open(user, fixture)
+    await addWater(user)
+    await user.click(screen.getByRole('button', { name: 'ส่งออเดอร์ 1 รายการ' }))
+    await screen.findByRole('button', { name: 'ปิดข้อความรับออร์เดอร์' })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'รีเฟรชข้อมูล' }).hasAttribute('disabled')).toBe(false))
+    return view
+  }
+
+  it('retires the previous notice immediately upon selecting another table, even when its detail fails', async () => {
+    const fixture = createOrderingPreview(), user = userEvent.setup()
+    const other = previewDetail('S-A08', 'A08')
+    const active = fixture.client.activeTables, read = fixture.client.sessionDetail
+    vi.spyOn(fixture.client, 'activeTables').mockImplementation(async signal => {
+      const result = await active(signal)
+      if (result.kind !== 'ok') return result
+      return { ...result, value: { ...result.value, sessions: [...result.value.sessions, other.session] } }
+    })
+    vi.spyOn(fixture.client, 'sessionDetail').mockImplementation((id, signal) =>
+      id === other.session.tableSessionId ? Promise.reject(new Error('offline')) : read(id, signal))
+    await accept(user, fixture)
+    await user.click(screen.getByRole('button', { name: 'กลับผังโต๊ะ' }))
+    expect(notice()).toBeTruthy()
+    await user.click(await screen.findByRole('button', { name: /A08/ }))
+    expect(notice()).toBeNull()
+    await user.click(screen.getByRole('button', { name: /A04/ }))
+    await screen.findByRole('button', { name: 'เปิดหน้ารายการ' })
+    expect(notice()).toBeNull()
+    expect(fixture.state.postedBodies).toHaveLength(1)
+  })
+
+  it('does not carry acceptance to a reopened table with the same display name', async () => {
+    const fixture = createOrderingPreview(), user = userEvent.setup()
+    await accept(user, fixture)
+    const replacement = previewDetail('NEXT-SESSION', 'A04')
+    vi.spyOn(fixture.client, 'activeTables').mockResolvedValue({ kind: 'ok', value: {
+      schemaVersion: 1, includesAvailableTables: false, sessions: [replacement.session],
+    } })
+    vi.spyOn(fixture.client, 'sessionDetail').mockResolvedValue({ kind: 'ok', value: replacement })
+    await user.click(screen.getByRole('button', { name: 'รีเฟรชข้อมูล' }))
+    const table = await screen.findByRole('button', { name: /A04/ })
+    expect(notice()).toBeNull()
+    await user.click(table)
+    await screen.findByRole('button', { name: 'เปิดหน้ารายการ' })
+    expect(notice()).toBeNull()
+    expect(fixture.state.postedBodies).toHaveLength(1)
+  })
+
+  it('forgets acceptance when the basket store changes even if the same client and store later return', async () => {
+    const fixture = createOrderingPreview(), user = userEvent.setup()
+    const view = await accept(user, fixture)
+    for (const factory of [createOrderingPreview().factory, fixture.factory]) {
+      view.rerender(<StrictMode><App client={fixture.client} ordering={{ factory }} preview /></StrictMode>)
+      expect(notice()).toBeNull()
+      expect(screen.queryByText(/DEMO-REQUEST-1/)).toBeNull()
+    }
+    expect(fixture.state.postedBodies).toHaveLength(1)
+  })
+
+  it('keeps confirmation through failed reads on the original selection and respects dismissal', async () => {
+    const fixture = createOrderingPreview(), user = userEvent.setup()
+    await accept(user, fixture)
+    fixture.state.failReads = true
+    await user.click(screen.getByRole('button', { name: 'รีเฟรชข้อมูล' }))
+    await user.click(screen.getByRole('tab', { name: 'ส่งแล้ว' }))
+    await screen.findByRole('alert')
+    await user.click(notice()!)
+    fixture.state.failReads = false
+    await user.click(screen.getByRole('button', { name: 'รีเฟรชข้อมูล' }))
+    await screen.findByText('DEMO-BATCH-1')
+    expect(notice()).toBeNull()
+    expect(fixture.state.postedBodies).toHaveLength(1)
+  })
+
+  for (const behavior of ['reject', 'lostAfterAccept'] as const) {
+    it('clears the last success for a subsequent ' + behavior + ' without replaying either order', async () => {
+      const fixture = createOrderingPreview(), user = userEvent.setup()
+      await accept(user, fixture)
+      await user.click(screen.getByRole('button', { name: bs.refresh }))
+      await addWater(user)
+      fixture.state.postBehavior = behavior
+      await user.click(screen.getByRole('button', { name: 'ส่งออเดอร์ 1 รายการ' }))
+      await screen.findByText(behavior === 'reject' ? bs.rejected : bs.pending)
+      expect(notice()).toBeNull()
+      expect(screen.queryByText(/DEMO-REQUEST-1/)).toBeNull()
+      if (behavior === 'lostAfterAccept') {
+        await user.click(screen.getByRole('button', { name: bs.check }))
+        await screen.findByRole('button', { name: 'ปิดข้อความรับออร์เดอร์' })
+        expect(notice()?.parentElement?.textContent).toContain('DEMO-REQUEST-2')
+      }
+      expect(fixture.state.postedBodies).toHaveLength(2)
+    })
+  }
 })
