@@ -98,11 +98,11 @@ export function OrderEntryWorkspace({ port, sessionId, sent, onSubmitStart, onAc
           aria-controls={`${id}-${value}-panel`} tabIndex={tab === value ? 0 : -1} onClick={() => setTab(value)}>{value === 'basket' ? `ตะกร้า (${lineCount})` : 'ส่งแล้ว'}</button>)}
       </div>
       <div className="entry-tab-panel" role="tabpanel" hidden={tab !== 'basket'} id={`${id}-basket-panel`} aria-labelledby={`${id}-basket-tab`}><BasketPanel controller={controller} onSubmitStart={onSubmitStart} visible={tab === 'basket' && !pending}
-        editing={activeEdit !== null} onResumeEdit={() => focusOptions.current?.()}
+        editing={activeEdit !== null} onResumePicker={() => focusOptions.current?.()}
         onEditLine={(target, trigger) => { setTab('basket'); setEdit({ owner: controller, target, trigger, id: ++editSequence.current }) }} /></div>
       <div className="entry-tab-panel" role="tabpanel" hidden={tab !== 'sent'} id={`${id}-sent-panel`} aria-labelledby={`${id}-sent-tab`}>{sent}</div>
     </section>
-    <MenuSelector key={`${sessionId}:${activeEdit?.id ?? 'new'}`} controller={controller} editTarget={activeEdit?.target} focusEditRef={focusOptions}
+    <MenuSelector key={`${sessionId}:${activeEdit?.id ?? 'new'}`} controller={controller} editTarget={activeEdit?.target} focusPickerRef={focusOptions}
       onEndEditing={stale => {
         // A late save from an obsolete view must not close or refocus a newer editor.
         if (liveEdit.current !== activeEdit) return

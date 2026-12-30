@@ -148,17 +148,27 @@ is still in the SubItem column or Topping popover.
 - In the SubItem column, use **ยกเลิกเลือกเมนู**. In Topping, use the close
   button. Escape works in either step. Cancellation returns focus to the
   originating menu row when available and does not save or send anything.
-- Changing the selected menu item replaces the proposed choices. Going
-  back to SubItem within the same selection retains the proposed Toppings.
+- Tapping the same menu row again or pressing Enter on it returns to
+  Basket and focuses the current SubItem column or Topping dialog. The
+  current choices and quantity errors stay visible. The basket button
+  **กลับไปเลือกเมนูที่ค้างอยู่** also returns focus to that step.
+- The UI compares the active proposal with the exact item in the current
+  menu. Two rows with identical names remain distinct. Choosing a different
+  item replaces the proposed choices. Going back to SubItem within the same
+  selection retains the proposed Toppings. After cancellation or a saved
+  addition, selecting the same item starts a fresh proposal.
 - The new-line fulfillment control stays available, and the popover shows
   the current choice, including when viewing Sent. Existing lines keep
   their fulfillment. Switching tabs preserves the selection. Leaving the
   workspace or reloading discards unconfirmed choices.
 - Basket edits, price requests, refresh and submission wait for the
-  selection to finish. If a competing write prevents the addition, close
-  the selection and refresh. Review the updated basket before trying again.
+  selection to finish. If a competing write prevents the addition, the
+  basket return button focuses the Topping close button. Close the selection
+  and refresh. Review the updated basket before trying again. Returning to
+  the picker never retries the write or sends an order.
 
 The [basket controller](0176-pc-pos-basket-editor-controller.md) protects
 submission even if invoked outside the panel. Edge DraftPrices Flow checks
-that cancelling a new item preserves the saved approved line before the
-existing submission and cash settlement steps.
+that both keyboard reactivation and the basket return button preserve the
+proposed quantity without changing the saved revision. Cancelling the new
+item preserves the approved line for submission and cash settlement.
