@@ -4,6 +4,7 @@ import { IDBFactory } from 'fake-indexeddb'
 import { createOrderingClient } from '../src/api/orderingClient.ts'
 import { createBasketStore } from '../src/ordering/basketStore.ts'
 import { createCommandJournal } from '../src/ordering/commandJournal.ts'
+import { selectionIssues } from '../src/ordering/basketSelection.ts'
 import { createBasketSubmission } from '../src/ordering/basketSubmission.ts'
 import { previewDetail } from '../src/ordering/preview.ts'
 import { basketsStore, commandsStore, orderingDatabaseName } from '../src/ordering/orderingDatabase.ts'
@@ -528,5 +529,19 @@ for (const [name, details] of [
     assert.equal(result.localApplied, true)
     assert.equal((await h.baskets.load(scope))?.pendingRequestId, null)
     assert.equal(posts(h).length, 0)
+  })
+}
+
+for (const quantity of [-1, 0, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1]) {
+  test('the option picker reports invalid quantity ' + quantity + ' without coercing it into a group count', () => {
+    const current = menu()
+    const group = current.items[0].optionGroups[0]
+    const options = [{ ...line.options![0], quantity }]
+    Object.assign(group, { minSelections: 1 })
+    assert.deepEqual(selectionIssues([{ ...line, options }], current), [
+      { lineIndex: 0, optionGroupId: 'TOP', optionId: 'EGG', reason: 'invalidQuantity' },
+      { lineIndex: 0, optionGroupId: 'TOP', reason: 'minimum' },
+    ])
+    assert.equal(options[0].quantity, quantity)
   })
 }

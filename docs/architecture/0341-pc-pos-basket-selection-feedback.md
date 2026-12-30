@@ -9,7 +9,7 @@ remains line 1 even when the dine-in group appears first.
 
 | Observation | Action |
 | --- | --- |
-| The menu marks an item or option unavailable, or the selected quantity violates a limit | Choose **ตรวจรายการที่ต้องแก้**. Check each marked row. Edit its options or remove the unavailable line. |
+| The menu marks an item or option unavailable, or the selected quantity violates a limit | Choose **ตรวจรายการที่ต้องแก้**. Check each marked row. [Repair the saved options](0181-pc-pos-draft-option-editing.md) or remove the unavailable line. |
 | A fresh menu check blocks sending | Refresh and review the saved basket. The failed check sends no order. A previously staged request stays frozen. |
 | Branch rejects the entire batch | Review the marked rows, then refresh. The accepted-order tab has no new batch. A later deliberate submission of a corrected draft uses a new request ID. |
 | The response was lost or local cleanup failed | Use **ตรวจสอบผลคำขอเดิม** as the original employee. Checking status never submits a second order. Follow [submission recovery](0340-pc-pos-basket-submission-recovery.md) while a request is pending. |

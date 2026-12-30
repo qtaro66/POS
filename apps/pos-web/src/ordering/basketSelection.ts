@@ -1,7 +1,7 @@
 import type { CommandResponse, MenuItem, OrderLine, SessionMenu } from '../api/orderingContracts.ts'
 import type { BasketRecord } from './basketStore.ts'
 
-type Problem = 'soldOut' | 'unavailable' | 'price' | 'duplicate' | 'missingOption' | 'quantity' | 'minimum' | 'maximum'
+type Problem = 'soldOut' | 'unavailable' | 'price' | 'duplicate' | 'missingOption' | 'quantity' | 'invalidQuantity' | 'minimum' | 'maximum'
 export interface SelectionIssue {
   readonly lineIndex: number
   readonly reason: Problem
@@ -44,6 +44,11 @@ export function selectionIssues(lines: readonly OrderLine[], menu: SessionMenu):
       if (!group || !value) { issues.push({ ...target, reason: 'missingOption' }); continue }
       if (selected.has(key)) issues.push({ ...target, reason: 'duplicate' })
       selected.add(key)
+      // The picker can contain a fractional or negative input before a draft exists.
+      if (!Number.isSafeInteger(quantity) || quantity < 1) {
+        issues.push({ ...target, reason: 'invalidQuantity' })
+        continue
+      }
       if (quantity > 2_147_483_647 || quantity > (group.allowRepeatedOption ? group.maxQuantityPerOption : 1)) issues.push({ ...target, reason: 'quantity' })
       const problem = availabilityProblem(value)
       if (problem) issues.push({ ...target, reason: problem })

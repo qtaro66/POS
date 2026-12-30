@@ -352,3 +352,52 @@ describe('basket catalog feedback', () => {
     expect(fixture.state.postedBodies).toHaveLength(1)
   })
 })
+
+describe('option group navigation and quantities', () => {
+  it('preserves a Topping while the cashier goes back and changes SubItem', async () => {
+    const fixture = createOrderingPreview(), user = userEvent.setup()
+    await open(user, fixture)
+    await user.click(screen.getByRole('button', { name: 'เลือกเมนู ผัดเปรี้ยวหวาน' }))
+    await user.click(screen.getByRole('radio', { name: /ไก่ชิ้น/ }))
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'จำนวน ไข่ดาว' }), { target: { value: '2' } })
+    await user.click(screen.getByRole('button', { name: 'กลับไปเลือกรายการย่อย' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('region', { name: 'เลือกรายการย่อย' }))
+    expect(await fixture.baskets.load(fixture.scope)).toBeNull()
+    await user.click(screen.getByRole('radio', { name: /เต้าหู้/ }))
+    expect((screen.getByRole('spinbutton', { name: 'จำนวน ไข่ดาว' }) as HTMLInputElement).value).toBe('2')
+    await user.click(screen.getByRole('button', { name: 'ลงตะกร้า' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect((await fixture.baskets.load(fixture.scope))?.lines[0].options).toEqual([
+      { optionGroupId: 'DEMO-TOPPING', sellableItemId: 'DEMO-EGG', quantity: 2 },
+      { optionGroupId: 'DEMO-SUB', sellableItemId: 'DEMO-TOFU', quantity: 1 },
+    ])
+    expect(fixture.state.postedBodies).toHaveLength(0)
+  })
+
+  it('requires valid per-option quantities and group totals before moving to Topping', async () => {
+    const fixture = createOrderingPreview(), user = userEvent.setup()
+    Object.assign(fixture.state.menu.items[1].optionGroups[0], { minSelections: 2, maxSelections: 3, maxQuantityPerOption: 2, allowRepeatedOption: true })
+    await open(user, fixture)
+    await user.click(screen.getByRole('button', { name: 'เลือกเมนู ผัดเปรี้ยวหวาน' }))
+    const column = within(screen.getByRole('region', { name: 'เลือกรายการย่อย' }))
+    const next = column.getByRole('button', { name: 'เลือก Topping' }) as HTMLButtonElement
+    const set = (name: string, quantity: string) => fireEvent.change(column.getByRole('spinbutton', { name }), { target: { value: quantity } })
+    for (const value of ['1', '-1', '1.5', '3']) {
+      set('จำนวน ไก่ชิ้น', value)
+      expect(next.disabled).toBe(true)
+    }
+    expect(column.getByText('ไก่ชิ้น · จำนวนเกินที่กำหนด')).toBeTruthy()
+    set('จำนวน ไก่ชิ้น', '2')
+    expect(next.disabled).toBe(false)
+    set('จำนวน เต้าหู้', '2')
+    expect(next.disabled).toBe(true)
+    expect(column.getByText('เลือกเกินจำนวนที่กำหนด')).toBeTruthy()
+    set('จำนวน เต้าหู้', '1')
+    expect(column.getByText(/เลือกแล้ว 3/)).toBeTruthy()
+    await user.click(next)
+    expect(screen.getByRole('dialog')).toBeTruthy()
+    await user.keyboard('{Escape}')
+    expect(await fixture.baskets.load(fixture.scope)).toBeNull()
+  })
+})

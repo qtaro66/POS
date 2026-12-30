@@ -234,3 +234,130 @@ describe('persistent draft option editing', () => {
     expect(await next.baskets.load(next.scope)).toBeNull()
   })
 })
+
+describe('repairing saved options before confirmation', () => {
+  const egg = rice.options![0]
+  const missing = { ...egg, sellableItemId: 'PREVIOUS' }
+  const chicken = { optionGroupId: 'DEMO-SUB', sellableItemId: 'DEMO-CHICKEN', quantity: 1 }
+  const stir = { ...rice, sellableItemId: 'DEMO-STIR', options: [chicken, egg] }
+  const review = () => screen.getByRole('region', { name: 'ตรวจตัวเลือกเดิม' })
+  const remove = (position: number) => within(review()).getByRole('button', { name: 'นำตัวเลือกที่ ' + position + ' ออก' })
+  const edit = (name = 'ข้าวผัดกุ้ง') => screen.getByRole('button', { name: 'แก้ตัวเลือก ' + name })
+  const savedLine = async (fixture: Fixture) => (await fixture.baskets.load(fixture.scope))!.lines[0]
+
+  for (const missingGroup of [false, true]) {
+    it('explicitly removes a missing ' + (missingGroup ? 'group' : 'member') + ' without losing other choices', async () => {
+      const fixture = createOrderingPreview(), user = userEvent.setup()
+      const before = await seed(fixture, [{ ...rice, options: [egg, { ...missing, optionGroupId: missingGroup ? 'OLD' : egg.optionGroupId }] }])
+      await open(user, fixture); await user.click(edit())
+      expect(document.activeElement).toBe(review())
+      expect(within(review()).getByText(/PREVIOUS/)).toBeTruthy()
+      expect(screen.queryByRole('dialog')).toBeNull()
+      await user.click(remove(2))
+      expect(await fixture.baskets.load(fixture.scope)).toEqual(before)
+      expect((screen.getByRole('spinbutton', { name: 'จำนวน ไข่ดาว' }) as HTMLInputElement).value).toBe('1')
+      await user.click(apply())
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(await fixture.baskets.load(fixture.scope)).toEqual({ ...before, revision: before.revision + 1, lines: [rice] })
+      expect(fixture.state.postedBodies).toHaveLength(0)
+    })
+  }
+
+  for (const position of [1, 2]) {
+    it('lets the employee remove just duplicate occurrence ' + position, async () => {
+      const fixture = createOrderingPreview(), user = userEvent.setup()
+      const before = await seed(fixture, [{ ...rice, options: [egg, { ...egg, quantity: 2 }] }])
+      await open(user, fixture); await user.click(edit())
+      expect(within(review()).getAllByRole('button')).toHaveLength(2)
+      await user.click(remove(position))
+      expect(await fixture.baskets.load(fixture.scope)).toEqual(before)
+      await user.click(apply())
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(await savedLine(fixture)).toEqual({ ...rice, options: [{ ...egg, quantity: position === 1 ? 2 : 1 }] })
+    })
+  }
+
+  it('does not turn a removed required SubItem into a default or discard its Topping', async () => {
+    const fixture = createOrderingPreview(), user = userEvent.setup()
+    const before = await seed(fixture, [{ ...stir, options: [{ ...chicken, sellableItemId: 'PREVIOUS' }, egg] }])
+    await open(user, fixture); await user.click(edit('ผัดเปรี้ยวหวาน'))
+    await user.click(remove(1))
+    expect((screen.getByRole('button', { name: 'เลือก Topping' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await user.click(screen.getByRole('radio', { name: /เต้าหู้/ }))
+    expect((screen.getByRole('spinbutton', { name: 'จำนวน ไข่ดาว' }) as HTMLInputElement).value).toBe('1')
+    expect(await fixture.baskets.load(fixture.scope)).toEqual(before)
+    await user.click(apply())
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect((await savedLine(fixture)).options).toEqual([egg, { ...chicken, sellableItemId: 'DEMO-TOFU' }])
+  })
+
+  it('blocks a sold-out required SubItem even when its count matches the minimum', async () => {
+    const fixture = createOrderingPreview(), user = userEvent.setup()
+    Object.assign(fixture.state.menu.items[1].optionGroups[0].options[0], { availability: { ...fixture.state.menu.items[1].availability, soldOut: true } })
+    const before = await seed(fixture, [stir])
+    await open(user, fixture); await user.click(edit('ผัดเปรี้ยวหวาน'))
+    const column = within(screen.getByRole('region', { name: 'เลือกรายการย่อย' }))
+    expect((column.getByRole('button', { name: 'เลือก Topping' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(column.getByText(/ไก่ชิ้น · หมดแล้ว/)).toBeTruthy()
+    await user.click(column.getByRole('radio', { name: /เต้าหู้/ }))
+    expect((apply() as HTMLButtonElement).disabled).toBe(false)
+    await user.keyboard('{Escape}')
+    expect(await fixture.baskets.load(fixture.scope)).toEqual(before)
+  })
+
+  it('keeps removals speculative across Escape, cancel and reopening', async () => {
+    const fixture = createOrderingPreview(), user = userEvent.setup()
+    const before = await seed(fixture, [{ ...rice, options: [missing, { ...missing, sellableItemId: 'OLD' }] }])
+    await open(user, fixture); await user.click(edit())
+    await user.click(remove(1))
+    expect(within(review()).getAllByRole('button')).toHaveLength(1)
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('region', { name: 'ตรวจตัวเลือกเดิม' })).toBeNull()
+    expect(document.activeElement).toBe(edit())
+    await user.click(edit())
+    expect(within(review()).getAllByRole('button')).toHaveLength(2)
+    await user.click(remove(2)); await user.click(remove(1))
+    await user.keyboard('{Escape}')
+    expect(await fixture.baskets.load(fixture.scope)).toEqual(before)
+    expect(fixture.state.postedBodies).toHaveLength(0)
+  })
+
+  it('blocks repairs after a concurrent line edit and preserves the committed change', async () => {
+    const fixture = createOrderingPreview(), user = userEvent.setup()
+    const before = await seed(fixture, [{ ...rice, options: [missing] }])
+    await open(user, fixture); await user.click(edit())
+    await user.click(remove(1))
+    const newer = await fixture.baskets.save({ ...before, lines: [{ ...rice, quantity: 7 }] }, before)
+    await user.click(apply())
+    await screen.findByText(editorIssueLabels.localWriteFailed)
+    expect(await fixture.baskets.load(fixture.scope)).toEqual(newer)
+    expect(fixture.state.postedBodies).toHaveLength(0)
+  })
+
+  it('allows clearing a malformed required radio quantity but requires valid reselection', async () => {
+    const fixture = createOrderingPreview(), user = userEvent.setup()
+    const before = await seed(fixture, [{ ...stir, options: [{ ...chicken, quantity: 2 }, egg] }])
+    await open(user, fixture); await user.click(edit('ผัดเปรี้ยวหวาน'))
+    const column = within(screen.getByRole('region', { name: 'เลือกรายการย่อย' }))
+    await user.click(column.getByRole('button', { name: 'ล้างตัวเลือกกลุ่มนี้' }))
+    expect((column.getByRole('button', { name: 'เลือก Topping' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(await fixture.baskets.load(fixture.scope)).toEqual(before)
+    await user.click(column.getByRole('radio', { name: /ไก่ชิ้น/ }))
+    await user.click(apply())
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect((await savedLine(fixture)).options).toEqual([egg, chicken])
+  })
+
+  it('disables removal when the original line has been edited while reviewing', async () => {
+    const fixture = createOrderingPreview(), user = userEvent.setup()
+    const before = await seed(fixture, [{ ...rice, options: [missing] }, rice])
+    await open(user, fixture)
+    await user.click(screen.getAllByRole('button', { name: 'แก้ตัวเลือก ข้าวผัดกุ้ง' })[0])
+    await user.click(screen.getAllByRole('button', { name: 'ลบรายการ ข้าวผัดกุ้ง' })[1])
+    await screen.findByText('ตะกร้าหรือข้อมูลเมนูเปลี่ยนแล้ว กรุณายกเลิกและเลือกแก้รายการใหม่')
+    expect((remove(1) as HTMLButtonElement).disabled).toBe(true)
+    expect(await savedLine(fixture)).toEqual(before.lines[0])
+    expect(fixture.state.postedBodies).toHaveLength(0)
+  })
+})
