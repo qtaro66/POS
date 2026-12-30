@@ -1181,3 +1181,73 @@ describe('review a moved table before sending', () => {
     expect(fixture.state.postedBodies).toHaveLength(0)
   })
 })
+
+describe('incomplete quantity input in the option picker', () => {
+  // jsdom does not model the browser's intermediate number strings (for example "1e").
+  function incomplete(field: HTMLInputElement) {
+    const validity = vi.spyOn(field.validity, 'badInput', 'get').mockReturnValue(true)
+    fireEvent.input(field, { target: { value: '' } })
+    validity.mockRestore()
+  }
+  const field = (name: string) => screen.getByRole('spinbutton', { name }) as HTMLInputElement
+  const add = () => screen.getByRole('button', { name: 'ลงตะกร้า' }) as HTMLButtonElement
+  const next = () => screen.getByRole('button', { name: 'เลือก Topping' }) as HTMLButtonElement
+
+  it('blocks an optional Topping even when the browser reports an empty value twice, then accepts an intentional clear', async () => {
+    const fixture = createOrderingPreview(), user = userEvent.setup()
+    await open(user, fixture)
+    await user.click(screen.getByRole('button', { name: 'เลือกเมนู ข้าวผัดกุ้ง' }))
+    const egg = field('จำนวน ไข่ดาว')
+    fireEvent.change(egg, { target: { value: '2' } })
+    incomplete(egg)
+    expect(egg.getAttribute('aria-invalid')).toBe('true')
+    expect(screen.getByText('ไข่ดาว · กรอกจำนวนเต็มที่มากกว่า 0')).toBeTruthy()
+    expect(screen.getByText(/เลือกแล้ว —/)).toBeTruthy()
+    expect(add().disabled).toBe(true)
+    await user.click(add())
+    expect(await fixture.baskets.load(fixture.scope)).toBeNull()
+    fireEvent.input(egg, { target: { value: '' } })
+    expect(add().disabled).toBe(false)
+    await user.click(add())
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect((await fixture.baskets.load(fixture.scope))?.lines[0].options).toEqual([])
+  })
+
+  it('keeps incomplete SubItems independent even when the group minimum is already met', async () => {
+    const fixture = createOrderingPreview(), user = userEvent.setup()
+    Object.assign(fixture.state.menu.items[1].optionGroups[0], { allowRepeatedOption: true, maxSelections: 3, maxQuantityPerOption: 2 })
+    await open(user, fixture)
+    await user.click(screen.getByRole('button', { name: 'เลือกเมนู ผัดเปรี้ยวหวาน' }))
+    const tofu = field('จำนวน เต้าหู้'), chicken = field('จำนวน ไก่ชิ้น')
+    incomplete(tofu)
+    incomplete(chicken)
+    fireEvent.input(tofu, { target: { value: '1' } })
+    expect(next().disabled).toBe(true)
+    expect(chicken.getAttribute('aria-invalid')).toBe('true')
+    fireEvent.input(chicken, { target: { value: '2' } })
+    expect(next().disabled).toBe(false)
+    await user.click(next())
+    await user.click(add())
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect((await fixture.baskets.load(fixture.scope))?.lines[0].options?.map(option => option.quantity)).toEqual([1, 2])
+  })
+
+  it('retains an incomplete Topping across picker navigation until the group is explicitly cleared', async () => {
+    const fixture = createOrderingPreview(), user = userEvent.setup()
+    await open(user, fixture)
+    await user.click(screen.getByRole('button', { name: 'เลือกเมนู ผัดเปรี้ยวหวาน' }))
+    await user.click(screen.getByRole('radio', { name: /เต้าหู้/ }))
+    incomplete(field('จำนวน ไข่ดาว'))
+    await user.click(screen.getByRole('button', { name: 'กลับไปเลือกรายการย่อย' }))
+    await user.click(next())
+    expect(add().disabled).toBe(true)
+    await user.click(screen.getByRole('button', { name: 'ล้างตัวเลือกกลุ่มนี้' }))
+    expect(field('จำนวน ไข่ดาว').value).toBe('0')
+    expect(add().disabled).toBe(false)
+    await user.click(add())
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect((await fixture.baskets.load(fixture.scope))?.lines[0].options).toEqual([
+      { optionGroupId: 'DEMO-SUB', sellableItemId: 'DEMO-TOFU', quantity: 1 },
+    ])
+  })
+})

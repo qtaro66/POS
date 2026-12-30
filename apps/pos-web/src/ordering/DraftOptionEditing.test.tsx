@@ -505,3 +505,59 @@ it('returns focus to Sent instead of a hidden row when cancelling from the other
   expect(await fixture.baskets.load(fixture.scope)).toEqual(before)
   expect(fixture.state.postedBodies).toHaveLength(0)
 })
+
+describe('incomplete quantity input in saved options', () => {
+  it('allows a single-choice replacement for an incomplete sold-out quantity without leaving a blocked field', async () => {
+    const fixture = createOrderingPreview(), user = userEvent.setup()
+    fixture.state.menu = { ...fixture.state.menu, items: fixture.state.menu.items.map(item => item.sellableItemId !== 'DEMO-RICE' ? item : {
+      ...item, optionGroups: item.optionGroups.map(group => ({ ...group, minSelections: 1, maxSelections: 1, options: [
+        { ...group.options[0], availability: { ...group.options[0].availability, soldOut: true } },
+        { ...group.options[0], sellableItemId: 'DEMO-CHEESE', displayName: 'ชีส', unitPrice: 20 },
+      ] })),
+    }) }
+    await seed(fixture)
+    await open(user, fixture)
+    await user.click(screen.getByRole('button', { name: 'แก้ตัวเลือก ข้าวผัดกุ้ง' }))
+    const egg = screen.getByRole('spinbutton', { name: 'จำนวน ไข่ดาว' }) as HTMLInputElement
+    const validity = vi.spyOn(egg.validity, 'badInput', 'get').mockReturnValue(true)
+    fireEvent.input(egg, { target: { value: '' } })
+    validity.mockRestore()
+    expect(egg.disabled).toBe(false)
+    expect((apply() as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.input(screen.getByRole('spinbutton', { name: 'จำนวน ชีส' }), { target: { value: '1' } })
+    expect(egg.disabled).toBe(true)
+    expect(egg.value).toBe('0')
+    expect((apply() as HTMLButtonElement).disabled).toBe(false)
+    await user.click(apply())
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect((await fixture.baskets.load(fixture.scope))?.lines[0].options).toEqual([
+      { optionGroupId: 'DEMO-TOPPING', sellableItemId: 'DEMO-CHEESE', quantity: 1 },
+    ])
+  })
+
+  it('protects the saved line and revision until the employee corrects and confirms', async () => {
+    const fixture = createOrderingPreview(), user = userEvent.setup()
+    await seed(fixture)
+    const original = await fixture.baskets.load(fixture.scope)
+    await open(user, fixture)
+    const edit = screen.getByRole('button', { name: 'แก้ตัวเลือก ข้าวผัดกุ้ง' })
+    await user.click(edit)
+    const egg = () => screen.getByRole('spinbutton', { name: 'จำนวน ไข่ดาว' }) as HTMLInputElement
+    const validity = vi.spyOn(egg().validity, 'badInput', 'get').mockReturnValue(true)
+    fireEvent.input(egg(), { target: { value: '' } })
+    validity.mockRestore()
+    expect((apply() as HTMLButtonElement).disabled).toBe(true)
+    await user.click(apply())
+    await user.click(screen.getByRole('button', { name: 'ยกเลิกแก้ตัวเลือก' }))
+    expect(await fixture.baskets.load(fixture.scope)).toEqual(original)
+    await user.click(edit)
+    expect(egg().value).toBe('1')
+    fireEvent.input(egg(), { target: { value: '2' } })
+    await user.click(apply())
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    const saved = await fixture.baskets.load(fixture.scope)
+    expect(saved?.revision).toBe(original!.revision + 1)
+    expect(saved?.lines).toEqual([{ ...rice, options: [{ ...rice.options![0], quantity: 2 }] }])
+    expect(fixture.state.postedBodies).toHaveLength(0)
+  })
+})

@@ -42,6 +42,21 @@ option repair, stale data and row removal. The Edge DraftPrices Flow also checks
 that returning to an option edit retains a changed Topping on a price-approved
 line, leaves the order unsent and restores focus after confirmation.
 
+## Incomplete quantities during repair
+
+The [option picker](0180-pc-pos-ordering-workspace.md) tracks incomplete input
+by group and option within the open selection. While a field is incomplete,
+its previous quantity is excluded from validation totals but retained for
+the removal limit on an unavailable option. Fixing a sibling in a multiple-choice
+group cannot clear the error. Resetting the group or choosing a replacement in a
+single-choice group discards the superseded input. Cancelling restores the saved
+line the next time it is opened. No intermediate text or error is persisted.
+
+The Edge DraftPrices Flow types an unfinished exponent on an approved line,
+checks that confirmation is blocked and repairs it with Backspace. It also
+checks an unfinished minus sign and an intentional clear on a new selection.
+Both paths check the saved revision and order and price request counts.
+
 ## Revision and lifecycle boundaries
 
 An edit captures the displayed basket and the row index. Read the original
