@@ -37,6 +37,37 @@ retain independent fulfillment and editable quantity/comment/fulfillment control
 Beginning menu selection from Sent reveals Basket before confirmation, so the
 active next-line fulfillment choice is visible rather than hidden in another tab.
 
+## Leaving an unfinished order edit (D18.1, D18.4 and D18.6)
+
+Back to the floor plan and main navigation away from Tables ask for a
+decision while selecting a new item, editing an existing row's options,
+typing a comment or proposing a price. The warning names the destination
+and kind of change without repeating the entered text, price or PIN.
+
+- **อยู่หน้าเดิม** is focused first. Choosing it or pressing Escape in the
+  warning returns focus to the active Basket or Sent tab. The unconfirmed
+  choices remain. Opening the warning clears the price approval PIN, so the
+  approver must enter it again even after choosing to stay.
+- **ทิ้งการแก้ไขและออก** continues to the named destination and drops only
+  the unconfirmed edit. Choosing a different sidebar destination first
+  replaces the previous destination. No order, price request or save is
+  triggered by either choice.
+- Switching Basket/Sent tabs, returning to an already active Tables page
+  and navigating with only saved lines do not ask for confirmation.
+  Lock always takes effect immediately, including during the warning.
+  An editor replacement cannot inherit another operator's decision.
+
+The active editor owns the pending navigation and binds it to the current
+edit. The shell and floor-plan button consult it only for voluntary exits.
+No confirmation stands in the way of a session ending, operator replacement,
+or a command already in progress. Persisted requests still use their normal
+recovery procedures.
+
+The editor also asks the browser for a standard reload or close warning
+while input is unconfirmed. Browsers can suppress that warning. A reload
+that proceeds, a crash or a lock can still lose unconfirmed choices.
+Only committed lines can be recovered from the basket store.
+
 ## Outcomes, navigation and recovery
 
 BasketPanel retains ownership of editor refresh/cancel. Tab changes never remount

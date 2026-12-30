@@ -25,7 +25,7 @@ import { CommandRecoveryPanel } from './CommandRecoveryPanel.tsx'
 import type { RecoveryReadPort } from './recoveryController.ts'
 import { PcPosShell } from '../shell/PcPosShell.tsx'
 import './TableWorkspace.css'
-import { OrderEntryWorkspace, type OrderingEntryPort } from './OrderEntryWorkspace.tsx'
+import { OrderEntryWorkspace, type OrderEntryExit, type OrderingEntryPort } from './OrderEntryWorkspace.tsx'
 import type { BasketSubmissionResult } from './basketSubmission.ts'
 import { browserFreshnessHost, createDataFreshness, observeDataFreshness } from '../shell/dataFreshness.ts'
 import { DataFreshnessPanel, DataFreshnessSidebar } from '../shell/DataFreshnessPanel.tsx'
@@ -109,6 +109,11 @@ export function SentOrdersWorkspace({ client, branchLabel, preview, onLock, reco
   const [tableFilter, setTableFilter] = useState<SessionStatus>()
   const visibleTables = tableFilter ? state.tables.filter(table => table.status === tableFilter) : state.tables
   const [entry, setEntry] = useState<{ owner: typeof controller; sessionId: string } | null>(null)
+  const exitRef = useRef<OrderEntryExit>(null)
+  const leaveTables: OrderEntryExit = (destination, proceed) => {
+    if (exitRef.current) exitRef.current(destination, proceed)
+    else proceed()
+  }
   const inSession = entry?.owner === controller && entry.sessionId === state.selectedSessionId
   const selectionVisible = inSession || !tableFilter || visibleTables.some(table => table.tableSessionId === state.selectedSessionId)
   const detail = selectionVisible && state.tablesPhase === 'ready' && state.detailPhase === 'ready' ? state.detail : null
@@ -136,7 +141,7 @@ export function SentOrdersWorkspace({ client, branchLabel, preview, onLock, reco
         detail={detail} send={client.cashRecovery?.submit ?? client.cashStep} simulateReceipt={client.simulateReceipt} refresh={() => { void controller.refresh(); void freshness.refresh() }} />}
       <Totals detail={detail} compact={inSession} /></>}
   </section>
-  return <PcPosShell reportScopeKey={reportScope} branchLabel={branchLabel} preview={preview} onLock={onLock}
+  return <PcPosShell leaveTables={leaveTables} reportScopeKey={reportScope} branchLabel={branchLabel} preview={preview} onLock={onLock}
     operator={<CurrentOperator client={client} preview={preview} compact />}
     historyPage={canReadHistory ? <CashHistoryWorkspace key={reportScope} port={client} scopeKey={reportScope} /> : undefined}
     reportsPage={canReadReports ? investigation => <ClosingReportWorkspace key={reportScope} port={client}
@@ -179,11 +184,11 @@ export function SentOrdersWorkspace({ client, branchLabel, preview, onLock, reco
         {!preview && ordering && <TransferItems key={'transfer:' + reportScope} port={ordering} detail={detail}
           refresh={() => { setFloorRefresh(version => version + 1); void controller.refresh(); void freshness.refresh() }} />}
         {!preview && ordering && <TransferItemsHistory key={'transfer-history:' + reportScope} client={ordering.client} selectedSessionId={detail?.session.tableSessionId} />}
-        {inSession && <button className="workspace-back" onClick={() => { moveFocus.current = true; setEntry(null) }}>{s.backToTables}</button>}
+        {inSession && <button className="workspace-back" onClick={() => leaveTables('ผังโต๊ะ', () => { moveFocus.current = true; setEntry(null) })}>{s.backToTables}</button>}
         {receipt?.owner === client && <div className="workspace-receipt" role="status"><strong>สาขารับออร์เดอร์แล้ว</strong> · Request ID: {receipt.outcome.requestId}
           {!receipt.outcome.localApplied && <p>ข้อมูลในเครื่องยังปรับปรุงไม่ครบ กรุณาตรวจผลคำขอเดิม ห้ามสร้างออร์เดอร์ใหม่แทน</p>}
           <button aria-label="ปิดข้อความรับออร์เดอร์" onClick={() => setReceipt(null)}>×</button></div>}
-        {inSession && ordering ? <OrderEntryWorkspace port={ordering} sessionId={state.selectedSessionId!} sent={sentPanel} onAccepted={outcome => {
+        {inSession && ordering ? <OrderEntryWorkspace exitRef={exitRef} port={ordering} sessionId={state.selectedSessionId!} sent={sentPanel} onAccepted={outcome => {
           setReceipt({ owner: client, outcome }); void controller.refresh(); void freshness.refresh()
         }} /> : <div className={inSession ? 'session-ordering-panels' : 'ordering-panels'}>
           {!inSession && <div className="floor-plan-column">

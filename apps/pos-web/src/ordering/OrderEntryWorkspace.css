@@ -73,3 +73,12 @@
 .basket-panel .basket-edit-options { margin-top: 10px; }
 .order-entry-left:focus-visible { outline: 3px solid #e95e13; outline-offset: -3px; }
 @media (max-width: 800px) { .order-entry-workspace { grid-template-columns: 1fr; } .order-entry-left { min-height: 560px; } .menu-selector { min-height: 480px; margin-top: 12px; } }
+
+.order-entry-workspace[hidden] { display: none; }
+.entry-leave { width: min(100%, 560px); margin: auto; padding: 24px; overflow-y: auto; color: #17364c; }
+.entry-leave h2 { font-size: 21px; }
+.entry-leave p { margin: 12px 0 20px; line-height: 1.6; }
+.entry-leave > div { display: flex; flex-wrap: wrap; gap: 12px; }
+.entry-leave button { padding: 10px 16px; border: 1px solid #b85542; background: white; color: #862c20; border-radius: 8px; font-weight: 600; }
+.entry-leave button:first-child { background: #007d93; border-color: #007d93; color: white; }
+.entry-leave button:focus-visible { outline: 3px solid #17364c; outline-offset: 3px; }

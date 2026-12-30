@@ -14,13 +14,14 @@ const pages = [
 type PageId = typeof pages[number]['id']
 export type SystemFocusTarget = 'print-attention-title' | 'cloud-outbox-title'
 
-export function PcPosShell({ branchLabel, preview, onLock, children, sidebarStatus, systemPage, homePage, storePage, reportsPage, reportScopeKey, historyPage, operator }: {
+export function PcPosShell({ branchLabel, preview, onLock, children, sidebarStatus, systemPage, homePage, storePage, reportsPage, reportScopeKey, historyPage, operator, leaveTables }: {
   branchLabel: string; preview: boolean; onLock: () => void; children: ReactNode; sidebarStatus?: ReactNode; systemPage?: ReactNode | ((openReports: (target: ReportInvestigationTarget) => void) => ReactNode); storePage?: ReactNode
   homePage?: (openTables: () => void, openSystem: (target?: SystemFocusTarget) => void, openStore: () => void) => ReactNode
   reportsPage?: (request: ReportInvestigationRequest) => ReactNode
   historyPage?: ReactNode
   reportScopeKey?: string
   operator?: ReactNode
+  leaveTables?: (destination: string, proceed: () => void) => void
 }) {
   const [navigation, setNavigation] = useState<{ page: PageId; revision: number; target?: string }>({ page: 'tables', revision: 0 })
   const page = navigation.page
@@ -52,7 +53,10 @@ export function PcPosShell({ branchLabel, preview, onLock, children, sidebarStat
     <div className="pos-layout">
       <aside className="pos-sidebar"><h1>{s.appTitle}</h1><nav aria-label="เมนูหลัก">
         {pages.map(value => <button key={value.id} type="button" aria-current={page === value.id ? 'page' : undefined}
-          onClick={() => navigate(value.id)}>
+          onClick={() => {
+            if (page === 'tables' && value.id !== page && leaveTables) leaveTables(value.label, () => navigate(value.id))
+            else navigate(value.id)
+          }}>
           <span aria-hidden="true">{value.icon}</span>{value.label}</button>)}
       </nav>{sidebarStatus ?? <p>ข้อมูลจากบริการสาขา<br />ตามเวลาที่อ่านล่าสุด</p>}</aside>
       <main className="ordering-main" ref={main} tabIndex={-1} aria-label={selected.label}>
