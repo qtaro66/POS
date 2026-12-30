@@ -977,3 +977,100 @@ describe('order acceptance notice isolation', () => {
     })
   }
 })
+
+describe('payment locks observed while order entry remains open', () => {
+  const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name })
+  async function ready() {
+    const fixture = createOrderingPreview(), user = userEvent.setup()
+    await open(user, fixture)
+    await addWater(user)
+    const saved = await fixture.baskets.load(fixture.scope)
+    return { fixture, user, saved }
+  }
+
+  it('freezes basket commands when the table list locks even if detail cannot load', async () => {
+    const { fixture, user, saved } = await ready()
+    fixture.state.locked = true
+    vi.spyOn(fixture.client, 'sessionDetail').mockRejectedValueOnce(new Error('offline'))
+    await user.click(button('รีเฟรชข้อมูล'))
+    await screen.findByText(editorIssueLabels.sessionLocked)
+    for (const name of ['เลือกเมนู น้ำเปล่า', 'เพิ่มจำนวน น้ำเปล่า', 'ลบรายการ น้ำเปล่า', 'แก้ตัวเลือก น้ำเปล่า', 'ส่งออเดอร์ 1 รายการ']) {
+      expect(button(name).disabled).toBe(true)
+    }
+    expect(screen.getByLabelText<HTMLSelectElement>('รับสินค้า น้ำเปล่า').disabled).toBe(true)
+    await user.click(button('ส่งออเดอร์ 1 รายการ'))
+    expect(await fixture.baskets.load(fixture.scope)).toEqual(saved)
+    expect(fixture.state.postedBodies).toHaveLength(0)
+  })
+
+  it('observes a payment lock from Sent detail and requires a fresh basket read after cancellation', async () => {
+    const { fixture, user, saved } = await ready()
+    const read = fixture.client.sessionDetail
+    let locked = true
+    vi.spyOn(fixture.client, 'sessionDetail').mockImplementation(async (id, signal) => {
+      const result = await read(id, signal)
+      if (result.kind !== 'ok') return result
+      return { ...result, value: { ...result.value, session: { ...result.value.session,
+        status: locked ? 'PaymentPending' as const : 'Ordering' as const, tableVersion: locked ? 2 : 3,
+      } } }
+    })
+    await user.click(screen.getByRole('tab', { name: 'ส่งแล้ว' }))
+    await user.click(button('รีเฟรชข้อมูล'))
+    await screen.findByRole('heading', { name: 'โต๊ะ: A04' })
+    await user.click(screen.getByRole('tab', { name: 'ตะกร้า (1)' }))
+    await screen.findByText(editorIssueLabels.sessionLocked)
+    locked = false
+    await user.click(button('รีเฟรชข้อมูล'))
+    await waitFor(() => expect(button('รีเฟรชข้อมูล').disabled).toBe(false))
+    expect(button('ส่งออเดอร์ 1 รายการ').disabled).toBe(true)
+    await user.click(button(bs.refresh))
+    await waitFor(() => expect(button('ส่งออเดอร์ 1 รายการ').disabled).toBe(false))
+    expect(await fixture.baskets.load(fixture.scope)).toEqual(saved)
+    expect(fixture.state.postedBodies).toHaveLength(0)
+  })
+
+  it('removes the approval PIN and allows discarding a blocked price without any command', async () => {
+    const { fixture, user, saved } = await ready()
+    await user.type(screen.getByLabelText('ราคาใหม่รายการ 1'), '25')
+    await user.click(button('🔑 ยืนยันราคาตะกร้ารายการ 1'))
+    await user.type(screen.getByLabelText('PIN ผู้อนุมัติราคาตะกร้า'), '654321')
+    fixture.state.locked = true
+    await user.click(button('รีเฟรชข้อมูล'))
+    await screen.findByText(editorIssueLabels.sessionLocked)
+    expect(screen.queryByLabelText('PIN ผู้อนุมัติราคาตะกร้า')).toBeNull()
+    expect(button('🔑 ยืนยันราคาตะกร้ารายการ 1').disabled).toBe(true)
+    await user.click(button('ยกเลิกแก้ราคา รายการ 1'))
+    expect(button(bs.refresh).disabled).toBe(false)
+    expect(button('ส่งออเดอร์ 1 รายการ').disabled).toBe(true)
+    expect(await fixture.baskets.load(fixture.scope)).toEqual(saved)
+    expect(fixture.state.postedBodies).toHaveLength(0)
+  })
+
+  for (const adding of [true, false]) {
+    it('allows cancellation but no save in a locked ' + (adding ? 'new menu' : 'option edit'), async () => {
+      const { fixture, user, saved } = await ready()
+      await user.click(button(adding ? 'เลือกเมนู ข้าวผัดกุ้ง' : 'แก้ตัวเลือก น้ำเปล่า'))
+      fixture.state.locked = true
+      await user.click(button('รีเฟรชข้อมูล'))
+      await screen.findByText(editorIssueLabels.sessionLocked)
+      expect(button(adding ? 'ลงตะกร้า' : 'ยืนยันแก้ตัวเลือก').disabled).toBe(true)
+      await user.click(button(adding ? 'ปิดตัวเลือก Topping' : 'ยกเลิกแก้ตัวเลือก'))
+      expect(button('ส่งออเดอร์ 1 รายการ').disabled).toBe(true)
+      expect(await fixture.baskets.load(fixture.scope)).toEqual(saved)
+      expect(fixture.state.postedBodies).toHaveLength(0)
+    })
+  }
+
+  it('keeps explicit GET recovery available when the payment lock follows a lost acknowledgement', async () => {
+    const { fixture, user } = await ready()
+    fixture.state.postBehavior = 'lostAfterAccept'
+    await user.click(button('ส่งออเดอร์ 1 รายการ'))
+    await screen.findByText(bs.pending)
+    fixture.state.locked = true
+    await user.click(button('รีเฟรชข้อมูล'))
+    await user.click(button(bs.check))
+    await screen.findByRole('button', { name: 'ปิดข้อความรับออร์เดอร์' })
+    expect(fixture.state.postedBodies).toHaveLength(1)
+    expect(await fixture.baskets.load(fixture.scope)).toBeNull()
+  })
+})

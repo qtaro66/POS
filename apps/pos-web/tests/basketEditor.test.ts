@@ -561,3 +561,89 @@ test('an in-flight order, comment or menu choice cannot be replaced by a new pri
   assert.ok(editor.getSnapshot().basket?.pendingRequestId)
   tryEdit()
 })
+
+test('observed payment lock blocks new work without writing the saved basket or contacting Branch', async () => {
+  const { editor, state, baskets, calls } = harness()
+  await editor.refresh()
+  await editor.addLine(selection)
+  const saved = editor.getSnapshot().basket!, count = calls.length
+  editor.observeSession({ ...state.detail.session, status: 'PaymentPending', tableVersion: 2 })
+  assert.equal(editor.getSnapshot().issue, 'sessionLocked')
+  assert.equal(editor.beginAddition(state.menu.items[0]), null)
+  assert.equal(await editor.addLine(selection), false)
+  assert.equal(await editor.replaceLine(0, { ...saved.lines[0], quantity: 2 }, saved), false)
+  assert.equal(await editor.removeLine(0, saved), false)
+  editor.changeComment(0, 'new', saved)
+  assert.equal(editor.getSnapshot().commentEdit, null)
+  await editor.approvePrice(0, 25, null, '654321', saved)
+  assert.equal(await editor.submit(), null)
+  assert.equal(calls.length, count)
+  assert.deepEqual(await baskets.load(scope), saved)
+})
+
+test('a delayed ordering read cannot reopen a locked editor until a newer basket refresh', async () => {
+  const { editor, state } = harness()
+  const release = deferred<void>(), started = deferred<void>()
+  state.holdReads = release.promise
+  state.onRead = () => started.resolve()
+  const first = editor.refresh()
+  await started.promise
+  editor.observeSession({ ...state.detail.session, tableVersion: 4, status: 'PaymentInProgress' })
+  editor.observeSession({ ...state.detail.session, tableVersion: 2, status: 'PaymentPending' })
+  release.resolve()
+  await first
+  assert.equal(editor.getSnapshot().issue, 'sessionLocked')
+  state.detail = { ...state.detail, session: { ...state.detail.session, tableVersion: 4 } }
+  await editor.refresh()
+  assert.equal(editor.getSnapshot().issue, 'sessionLocked')
+  state.detail = { ...state.detail, session: { ...state.detail.session, tableVersion: 5 } }
+  editor.observeSession(state.detail.session)
+  assert.equal(editor.getSnapshot().issue, 'sessionLocked')
+  await editor.refresh()
+  assert.equal(editor.getSnapshot().issue, null)
+  assert.equal(await editor.addLine(selection), true)
+})
+
+test('an unrelated session, older lock and concurrent append cannot freeze a current ordering basket', async () => {
+  const { editor, state } = harness()
+  state.detail = { ...state.detail, session: { ...state.detail.session, tableVersion: 3 } }
+  await editor.refresh()
+  editor.observeSession({ ...state.detail.session, tableSessionId: 'OTHER', tableVersion: 7, status: 'PaymentPending' })
+  editor.observeSession({ ...state.detail.session, tableVersion: 2, status: 'Closed' })
+  editor.observeSession({ ...state.detail.session, tableVersion: 4 })
+  assert.equal(editor.getSnapshot().issue, null)
+  assert.equal(await editor.addLine(selection), true)
+  await editor.refresh()
+  assert.equal(editor.getSnapshot().issue, null)
+})
+
+test('a lock preserves pending order recovery by request ID without a second POST', async () => {
+  const { editor, state, calls } = harness()
+  await editor.refresh()
+  await editor.addLine(selection)
+  state.losePost = true
+  assert.equal((await editor.submit())?.kind, 'pending')
+  const id = editor.getSnapshot().basket!.pendingRequestId
+  assert.ok(id)
+  editor.observeSession({ ...state.detail.session, status: 'PaymentPending', tableVersion: 2 })
+  assert.equal(editor.getSnapshot().basket!.pendingRequestId, id)
+  state.accepted = true
+  assert.equal((await editor.recover())?.kind, 'durable')
+  assert.equal(editor.getSnapshot().basket, null)
+  assert.equal(calls.filter(call => call.init.method === 'POST').length, 1)
+})
+
+test('a lock keeps an open note available for copying or discard without allowing its application', async () => {
+  const { editor, state, baskets } = harness()
+  await editor.refresh()
+  await editor.addLine(selection)
+  const saved = editor.getSnapshot().basket!
+  editor.changeComment(0, 'proposal', saved)
+  const edit = editor.getSnapshot().commentEdit!
+  editor.observeSession({ ...state.detail.session, status: 'PartiallyPaid', tableVersion: 2 })
+  assert.equal(await editor.applyComment(edit), false)
+  assert.equal(editor.getSnapshot().commentEdit, edit)
+  editor.discardComment(edit)
+  assert.equal(editor.getSnapshot().commentEdit, null)
+  assert.deepEqual(await baskets.load(scope), saved)
+})

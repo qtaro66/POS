@@ -89,6 +89,17 @@ export function createBasketEditor(client: Client, tableSessionId: string, facto
   const readBasket = (signal: AbortSignal) => boundedRead(signal, () => baskets.load(scope))
   const editable = () => canEditBasket(state) && !abort?.signal.aborted
 
+  // The floor and Sent read independently of the basket. An older in-flight
+  // basket read must not undo a lock observed on either surface.
+  let lockedThrough = -1
+  function observeSession(session: SessionDetail['session']) {
+    if (session.tableSessionId !== tableSessionId || session.status === 'Ordering') return
+    lockedThrough = Math.max(lockedThrough, session.tableVersion)
+    if (!state.issue && state.detail && state.detail.session.tableVersion <= lockedThrough) {
+      update({ issue: 'sessionLocked' })
+    }
+  }
+
   async function refresh(priceMessage: string | null = null) {
     cancel()
     const current = epoch, controller = new AbortController()
@@ -106,7 +117,8 @@ export function createBasketEditor(client: Client, tableSessionId: string, facto
     if (current !== epoch || controller.signal.aborted) return
     const detail = reads[0].status === 'fulfilled' && reads[0].value.kind === 'ok' ? reads[0].value.value : null
     const menu = reads[1].status === 'fulfilled' && reads[1].value.kind === 'ok' ? reads[1].value.value : null
-    const issue: EditorIssue | null = !detail ? 'sessionUnavailable' : detail.session.status !== 'Ordering' ? 'sessionLocked'
+    const issue: EditorIssue | null = !detail ? 'sessionUnavailable'
+      : detail.session.status !== 'Ordering' || detail.session.tableVersion <= lockedThrough ? 'sessionLocked'
       : !menu ? 'catalogUnavailable' : basket && basket.sessionMasterDataVersion !== menu.masterDataVersion ? 'catalogChanged' : null
     update({ phase: 'ready', detail, menu, issue })
   }
@@ -280,7 +292,7 @@ export function createBasketEditor(client: Client, tableSessionId: string, facto
   return {
     getSnapshot: () => state,
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } },
-    refresh: () => refresh(), cancel,
+    refresh: () => refresh(), cancel, observeSession,
     inspectPriceHead, acceptPriceHead, finishPrice,
     closePriceHead() { if (state.activity === 'idle') update({ priceHead: null, priceMessage: null }) },
     // Volatile form data only. The PIN is supplied once, at confirmation, and never joins this snapshot.

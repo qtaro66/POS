@@ -196,7 +196,16 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
       afterCancel.draftPrices[0].receipt.command.commandRequestId === last.command.commandRequestId &&
       orders.length === 0 && posts.length === 3, 'cancel-menu-preserves-approved-line-without-post')
     result.Phase = 'submit-and-cash'; await submit(); await button('กลับผังโต๊ะ').click()
-    await page.getByRole('button', { name: /^A01 / }).click(); await button('ขอชำระเงิน').click(); await page.getByLabel('เงินสดที่รับ').fill('145')
+    await enter()
+    await menuItem.click(); await button('ปิดตัวเลือก Topping').click()
+    const sentTab = page.getByRole('tab', { name: 'ส่งแล้ว', exact: true })
+    await sentTab.click(); await button('ขอชำระเงิน').click()
+    await page.getByLabel('เงินสดที่รับ').waitFor()
+    await page.getByRole('tab', { name: 'ตะกร้า (0)', exact: true }).click()
+    await page.getByText(/โต๊ะนี้ยังไม่อนุญาตให้เพิ่มหรือแก้รายการ/).waitFor()
+    check(await menuItem.isDisabled() && !(await basket()) && orders.length === 1 && posts.length === 3,
+      'sent-payment-lock-protects-open-basket-without-resubmission')
+    await sentTab.click(); await page.getByLabel('เงินสดที่รับ').fill('145')
     const notice = page.locator('.workspace-receipt')
     check((await notice.innerText()).includes(orders[0].postDataJSON().context.requestId), 'same-session-keeps-order-acceptance')
     const cash = page.waitForResponse(r => r.url().endsWith('/tables/complete-cash-sale')); await button('ปิดบิลเงินสด (ทดสอบ)').click(); const response = await cash, value = await response.json()

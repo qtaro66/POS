@@ -196,6 +196,8 @@ export function SentOrdersWorkspace({ client, branchLabel, preview, onLock, reco
           {!receipt.outcome.localApplied && <p>ข้อมูลในเครื่องยังปรับปรุงไม่ครบ กรุณาตรวจผลคำขอเดิม ห้ามสร้างออร์เดอร์ใหม่แทน</p>}
           <button aria-label="ปิดข้อความรับออร์เดอร์" onClick={() => setReceipt(null)}>×</button></div>}
         {inSession && ordering ? <OrderEntryWorkspace exitRef={exitRef} port={ordering} sessionId={state.selectedSessionId!} sent={sentPanel}
+          listedSession={state.tables.find(table => table.tableSessionId === state.selectedSessionId)}
+          sentSession={detail?.session}
           onSubmitStart={() => setReceipt(null)} onAccepted={outcome => {
             setReceipt({ owner: controller, factory: ordering.factory, outcome })
             void controller.refresh(); void freshness.refresh()
