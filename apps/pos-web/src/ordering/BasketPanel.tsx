@@ -43,10 +43,10 @@ function Comment({ controller, state, index, disabled }: { controller: Controlle
   </form></details>
 }
 
-export function BasketPanel({ controller, onSubmitStart, onEditLine, editing = false, onResumeEdit, visible = true }: {
+export function BasketPanel({ controller, onSubmitStart, onEditLine, editing = false, onResumePicker, visible = true }: {
   onSubmitStart?: () => void
   controller: Controller; onEditLine?: (edit: DraftLineEdit, trigger: HTMLButtonElement) => void; visible?: boolean
-  editing?: boolean; onResumeEdit?: () => void
+  editing?: boolean; onResumePicker?: () => void
 }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot)
   const headingId = useId(), result = useRef<HTMLDivElement>(null)
@@ -141,13 +141,16 @@ export function BasketPanel({ controller, onSubmitStart, onEditLine, editing = f
           section?.querySelector<HTMLInputElement>('input[type="password"], fieldset:enabled input')?.focus()
         }}>กลับไปแก้ราคา รายการ {priceEdit.index + 1}</button>
       </div>}
-      {state.addition && <p role="status" className="basket-pending-item">
-        ยังไม่ได้ลงตะกร้า · <strong>{state.addition.item.displayName}</strong>
-        {state.issue ? ' · ยกเลิกการเลือกแล้วอ่านข้อมูลใหม่' : ' · ลงตะกร้าหรือยกเลิกก่อนส่งออเดอร์'}
-      </p>}
+      {state.addition && <div className="basket-comment-notice">
+        <p role="status" className="basket-pending-item">
+          ยังไม่ได้ลงตะกร้า · <strong>{state.addition.item.displayName}</strong>
+          {state.issue ? ' · ยกเลิกการเลือกแล้วอ่านข้อมูลใหม่' : ' · ลงตะกร้าหรือยกเลิกก่อนส่งออเดอร์'}
+        </p>
+        {onResumePicker && <button type="button" disabled={busy} onClick={onResumePicker}>กลับไปเลือกเมนูที่ค้างอยู่</button>}
+      </div>}
       {editing && <div className="basket-comment-notice">
         <p role="status">กรุณายืนยันหรือยกเลิกตัวเลือกเดิมก่อนแก้ตัวเลือกอื่นหรือส่งออเดอร์</p>
-        {onResumeEdit && <button type="button" onClick={onResumeEdit}>กลับไปแก้ตัวเลือก</button>}
+        {onResumePicker && <button type="button" onClick={onResumePicker}>กลับไปแก้ตัวเลือก</button>}
       </div>}
       {!state.basket?.pendingRequestId && <button className="basket-submit" disabled={!editable || !lines.length || editing || state.basket?.draftPrices?.some(entry => entry?.invalid)} onClick={() => { onSubmitStart?.(); void controller.submit() }}>ส่งออเดอร์ {unreadable ? '—' : lines.length} รายการ</button>}</footer>
   </section>

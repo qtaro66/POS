@@ -461,6 +461,129 @@ describe('pending new menu selection', () => {
     return { fixture, user, view, submit, trigger, saved }
   }
 
+  const resumeMenu = () => screen.getByRole('button', { name: 'กลับไปเลือกเมนูที่ค้างอยู่' })
+  const eggs = () => screen.getByRole<HTMLInputElement>('spinbutton', { name: 'จำนวน ไข่ดาว' })
+  const add = () => screen.getByRole<HTMLButtonElement>('button', { name: 'ลงตะกร้า' })
+
+  it('resumes a direct Topping on a repeated menu click and saves it exactly once', async () => {
+    const { fixture, user, submit, trigger, saved } = await start('ข้าวผัดกุ้ง')
+    const dialog = screen.getByRole('dialog')
+    fireEvent.change(eggs(), { target: { value: '2' } })
+    await user.click(trigger)
+    expect(eggs().value).toBe('2')
+    expect(document.activeElement).toBe(dialog)
+    expect(submit.disabled).toBe(true)
+    expect(await fixture.baskets.load(fixture.scope)).toEqual(saved)
+    await user.click(add())
+    await screen.findByRole('tab', { name: 'ตะกร้า (2)' })
+    const updated = await fixture.baskets.load(fixture.scope)
+    expect(updated?.revision).toBe(saved.revision + 1)
+    expect(updated?.lines[0]).toEqual(saved.lines[0])
+    expect(updated?.lines[1].options).toEqual([{ optionGroupId: 'DEMO-TOPPING', sellableItemId: 'DEMO-EGG', quantity: 2 }])
+    expect(screen.queryByRole('button', { name: 'กลับไปเลือกเมนูที่ค้างอยู่' })).toBeNull()
+    await user.click(trigger)
+    expect(eggs().value).toBe('0')
+    expect(fixture.state.postedBodies).toHaveLength(0)
+  })
+
+  it('returns from Sent to the same Topping with SubItem and fulfillment intact', async () => {
+    const { fixture, user, submit, trigger, saved } = await start()
+    await user.click(screen.getByRole('radio', { name: bs.takeaway }))
+    await user.click(screen.getByRole('radio', { name: /เต้าหู้/ }))
+    fireEvent.change(eggs(), { target: { value: '2' } })
+    await user.click(screen.getByRole('tab', { name: 'ส่งแล้ว' }))
+    await user.click(trigger)
+    expect(screen.getByRole('tab', { name: 'ตะกร้า (1)' }).getAttribute('aria-selected')).toBe('true')
+    expect(document.activeElement).toBe(screen.getByRole('dialog'))
+    expect(eggs().value).toBe('2')
+    expect(submit.disabled).toBe(true)
+    await user.click(add())
+    await screen.findByRole('tab', { name: 'ตะกร้า (2)' })
+    await user.click(screen.getByRole('button', { name: 'ส่งออเดอร์ 2 รายการ' }))
+    await screen.findByRole('button', { name: 'ปิดข้อความรับออร์เดอร์' })
+    expect(fixture.state.postedBodies).toHaveLength(1)
+    expect(JSON.parse(fixture.state.postedBodies[0]).lines).toEqual([saved.lines[0], {
+      sellableItemId: 'DEMO-STIR', quantity: 1, fulfillmentType: 'Takeaway', comment: null, options: [
+        { optionGroupId: 'DEMO-SUB', sellableItemId: 'DEMO-TOFU', quantity: 1 },
+        { optionGroupId: 'DEMO-TOPPING', sellableItemId: 'DEMO-EGG', quantity: 2 },
+      ],
+    }])
+  })
+
+  it('resumes SubItem review after Back and preserves the unconfirmed Topping', async () => {
+    const { user, trigger, fixture, saved } = await start()
+    await user.click(screen.getByRole('radio', { name: /ไก่ชิ้น/ }))
+    fireEvent.change(eggs(), { target: { value: '2' } })
+    await user.click(screen.getByRole('button', { name: 'กลับไปเลือกรายการย่อย' }))
+    await user.click(trigger)
+    const column = screen.getByRole('region', { name: 'เลือกรายการย่อย' })
+    expect(document.activeElement).toBe(column)
+    expect(within(column).getByRole<HTMLInputElement>('radio', { name: /ไก่ชิ้น/ }).checked).toBe(true)
+    resumeMenu().focus()
+    await user.keyboard('{Enter}')
+    expect(document.activeElement).toBe(column)
+    await user.click(screen.getByRole('button', { name: 'เลือก Topping' }))
+    expect(eggs().value).toBe('2')
+    await user.click(resumeMenu())
+    expect(document.activeElement).toBe(screen.getByRole('dialog'))
+    await user.keyboard('{Escape}')
+    expect(document.activeElement).toBe(trigger)
+    expect(await fixture.baskets.load(fixture.scope)).toEqual(saved)
+    expect(fixture.state.postedBodies).toHaveLength(0)
+  })
+
+  it('keeps an invalid option quantity blocked through keyboard reactivation', async () => {
+    const { user, trigger, submit, fixture, saved } = await start('ข้าวผัดกุ้ง')
+    fireEvent.change(eggs(), { target: { value: '3' } })
+    trigger.focus()
+    await user.keyboard('{Enter}')
+    expect(eggs().value).toBe('3')
+    expect(add().disabled).toBe(true)
+    expect(submit.disabled).toBe(true)
+    expect(document.activeElement).toBe(screen.getByRole('dialog'))
+    await user.keyboard('{Escape}')
+    expect(await fixture.baskets.load(fixture.scope)).toEqual(saved)
+    expect(fixture.state.postedBodies).toHaveLength(0)
+  })
+
+  it('after a failed add the return action focuses cancellation and never retries the write', async () => {
+    const { user, fixture, saved, submit } = await start('ข้าวผัดกุ้ง')
+    fireEvent.change(eggs(), { target: { value: '1' } })
+    const other = await fixture.baskets.save({ ...saved, lines: [{ ...saved.lines[0], quantity: 4 }] }, saved)
+    await user.click(add())
+    await screen.findByText(editorIssueLabels.localWriteFailed)
+    await user.click(resumeMenu())
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'ปิดตัวเลือก Topping' }))
+    expect(eggs().value).toBe('1')
+    expect(add().disabled).toBe(true)
+    await user.keyboard('{Enter}')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(submit.disabled).toBe(true)
+    expect(await fixture.baskets.load(fixture.scope)).toEqual(other)
+    expect(fixture.state.postedBodies).toHaveLength(0)
+  })
+
+  it('returns to the replacement item even if both menu rows share the same name', async () => {
+    const user = userEvent.setup(), fixture = createOrderingPreview()
+    const { items } = fixture.state.menu
+    const copy = { ...items[2], sellableItemId: 'DEMO-OTHER', displayName: items[0].displayName }
+    Object.assign(fixture.state.menu, { items: [...items, copy] })
+    await open(user, fixture)
+    const [rice, other] = screen.getAllByRole('button', { name: 'เลือกเมนู ข้าวผัดกุ้ง' })
+    await user.click(rice)
+    fireEvent.change(eggs(), { target: { value: '2' } })
+    await user.click(other)
+    await user.click(resumeMenu())
+    expect(document.activeElement).toBe(screen.getByRole('dialog'))
+    expect(screen.queryByRole('spinbutton', { name: 'จำนวน ไข่ดาว' })).toBeNull()
+    await user.click(add())
+    await screen.findByRole('tab', { name: 'ตะกร้า (1)' })
+    expect((await fixture.baskets.load(fixture.scope))?.lines).toEqual([
+      { sellableItemId: 'DEMO-OTHER', quantity: 1, fulfillmentType: 'DineIn', comment: null, options: [] },
+    ])
+    expect(fixture.state.postedBodies).toHaveLength(0)
+  })
+
   it('does not send an incomplete batch from the SubItem column and supports pointer cancellation', async () => {
     const { fixture, user, submit, trigger, saved } = await start()
     expect(submit.disabled).toBe(true)

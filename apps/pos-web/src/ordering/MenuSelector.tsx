@@ -54,9 +54,9 @@ function Choices({ groups, options, issues, change, disabled }: {
   })
 }
 
-export function MenuSelector({ controller, onBeginSelection, editTarget, focusEditRef, onEndEditing }: {
+export function MenuSelector({ controller, onBeginSelection, editTarget, focusPickerRef, onEndEditing }: {
   controller: ReturnType<typeof createBasketEditor>; onBeginSelection: () => void; editTarget?: DraftLineEdit
-  focusEditRef: Ref<() => void>; onEndEditing: (stale: boolean) => void
+  focusPickerRef: Ref<() => void>; onEndEditing: (stale: boolean) => void
 }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot)
   const [selection, setSelection] = useState<Selection | null>(() => {
@@ -71,7 +71,7 @@ export function MenuSelector({ controller, onBeginSelection, editTarget, focusEd
   const [saveFailed, setSaveFailed] = useState(false)
   const review = useRef<HTMLElement>(null), subitemColumn = useRef<HTMLElement>(null)
   const trigger = useRef<HTMLButtonElement>(null), popover = useRef<HTMLDivElement>(null)
-  const cancelEdit = useRef<HTMLButtonElement>(null)
+  const cancelEdit = useRef<HTMLButtonElement>(null), closeTopping = useRef<HTMLButtonElement>(null)
   const selected = selection?.owner === controller && selection.menu === state.menu &&
     (selection.edit || selection.addition === state.addition) ? selection : null
   const editable = canChooseMenu(state)
@@ -113,10 +113,8 @@ export function MenuSelector({ controller, onBeginSelection, editTarget, focusEd
   const topping = !conflicts.length && selected?.stage === 'topping' && (!subitems.length || !invalidSubitem)
   const invalid = editStale || !line || !menu || issues.length > 0
   const picker = conflicts.length ? review : topping ? popover : subitemColumn
-  useImperativeHandle(focusEditRef, () => () => {
-    if (editStale) cancelEdit.current?.focus()
-    else picker.current?.focus()
-  }, [editStale, picker])
+  const focusTarget = editStale ? cancelEdit : selected?.addition && state.issue && topping ? closeTopping : picker
+  useImperativeHandle(focusPickerRef, () => () => focusTarget.current?.focus(), [focusTarget])
   useEffect(() => {
     picker.current?.focus()
   }, [picker, conflicts.length, selected?.stage, selected?.item])
@@ -143,6 +141,11 @@ export function MenuSelector({ controller, onBeginSelection, editTarget, focusEd
       <div className="menu-rows" role="region" aria-label="รายการอาหาร" tabIndex={0}>
         {menu?.items.map(item => <button key={item.sellableItemId} className={`menu-row ${selected?.item === item ? 'selected' : ''}`} disabled={!editable || !!editTarget || !isMenuItemAvailable(item)}
           aria-label={`เลือกเมนู ${item.displayName}`} onClick={event => {
+            if (selected?.addition?.item === item) {
+              onBeginSelection()
+              picker.current?.focus()
+              return
+            }
             const addition = controller.beginAddition(item)
             if (!addition) return
             onBeginSelection()
@@ -162,7 +165,7 @@ export function MenuSelector({ controller, onBeginSelection, editTarget, focusEd
     </div>}
     {selected && topping && <div ref={popover} className="topping-popover" role="dialog" aria-label="เลือก Topping" tabIndex={-1}
       onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); close() } }}>
-      <header><h3>เลือก Topping</h3><button aria-label="ปิดตัวเลือก Topping" disabled={!!selected.addition && saving} onClick={close}>×</button></header>
+      <header><h3>เลือก Topping</h3><button ref={closeTopping} aria-label="ปิดตัวเลือก Topping" disabled={!!selected.addition && saving} onClick={close}>×</button></header>
       <p>{selected.item.displayName}{selected.addition && <> · <strong>{state.newFulfillment === 'DineIn' ? basketPanelStrings.dineIn : basketPanelStrings.takeaway}</strong></>}</p>
       {subitems.length > 0 && <button type="button" disabled={!editable || editStale}
         onClick={() => setSelection({ ...selected, stage: 'subitem' })}>กลับไปเลือกรายการย่อย</button>}

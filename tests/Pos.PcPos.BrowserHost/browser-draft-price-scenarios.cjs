@@ -180,7 +180,15 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     await menuItem.click()
     const sendOrder = button('ส่งออเดอร์ 1 รายการ')
     check(await sendOrder.isDisabled() && await button('แก้ตัวเลือก Browser test item').isDisabled(), 'pending-menu-blocks-partial-order-and-competing-edit')
-    await page.getByLabel('จำนวน Browser price topping', { exact: true }).fill('1')
+    await topping.fill('1')
+    await menuItem.press('Enter')
+    const pendingDialog = page.getByRole('dialog', { name: 'เลือก Topping' })
+    check(await topping.inputValue() === '1' && await pendingDialog.evaluate(el => document.activeElement === el),
+      'same-menu-keyboard-resumes-current-topping')
+    await button('กลับไปเลือกเมนูที่ค้างอยู่').click()
+    check(await pendingDialog.evaluate(el => document.activeElement === el) && await topping.inputValue() === '1' &&
+      await sendOrder.isDisabled() && (await basket()).revision === saved.revision && orders.length === 0 && posts.length === 3,
+      'basket-resumes-proposal-without-saving-or-sending')
     await button('ปิดตัวเลือก Topping').click()
     const afterCancel = await basket()
     check(await sendOrder.isEnabled() && await menuItem.evaluate(item => item === document.activeElement), 'cancel-menu-restores-send-and-menu-focus')
