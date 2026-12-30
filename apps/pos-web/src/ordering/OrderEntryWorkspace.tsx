@@ -24,10 +24,22 @@ export function OrderEntryWorkspace({ port, sessionId, sent, onSubmitStart, onAc
   const [edit, setEdit] = useState<{ owner: typeof controller; target: DraftLineEdit; trigger: HTMLButtonElement; id: number } | null>(null)
   const activeEdit = edit?.owner === controller ? edit : null
   const liveEdit = useRef(activeEdit)
-  useLayoutEffect(() => { liveEdit.current = activeEdit }, [activeEdit])
+  const focusOptions = useRef<() => void>(null)
+  const restoreTrigger = useRef(false)
   const id = useId(), acknowledged = useRef<{ owner: typeof controller; requestId: string; localApplied: boolean } | null>(null)
   const tabs = useRef<HTMLDivElement>(null)
   const basketRegion = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const previous = liveEdit.current
+    liveEdit.current = activeEdit
+    // The row buttons are enabled again only after the picker has unmounted.
+    if (!previous || previous.owner !== controller || activeEdit) return
+    const trigger = previous.trigger
+    if (tab === 'sent') tabs.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus()
+    else if (restoreTrigger.current && trigger.isConnected && !trigger.disabled) trigger.focus()
+    else basketRegion.current?.focus()
+    restoreTrigger.current = false
+  }, [activeEdit, controller, tab])
   useEffect(() => {
     const outcome = state.outcome
     if (outcome?.kind === 'durable' && outcome.response.result.status === 'BranchAccepted'
@@ -86,14 +98,16 @@ export function OrderEntryWorkspace({ port, sessionId, sent, onSubmitStart, onAc
           aria-controls={`${id}-${value}-panel`} tabIndex={tab === value ? 0 : -1} onClick={() => setTab(value)}>{value === 'basket' ? `ตะกร้า (${lineCount})` : 'ส่งแล้ว'}</button>)}
       </div>
       <div className="entry-tab-panel" role="tabpanel" hidden={tab !== 'basket'} id={`${id}-basket-panel`} aria-labelledby={`${id}-basket-tab`}><BasketPanel controller={controller} onSubmitStart={onSubmitStart} visible={tab === 'basket' && !pending}
-        editing={activeEdit !== null} onEditLine={(target, trigger) => { setTab('basket'); setEdit({ owner: controller, target, trigger, id: ++editSequence.current }) }} /></div>
+        editing={activeEdit !== null} onResumeEdit={() => focusOptions.current?.()}
+        onEditLine={(target, trigger) => { setTab('basket'); setEdit({ owner: controller, target, trigger, id: ++editSequence.current }) }} /></div>
       <div className="entry-tab-panel" role="tabpanel" hidden={tab !== 'sent'} id={`${id}-sent-panel`} aria-labelledby={`${id}-sent-tab`}>{sent}</div>
     </section>
-    <MenuSelector key={`${sessionId}:${activeEdit?.id ?? 'new'}`} controller={controller} editTarget={activeEdit?.target} editTrigger={activeEdit?.trigger}
-      onEndEditing={() => {
+    <MenuSelector key={`${sessionId}:${activeEdit?.id ?? 'new'}`} controller={controller} editTarget={activeEdit?.target} focusEditRef={focusOptions}
+      onEndEditing={stale => {
         // A late save from an obsolete view must not close or refocus a newer editor.
         if (liveEdit.current !== activeEdit) return
-        if (activeEdit && !activeEdit.trigger.isConnected) basketRegion.current?.focus()
+        // Removing a line can reuse its button for a different item at the same index.
+        restoreTrigger.current = !stale
         setEdit(null)
       }} onBeginSelection={() => { setTab('basket'); setEdit(null) }} />
     </div>

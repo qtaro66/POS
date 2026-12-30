@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { type Ref, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { MenuItem, OrderOption, SessionMenu } from '../api/orderingContracts.ts'
 import { canChooseMenu, type createBasketEditor, type MenuAddition } from './basketEditor.ts'
 import { isMenuItemAvailable, selectionIssues, type SelectionIssue } from './basketSelection.ts'
@@ -54,9 +54,9 @@ function Choices({ groups, options, issues, change, disabled }: {
   })
 }
 
-export function MenuSelector({ controller, onBeginSelection, editTarget, editTrigger, onEndEditing }: {
+export function MenuSelector({ controller, onBeginSelection, editTarget, focusEditRef, onEndEditing }: {
   controller: ReturnType<typeof createBasketEditor>; onBeginSelection: () => void; editTarget?: DraftLineEdit
-  editTrigger?: HTMLButtonElement; onEndEditing: () => void
+  focusEditRef: Ref<() => void>; onEndEditing: (stale: boolean) => void
 }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot)
   const [selection, setSelection] = useState<Selection | null>(() => {
@@ -70,7 +70,8 @@ export function MenuSelector({ controller, onBeginSelection, editTarget, editTri
   })
   const [saveFailed, setSaveFailed] = useState(false)
   const review = useRef<HTMLElement>(null), subitemColumn = useRef<HTMLElement>(null)
-  const trigger = useRef<HTMLButtonElement | null>(editTrigger ?? null), popover = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null), popover = useRef<HTMLDivElement>(null)
+  const cancelEdit = useRef<HTMLButtonElement>(null)
   const selected = selection?.owner === controller && selection.menu === state.menu &&
     (selection.edit || selection.addition === state.addition) ? selection : null
   const editable = canChooseMenu(state)
@@ -88,8 +89,8 @@ export function MenuSelector({ controller, onBeginSelection, editTarget, editTri
       controller.cancelAddition(selected.addition)
     }
     setSelection(null)
-    if (editTarget) onEndEditing()
-    trigger.current?.focus()
+    if (editTarget) onEndEditing(editStale)
+    else trigger.current?.focus()
   }
   function change(group: Group, item: MenuItem | null, quantity: number) {
     setSelection(previous => {
@@ -111,19 +112,22 @@ export function MenuSelector({ controller, onBeginSelection, editTarget, editTri
   const invalidSubitem = !!rootIssue || issues.some(issue => subitems.some(group => group.optionGroupId === issue.optionGroupId))
   const topping = !conflicts.length && selected?.stage === 'topping' && (!subitems.length || !invalidSubitem)
   const invalid = editStale || !line || !menu || issues.length > 0
+  const picker = conflicts.length ? review : topping ? popover : subitemColumn
+  useImperativeHandle(focusEditRef, () => () => {
+    if (editStale) cancelEdit.current?.focus()
+    else picker.current?.focus()
+  }, [editStale, picker])
   useEffect(() => {
-    if (conflicts.length) review.current?.focus()
-    else if (topping) popover.current?.focus()
-    else if (selected?.stage === 'subitem') subitemColumn.current?.focus()
-  }, [conflicts.length, topping, selected?.stage, selected?.item])
+    picker.current?.focus()
+  }, [picker, conflicts.length, selected?.stage, selected?.item])
   return <section className="menu-selector panel" aria-label="เมนูอาหาร" aria-busy={state.activity === 'saving'}>
     <header><h2>เมนูอาหาร</h2><div className="menu-categories" aria-label="หมวดหมู่">ทั้งหมด</div><p>ราคาต่อหน่วยจากข้อมูลของโต๊ะ ไม่ใช่ยอดสุทธิของตะกร้า</p></header>
     {state.priceEdit && <p className="option-edit-notice" role="status">มีราคาที่ยังไม่ได้ยืนยันในแท็บตะกร้า รายการ {state.priceEdit.index + 1}</p>}
     {state.commentEdit && <p className="option-edit-notice" role="status">มีหมายเหตุที่ยังไม่ได้ยืนยันในแท็บตะกร้า รายการ {state.commentEdit.index + 1}</p>}
-    {editTarget && <div className="option-edit-notice" role="status"><strong>กำลังแก้ตัวเลือกรายการเดิม</strong>
+    {editTarget && <div className="option-edit-notice" role="status"><strong>กำลังแก้ตัวเลือกรายการเดิม</strong> · รายการ {editTarget.lineIndex + 1}
       <p>{editStale ? 'ตะกร้าหรือข้อมูลเมนูเปลี่ยนแล้ว กรุณายกเลิกและเลือกแก้รายการใหม่' : 'จำนวน หมายเหตุ และรูปแบบรับสินค้าจะคงเดิม'}</p>
       {!editStale && rootIssue && <p>เมนูนี้ · {selectionReasons[rootIssue.reason]}</p>}
-      <button onClick={close}>ยกเลิกแก้ตัวเลือก</button></div>}
+      <button ref={cancelEdit} onClick={close}>ยกเลิกแก้ตัวเลือก</button></div>}
     {!menu && <p role="status" className="menu-empty">ยังอ่านเมนูที่ตรงกับโต๊ะไม่ได้ กรุณารีเฟรชตะกร้า</p>}
     {menu?.items.length === 0 && <p className="menu-empty">ไม่มีเมนูในข้อมูลของโต๊ะ</p>}
     {selected && conflicts.length > 0 ? <section className="option-review" ref={review} tabIndex={-1} aria-label="ตรวจตัวเลือกเดิม"
