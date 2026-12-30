@@ -104,6 +104,20 @@ The Edge DraftPrices Flow requests payment from Sent, checks the open
 basket lock, then returns to Sent for cash settlement. A separate simulated
 lock during PIN entry verifies that no new request is sent.
 
+### Review after a table move
+
+If the active session moves while the editor is open, Basket labels the
+previous table **โต๊ะเดิม** and asks the cashier to review the destination.
+Finish cancelling any unfinished input, select **อ่านข้อมูลล่าสุด** and
+check the table number before sending. The cashier must still explicitly
+send the order. Saved quantities, options, notes and fulfillment stay with
+the session. Checking an existing request remains available during review.
+
+The Edge MoveDraft scenario keeps the basket open while moving A01 to A02.
+It verifies the old table label, disabled ordering controls and unchanged
+draft before and after refresh. It then reopens the destination, submits
+once and completes cash settlement.
+
 ### Acceptance notice lifetime
 
 The host shows one order acceptance notice for the selected table session.

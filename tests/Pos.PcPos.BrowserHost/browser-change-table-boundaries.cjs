@@ -37,7 +37,7 @@ async function run({ scenario, page, browser, fixture, origin, check, rows, repl
   if (scenario === 'MoveDraft') {
     draft = await readLocal(page, 'baskets')
     check(draft.length, 1); check(draft[0].lines.length, 1); check(draft[0].pendingRequestId, null)
-    await b(page, 'กลับผังโต๊ะ').click(); check(rows('order_lines').length, 0)
+    check(rows('order_lines').length, 0)
   } else await submit()
   const production = JSON.stringify(rows('production_order_snapshots'))
   async function move(tab) {
@@ -93,7 +93,16 @@ async function run({ scenario, page, browser, fixture, origin, check, rows, repl
     result.Phase = 'move-draft-preserved'
     accepted = await move(page); check(accepted.status(), 200)
     await page.getByText('ย้ายโต๊ะแล้ว', { exact: true }).waitFor()
+    await page.getByText('โต๊ะเดิม: A01', { exact: true }).waitFor()
+    check(await b(page, 'ส่งออเดอร์ 1 รายการ').isDisabled(), true)
+    check(await b(page, 'เลือกเมนู Browser test item').isDisabled(), true)
     check(await readLocal(page, 'baskets'), draft)
+    await b(page, 'อ่านข้อมูลล่าสุด').click()
+    await page.getByRole('tabpanel', { name: 'ตะกร้า (1)' }).getByText('โต๊ะ: A02', { exact: true }).waitFor()
+    check(await b(page, 'ส่งออเดอร์ 1 รายการ').isEnabled(), true)
+    check(await readLocal(page, 'baskets'), draft)
+    check(rows('order_lines').length, 0)
+    await b(page, 'กลับผังโต๊ะ').click()
   }
   result.Phase = 'move-boundary-evidence'
   const paymentWins = scenario === 'MovePaymentWins'

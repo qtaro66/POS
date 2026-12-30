@@ -50,6 +50,28 @@ lines, an in-flight command or its recovery evidence. The Branch remains
 authoritative for commands already underway. The lock is local to the open
 editor, with no polling or push subscription.
 
+### Table changes in an open basket (D03)
+
+A [table move](0246-pc-pos-change-table.md) keeps the original session.
+The editor tracks the most recent table ID and version it has read for that
+session. A newer table list or Sent detail that disagrees with the displayed
+table blocks editing and sending until a fresh basket read confirms the
+destination. Two conflicting locations for one version require a newer
+version. A payment lock takes priority. Older observations, other sessions
+and concurrent appends at the same table do not invalidate a current basket.
+
+Submission and explicit retry check the displayed location against Branch
+detail before reading the menu and recheck the observation after that read.
+A mismatch during these checks leaves a new order unstaged. An existing
+request keeps its ID and bytes. The employee can still check its result
+without resending. After reviewing the destination, an explicit retry uses
+the original command.
+
+These checks use existing reads and are local to the editor. They do not
+reserve a table. A move after preflight remains subject to Branch processing
+on the original session. No destination or version is added to the order
+payload, and no local line is copied to a different session.
+
 ### Command recovery
 
 Submission/recovery/retry delegate to the established coordinator. Keep real
