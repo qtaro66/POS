@@ -1,6 +1,6 @@
 import { boundedRead } from '../shell/systemReadDeadline.ts'
 import type { createOrderingClient, CommandSnapshot, CommandQueryResult, CommandResult } from '../api/orderingClient.ts'
-import type { CommandResponse } from '../api/orderingContracts.ts'
+import type { CommandResponse, SessionDetail } from '../api/orderingContracts.ts'
 import { createBasketStore, readBasket, sameBasket, type BasketRecord } from './basketStore.ts'
 import { createCommandJournal } from './commandJournal.ts'
 import { createCommandRecovery, type RecoveryOutcome } from './commandRecovery.ts'
@@ -8,14 +8,15 @@ import { blockReason, rejectionFeedback, selectionIssues, type SelectionFeedback
 import { basketWireLines } from './draftPriceBasket.ts'
 
 type Client = ReturnType<typeof createOrderingClient>
-type BlockReason = 'draftPriceRejected' | 'busy' | 'cancelled' | 'storageUnavailable' | 'staleBasket' | 'missingBasket' | 'emptyBasket' | 'sessionUnavailable' | 'sessionLocked' | 'catalogUnavailable' | 'catalogChanged' | 'selectionUnavailable' | 'invalidSelection' | 'localWriteFailed' | 'invalidRequest'
+type BlockReason = 'draftPriceRejected' | 'busy' | 'cancelled' | 'storageUnavailable' | 'staleBasket' | 'missingBasket' | 'emptyBasket' | 'sessionUnavailable' | 'sessionLocked' | 'tableChanged' | 'catalogUnavailable' | 'catalogChanged' | 'selectionUnavailable' | 'invalidSelection' | 'localWriteFailed' | 'invalidRequest'
 export type BasketSubmissionResult =
   | { readonly kind: 'blocked'; readonly reason: BlockReason; readonly feedback?: SelectionFeedback; readonly requestId?: string }
   | { readonly kind: 'pending'; readonly requestId: string; readonly result?: CommandQueryResult | CommandResult }
   | { readonly kind: 'durable'; readonly requestId: string; readonly response: CommandResponse; readonly localApplied: boolean; readonly feedback?: SelectionFeedback }
 
 /** No I/O on construction; each submission/retry is explicitly requested by its caller. */
-export function createBasketSubmission(client: Client, factory?: IDBFactory) {
+export function createBasketSubmission(client: Client, factory?: IDBFactory,
+  reviewSession?: (session: SessionDetail['session']) => 'tableChanged' | 'sessionLocked' | null) {
   const baskets = createBasketStore(factory), journal = createCommandJournal(factory)
   const active = new Set<string>()
   type Durable = Extract<BasketSubmissionResult, { kind: 'durable' }>
@@ -37,8 +38,13 @@ export function createBasketSubmission(client: Client, factory?: IDBFactory) {
     if (signal?.aborted) return { reason: 'cancelled' }
     if (detail?.kind !== 'ok') return { reason: 'sessionUnavailable' }
     if (detail.value.session.status !== 'Ordering') return { reason: 'sessionLocked' }
+    const issue = reviewSession?.(detail.value.session)
+    if (issue) return { reason: issue }
     const menu = await boundedRead(signal, request => client.sessionMenu(basket.tableSessionId, request)).catch(() => null)
     if (signal?.aborted) return { reason: 'cancelled' }
+    // A list or Sent refresh may have observed a move while the menu was loading.
+    const latestIssue = reviewSession?.(detail.value.session)
+    if (latestIssue) return { reason: latestIssue }
     if (menu?.kind !== 'ok') return { reason: 'catalogUnavailable' }
     if (menu.value.masterDataVersion !== basket.sessionMasterDataVersion) return { reason: 'catalogChanged' }
     const issues = selectionIssues(basket.lines, menu.value)

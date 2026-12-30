@@ -10,7 +10,7 @@ import type { DraftPriceLine } from './draftPriceBasket.ts'
 import { createDraftPriceRecovery, type DraftPriceResolution } from './draftPriceRecovery.ts'
 
 type Client = ReturnType<typeof createOrderingClient>
-type EditorIssue = 'storageUnavailable' | 'sessionUnavailable' | 'sessionLocked' | 'catalogUnavailable' | 'catalogChanged' | 'localWriteFailed' | 'refreshRequired'
+type EditorIssue = 'storageUnavailable' | 'sessionUnavailable' | 'sessionLocked' | 'tableChanged' | 'catalogUnavailable' | 'catalogChanged' | 'localWriteFailed' | 'refreshRequired'
 export interface DraftPriceReview extends BasketVersion { readonly previous: DraftPriceReceipt; readonly value: DraftPriceHead }
 export interface CommentEdit {
   readonly basket: BasketRecord
@@ -78,7 +78,7 @@ function readyToWrite(state: BasketEditorState) {
 
 /** Device-persistent editor state. No optimistic basket edits or network calls at construction. */
 export function createBasketEditor(client: Client, tableSessionId: string, factory?: IDBFactory) {
-  const baskets = createBasketStore(factory), submission = createBasketSubmission(client, factory)
+  const baskets = createBasketStore(factory), submission = createBasketSubmission(client, factory, reviewSession)
   const scope = Object.freeze({ ...client.scope, employeeId: client.employeeId, tableSessionId })
   const prices = createDraftPriceRecovery(client, baskets, scope)
   let state: BasketEditorState = { priceEdit: null, addition: null, commentEdit: null, phase: 'idle', activity: 'idle', basket: null, detail: null, menu: null, issue: null, editError: null, newFulfillment: 'DineIn', outcome: null, priceMessage: null, priceNotFound: false, priceHead: null, priceResolution: null }
@@ -92,12 +92,37 @@ export function createBasketEditor(client: Client, tableSessionId: string, facto
   // The floor and Sent read independently of the basket. An older in-flight
   // basket read must not undo a lock observed on either surface.
   let lockedThrough = -1
-  function observeSession(session: SessionDetail['session']) {
-    if (session.tableSessionId !== tableSessionId || session.status === 'Ordering') return
-    lockedThrough = Math.max(lockedThrough, session.tableVersion)
-    if (!state.issue && state.detail && state.detail.session.tableVersion <= lockedThrough) {
-      update({ issue: 'sessionLocked' })
+  let location: { version: number; tableId: string | null } | undefined
+
+  function rememberTable(session: SessionDetail['session']) {
+    if (!location || session.tableVersion > location.version) {
+      location = { version: session.tableVersion, tableId: session.tableId }
+    } else if (session.tableVersion === location.version && session.tableId !== location.tableId) {
+      // A version cannot identify two destinations. Wait for a newer read.
+      location.tableId = null
     }
+  }
+
+  function sessionIssue(session: SessionDetail['session']) {
+    if (session.status !== 'Ordering' || session.tableVersion <= lockedThrough) return 'sessionLocked'
+    if (location && session.tableVersion <= location.version && session.tableId !== location.tableId) return 'tableChanged'
+    return null
+  }
+
+  function observeSession(session: SessionDetail['session']) {
+    if (session.tableSessionId !== tableSessionId) return
+    rememberTable(session)
+    if (session.status !== 'Ordering') lockedThrough = Math.max(lockedThrough, session.tableVersion)
+    if (!state.detail || (state.issue && state.issue !== 'refreshRequired' && state.issue !== 'tableChanged')) return
+    const issue = sessionIssue(state.detail.session)
+    if (issue && issue !== state.issue) update({ issue })
+  }
+
+  function reviewSession(session: SessionDetail['session']) {
+    observeSession(session)
+    if (state.issue === 'sessionLocked' || state.issue === 'tableChanged') return state.issue
+    if (state.detail && state.detail.session.tableId !== session.tableId) return 'tableChanged'
+    return sessionIssue(session)
   }
 
   async function refresh(priceMessage: string | null = null) {
@@ -117,9 +142,10 @@ export function createBasketEditor(client: Client, tableSessionId: string, facto
     if (current !== epoch || controller.signal.aborted) return
     const detail = reads[0].status === 'fulfilled' && reads[0].value.kind === 'ok' ? reads[0].value.value : null
     const menu = reads[1].status === 'fulfilled' && reads[1].value.kind === 'ok' ? reads[1].value.value : null
+    if (detail) rememberTable(detail.session)
     const issue: EditorIssue | null = !detail ? 'sessionUnavailable'
-      : detail.session.status !== 'Ordering' || detail.session.tableVersion <= lockedThrough ? 'sessionLocked'
-      : !menu ? 'catalogUnavailable' : basket && basket.sessionMasterDataVersion !== menu.masterDataVersion ? 'catalogChanged' : null
+      : sessionIssue(detail.session) ?? (!menu ? 'catalogUnavailable'
+        : basket && basket.sessionMasterDataVersion !== menu.masterDataVersion ? 'catalogChanged' : null)
     update({ phase: 'ready', detail, menu, issue })
   }
 
@@ -285,7 +311,8 @@ export function createBasketEditor(client: Client, tableSessionId: string, facto
       if (current === epoch) update({ activity: 'idle', basket: null, outcome, issue: 'storageUnavailable' })
       return outcome
     }
-    if (current === epoch) update({ activity: 'idle', basket: saved, outcome: submission.confirmedFor(saved) ?? outcome, issue: 'refreshRequired' })
+    if (current === epoch) update({ activity: 'idle', basket: saved, outcome: submission.confirmedFor(saved) ?? outcome,
+      issue: state.issue === 'tableChanged' || state.issue === 'sessionLocked' ? state.issue : 'refreshRequired' })
     return outcome
   }
 

@@ -647,3 +647,112 @@ test('a lock keeps an open note available for copying or discard without allowin
   assert.equal(editor.getSnapshot().commentEdit, null)
   assert.deepEqual(await baskets.load(scope), saved)
 })
+
+test('a move found at submission keeps the draft unstaged until the new table is read', async () => {
+  const { editor, state, calls, baskets } = harness()
+  await editor.refresh()
+  await editor.addLine(selection)
+  const saved = editor.getSnapshot().basket!
+  state.detail = previewDetail('S-A04', 'A08')
+  state.detail = { ...state.detail, session: { ...state.detail.session, tableVersion: 2 } }
+  assert.deepEqual(await editor.submit(), { kind: 'blocked', reason: 'tableChanged' })
+  assert.equal(calls.some(call => call.init.method === 'POST'), false)
+  assert.deepEqual(await baskets.load(scope), saved)
+  await editor.refresh()
+  assert.equal(editor.getSnapshot().detail?.session.tableId, 'A08')
+  assert.equal((await editor.submit())?.kind, 'durable')
+  const posts = calls.filter(call => call.init.method === 'POST')
+  assert.equal(posts.length, 1)
+  const body = JSON.parse(posts[0].init.body as string)
+  assert.equal(body.context.tableSessionId, scope.tableSessionId)
+  assert.equal(body.context.requestId, 'REQUEST-1')
+  assert.deepEqual(body.lines, saved.lines)
+})
+
+test('a move during the menu check stops staging even when preflight detail was current', async () => {
+  const { editor, state, baskets, calls } = harness()
+  await editor.refresh()
+  await editor.addLine(selection)
+  const saved = editor.getSnapshot().basket!
+  let reads = 0
+  state.onRead = () => {
+    if (++reads === 2) editor.observeSession({ ...state.detail.session, tableVersion: 2, tableId: 'A08' })
+  }
+  assert.deepEqual(await editor.submit(), { kind: 'blocked', reason: 'tableChanged' })
+  assert.deepEqual(await baskets.load(scope), saved)
+  assert.equal(calls.some(call => call.init.method === 'POST'), false)
+})
+
+test('a move blocks resending a frozen request until review and then reuses its exact bytes', async () => {
+  const { editor, state, calls, baskets } = harness()
+  await editor.refresh()
+  await editor.addLine(selection)
+  state.losePost = true
+  assert.equal((await editor.submit())?.kind, 'pending')
+  const frozen = editor.getSnapshot().basket!
+  state.losePost = false
+  state.detail = { ...state.detail, session: { ...state.detail.session, tableVersion: 2, tableId: 'A08' } }
+  assert.deepEqual(await editor.retry(), { kind: 'blocked', requestId: frozen.pendingRequestId, reason: 'tableChanged' })
+  assert.deepEqual(await baskets.load(scope), frozen)
+  assert.equal(calls.filter(call => call.init.method === 'POST').length, 1)
+  await editor.refresh()
+  assert.equal((await editor.retry())?.kind, 'durable')
+  const posts = calls.filter(call => call.init.method === 'POST')
+  assert.equal(posts.length, 2)
+  assert.equal(posts[1].init.body, posts[0].init.body)
+})
+
+test('GET recovery of an already accepted order remains available after an observed move', async () => {
+  const { editor, state, calls } = harness()
+  await editor.refresh()
+  await editor.addLine(selection)
+  state.losePost = true
+  assert.equal((await editor.submit())?.kind, 'pending')
+  state.accepted = true
+  editor.observeSession({ ...state.detail.session, tableVersion: 3, tableId: 'A08' })
+  assert.equal((await editor.recover())?.kind, 'durable')
+  assert.equal(editor.getSnapshot().basket, null)
+  assert.equal(calls.filter(call => call.init.method === 'POST').length, 1)
+})
+
+test('an older destination cannot override a later move or lift a payment lock', async () => {
+  const { editor, state } = harness()
+  const session = state.detail.session
+  await editor.refresh()
+  editor.observeSession({ ...session, tableVersion: 4, tableId: 'A09' })
+  editor.observeSession({ ...session, tableVersion: 3, tableId: 'A08' })
+  state.detail = { ...state.detail, session: { ...session, tableVersion: 3, tableId: 'A08' } }
+  await editor.refresh()
+  assert.equal(editor.getSnapshot().issue, 'tableChanged')
+  state.detail = { ...state.detail, session: { ...session, tableVersion: 4, tableId: 'A09' } }
+  await editor.refresh()
+  assert.equal(editor.getSnapshot().issue, null)
+  editor.observeSession({ ...session, tableVersion: 3 })
+  assert.equal(editor.getSnapshot().issue, null)
+  editor.observeSession({ ...session, tableVersion: 5, tableId: 'A08' })
+  editor.observeSession({ ...session, tableVersion: 6, tableId: 'A08', status: 'PaymentPending' })
+  assert.equal(editor.getSnapshot().issue, 'sessionLocked')
+})
+
+test('a move from another session and a same-table append leave the basket editable', async () => {
+  const { editor, state } = harness()
+  await editor.refresh()
+  editor.observeSession({ ...state.detail.session, tableSessionId: 'OTHER', tableVersion: 9, tableId: 'A08' })
+  editor.observeSession({ ...state.detail.session, tableVersion: 2 })
+  assert.equal(await editor.addLine(selection), true)
+  assert.equal((await editor.submit())?.kind, 'durable')
+})
+
+test('conflicting tables at the same version require a newer authoritative read', async () => {
+  const { editor, state } = harness()
+  await editor.refresh()
+  const conflicting = { ...state.detail.session, tableId: 'A08' }
+  editor.observeSession(conflicting)
+  assert.equal(editor.getSnapshot().issue, 'tableChanged')
+  await editor.refresh()
+  assert.equal(await editor.addLine(selection), false)
+  state.detail = { ...state.detail, session: { ...conflicting, tableVersion: conflicting.tableVersion + 1 } }
+  await editor.refresh()
+  assert.equal(editor.getSnapshot().issue, null)
+  assert.equal(await editor.addLine(selection), true)
+})

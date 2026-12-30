@@ -1074,3 +1074,110 @@ describe('payment locks observed while order entry remains open', () => {
     expect(await fixture.baskets.load(fixture.scope)).toBeNull()
   })
 })
+
+describe('review a moved table before sending', () => {
+  const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name })
+  async function setup() {
+    const user = userEvent.setup(), fixture = createOrderingPreview()
+    await open(user, fixture)
+    await addWater(user)
+    const saved = await fixture.baskets.load(fixture.scope)
+    const read = fixture.client.sessionDetail
+    const moved = { ...previewDetail(fixture.scope.tableSessionId, 'A08').session, tableVersion: 2 }
+    vi.spyOn(fixture.client, 'sessionDetail').mockImplementation(async (id, signal) => {
+      const result = await read(id, signal)
+      if (result.kind !== 'ok') return result
+      return { ...result, value: { ...result.value, session: moved } }
+    })
+    return { user, fixture, moved, saved }
+  }
+
+  it('a list-only move protects the original draft until the destination is read', async () => {
+    const { user, fixture, moved, saved } = await setup()
+    vi.spyOn(fixture.client, 'activeTables').mockResolvedValue({ kind: 'ok', value: {
+      schemaVersion: 1, includesAvailableTables: false, sessions: [moved],
+    } })
+    vi.mocked(fixture.client.sessionDetail).mockRejectedValueOnce(new Error('offline'))
+    await user.click(button('รีเฟรชข้อมูล'))
+    await screen.findByText(editorIssueLabels.tableChanged)
+    expect(screen.getByText('โต๊ะเดิม: A04')).toBeTruthy()
+    for (const name of ['เลือกเมนู น้ำเปล่า', 'เพิ่มจำนวน น้ำเปล่า', 'ลบรายการ น้ำเปล่า', 'ส่งออเดอร์ 1 รายการ']) {
+      expect(button(name).disabled).toBe(true)
+    }
+    await user.click(button(bs.refresh))
+    await screen.findByText('โต๊ะ: A08')
+    expect(button('ส่งออเดอร์ 1 รายการ').disabled).toBe(false)
+    expect(await fixture.baskets.load(fixture.scope)).toEqual(saved)
+    expect(fixture.state.postedBodies).toHaveLength(0)
+  })
+
+  it('a detail-only move blocks a proposed Topping and lets the cashier cancel without losing saved lines', async () => {
+    const { user, fixture, saved } = await setup()
+    await user.click(button('เลือกเมนู ข้าวผัดกุ้ง'))
+    fireEvent.change(screen.getByLabelText('จำนวน ไข่ดาว'), { target: { value: '2' } })
+    await user.click(button('รีเฟรชข้อมูล'))
+    await screen.findByText(editorIssueLabels.tableChanged)
+    expect(button('ลงตะกร้า').disabled).toBe(true)
+    await user.click(button('ปิดตัวเลือก Topping'))
+    await user.click(button(bs.refresh))
+    await within(screen.getByRole('tabpanel', { name: 'ตะกร้า (1)' })).findByText('โต๊ะ: A08')
+    expect(await fixture.baskets.load(fixture.scope)).toEqual(saved)
+    expect(fixture.state.postedBodies).toHaveLength(0)
+  })
+
+  it('a move first seen during submit requires a new explicit send on the same session', async () => {
+    const { user, fixture, saved } = await setup()
+    await user.click(button('ส่งออเดอร์ 1 รายการ'))
+    await screen.findByText(editorIssueLabels.tableChanged)
+    await waitFor(() => expect(button(bs.refresh).disabled).toBe(false))
+    expect(screen.getAllByText(editorIssueLabels.tableChanged)).toHaveLength(1)
+    expect(button('ส่งออเดอร์ 1 รายการ').disabled).toBe(true)
+    expect(fixture.state.postedBodies).toHaveLength(0)
+    expect(await fixture.baskets.load(fixture.scope)).toEqual(saved)
+    await user.click(button(bs.refresh))
+    await screen.findByText('โต๊ะ: A08')
+    expect(fixture.state.postedBodies).toHaveLength(0)
+    await user.click(button('ส่งออเดอร์ 1 รายการ'))
+    await screen.findByRole('button', { name: 'ปิดข้อความรับออร์เดอร์' })
+    expect(fixture.state.postedBodies).toHaveLength(1)
+    expect(JSON.parse(fixture.state.postedBodies[0]).context.tableSessionId).toBe(fixture.scope.tableSessionId)
+  })
+
+  it('allows checking a lost response while resend stays disabled after a move', async () => {
+    const fixture = createOrderingPreview(), user = userEvent.setup()
+    await open(user, fixture)
+    await addWater(user)
+    fixture.state.postBehavior = 'lostAfterAccept'
+    await user.click(button('ส่งออเดอร์ 1 รายการ'))
+    await screen.findByText(bs.pending)
+    const frozen = await fixture.baskets.load(fixture.scope)
+    const moved = { ...previewDetail(fixture.scope.tableSessionId, 'A08').session, tableVersion: 3 }
+    vi.spyOn(fixture.client, 'activeTables').mockResolvedValue({ kind: 'ok', value: {
+      schemaVersion: 1, includesAvailableTables: false, sessions: [moved],
+    } })
+    await user.click(button('รีเฟรชข้อมูล'))
+    await screen.findByText(editorIssueLabels.tableChanged)
+    expect(button(bs.retry).disabled).toBe(true)
+    expect(await fixture.baskets.load(fixture.scope)).toEqual(frozen)
+    await user.click(button(bs.check))
+    const notice = await screen.findByRole('button', { name: 'ปิดข้อความรับออร์เดอร์' })
+    expect(notice.parentElement?.textContent).toContain(frozen!.pendingRequestId)
+    expect(fixture.state.postedBodies).toHaveLength(1)
+    expect(await fixture.baskets.load(fixture.scope)).toBeNull()
+  })
+
+  it('an observed move drops an open approval PIN without repricing or posting', async () => {
+    const { user, fixture, saved } = await setup()
+    await user.type(screen.getByLabelText('ราคาใหม่รายการ 1'), '25')
+    await user.click(button('🔑 ยืนยันราคาตะกร้ารายการ 1'))
+    await user.type(screen.getByLabelText('PIN ผู้อนุมัติราคาตะกร้า'), '654321')
+    await user.click(button('รีเฟรชข้อมูล'))
+    await screen.findByText(editorIssueLabels.tableChanged)
+    expect(screen.queryByLabelText('PIN ผู้อนุมัติราคาตะกร้า')).toBeNull()
+    expect(button('🔑 ยืนยันราคาตะกร้ารายการ 1').disabled).toBe(true)
+    await user.click(button('ยกเลิกแก้ราคา รายการ 1'))
+    expect(button(bs.refresh).disabled).toBe(false)
+    expect(await fixture.baskets.load(fixture.scope)).toEqual(saved)
+    expect(fixture.state.postedBodies).toHaveLength(0)
+  })
+})
