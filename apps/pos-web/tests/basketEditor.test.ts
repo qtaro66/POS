@@ -483,3 +483,81 @@ test('comment ownership and pending order recovery prevent a new menu selection'
   assert.equal(editor.beginAddition(item), null)
   assert.equal(editor.getSnapshot().addition, null)
 })
+
+test('an unconfirmed price prevents command, line, menu and comment writes on the same saved basket', async () => {
+  const { editor, calls, baskets } = harness()
+  await editor.refresh()
+  await editor.addLine(selection)
+  const before = editor.getSnapshot().basket!, item = editor.getSnapshot().menu!.items[0]
+  editor.changePriceEdit(0, before, null, '0', 'Sample')
+  const edit = editor.getSnapshot().priceEdit!
+  assert.ok(edit)
+  assert.equal(await editor.submit(), null)
+  assert.equal(await editor.addLine(selection), false)
+  assert.equal(await editor.replaceLine(0, { ...before.lines[0], quantity: 9 }), false)
+  assert.equal(await editor.removeLine(0), false)
+  assert.equal(editor.beginAddition(item), null)
+  editor.changeComment(0, 'Different', before)
+  assert.equal(editor.getSnapshot().commentEdit, null)
+  assert.equal(editor.getSnapshot().priceEdit, edit)
+  assert.deepEqual(await baskets.load(scope), before)
+  assert.equal(calls.filter(c => c.init.method === 'POST').length, 0)
+  editor.discardPriceEdit(edit)
+  assert.equal((await editor.submit())?.kind, 'durable')
+  const posts = calls.filter(c => c.init.method === 'POST')
+  assert.equal(posts.length, 1)
+  assert.deepEqual(JSON.parse(posts[0].init.body as string).lines, before.lines)
+})
+
+test('obsolete events cannot restore a discarded proposal or cross rows and refresh boundaries', async () => {
+  const { editor, calls } = harness()
+  await editor.refresh()
+  await editor.addLine(selection)
+  await editor.addLine(selection)
+  const basket = editor.getSnapshot().basket!
+  editor.changePriceEdit(0, basket, null, '20', '')
+  const first = editor.getSnapshot().priceEdit!
+  editor.changePriceEdit(1, basket, first, '70', '')
+  assert.equal(editor.getSnapshot().priceEdit, first)
+  editor.discardPriceEdit(first)
+  editor.changePriceEdit(0, basket, first, '80', '')
+  assert.equal(editor.getSnapshot().priceEdit, null)
+  editor.changePriceEdit(1, basket, null, '30', '')
+  const next = editor.getSnapshot().priceEdit!
+  await editor.refresh()
+  editor.changePriceEdit(0, basket, null, '40', '')
+  await editor.confirmPriceEdit(next, '654321')
+  assert.equal(editor.getSnapshot().priceEdit, null)
+  assert.equal(calls.filter(c => c.init.method === 'POST').length, 0)
+})
+
+test('invalid and incomplete prices never reach Branch even if confirmation is called directly', async () => {
+  const { editor, calls, baskets } = harness()
+  await editor.refresh()
+  await editor.addLine({ ...selection, quantity: 2 })
+  const basket = editor.getSnapshot().basket!
+  for (const value of ['', '-1', '1e3', 'abc', '1.', '9007199254740991']) {
+    editor.changePriceEdit(0, basket, editor.getSnapshot().priceEdit, value, 'Reason')
+    await editor.confirmPriceEdit(editor.getSnapshot().priceEdit!, '654321')
+    assert.equal(await editor.submit(), null)
+  }
+  assert.equal(calls.filter(c => c.init.method === 'POST').length, 0)
+  assert.deepEqual(await baskets.load(scope), basket)
+})
+
+test('an in-flight order, comment or menu choice cannot be replaced by a new price proposal', async () => {
+  const { editor, addition, original, state } = await choosingItem()
+  const tryEdit = () => {
+    editor.changePriceEdit(0, editor.getSnapshot().basket!, null, '10', '')
+    assert.equal(editor.getSnapshot().priceEdit, null)
+  }
+  tryEdit()
+  editor.cancelAddition(addition)
+  editor.changeComment(0, 'Draft', original)
+  tryEdit()
+  editor.discardComment(editor.getSnapshot().commentEdit!)
+  state.losePost = true
+  await editor.submit()
+  assert.ok(editor.getSnapshot().basket?.pendingRequestId)
+  tryEdit()
+})

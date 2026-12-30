@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import type { createBasketEditor } from './basketEditor.ts'
+import { useRef, useState } from 'react'
+import { proposedPrice, type PriceEdit, type createBasketEditor } from './basketEditor.ts'
 
 type Controller = ReturnType<typeof createBasketEditor>
 type State = ReturnType<Controller['getSnapshot']>
@@ -11,7 +11,10 @@ function targetLine(basket: NonNullable<State['basket']>, draftLineId: string) {
 }
 function Pin({ label, confirm, cancel }: { label: string; confirm: (value: string) => void; cancel: () => void }) {
   const [pin, setPin] = useState('')
-  return <form aria-label={label} onSubmit={event => { event.preventDefault(); if (!pin || pin.length > 128) return; const fresh = pin; setPin(''); confirm(fresh) }}>
+  return <form aria-label={label} onKeyDown={event => {
+    if (event.key !== 'Escape' || event.nativeEvent.isComposing) return
+    event.stopPropagation(); event.preventDefault(); setPin(''); cancel()
+  }} onSubmit={event => { event.preventDefault(); if (!pin || pin.length > 128) return; const fresh = pin; setPin(''); confirm(fresh) }}>
     <label>PIN ผู้อนุมัติราคาตะกร้า<input autoFocus type="password" autoComplete="new-password" maxLength={128} value={pin} onChange={event => setPin(event.target.value)} /></label>
     <button type="submit" disabled={!pin}>ยืนยัน PIN ราคาตะกร้า</button><button type="button" onClick={() => { setPin(''); cancel() }}>ยกเลิก PIN ราคาตะกร้า</button>
   </form>
@@ -55,24 +58,39 @@ function PendingPrice({ controller, state }: { controller: Controller; state: St
   </section>
 }
 export function DraftPriceLineControls({ controller, state, index, editable }: { controller: Controller; state: State; index: number; editable: boolean }) {
-  const [value, setValue] = useState(''), [reason, setReason] = useState(''), [prompt, setPrompt] = useState(false)
+  const [approval, setApproval] = useState<PriceEdit | null>(null)
+  const input = useRef<HTMLInputElement>(null)
   const basket = state.basket!, receipt = basket.draftPrices?.[index]?.receipt, line = basket.lines[index]
-  const numeric = /^\d+(?:\.\d+)?$/.test(value.trim()) ? Number(value) : NaN
-  const version = state.detail?.session.tableVersion
-  const valid = typeof version === 'number' && Number.isSafeInteger(version) && version < Number.MAX_SAFE_INTEGER && Number.isFinite(numeric) && numeric >= 0 && numeric * line.quantity <= Number.MAX_SAFE_INTEGER && reason.trim().length <= 500 && ![...reason].some(c => { const code = c.charCodeAt(0); return code < 32 || code >= 127 && code <= 159 })
-  return <section aria-label={`ราคาตะกร้ารายการ ${index + 1}`}>
+  const edit = state.priceEdit?.index === index ? state.priceEdit : null
+  const value = edit?.value ?? '', reason = edit?.reason ?? ''
+  const numeric = edit && proposedPrice(edit, state.detail?.session.tableVersion)
+  const prompt = editable && !!edit && approval === edit && numeric !== null
+  function discard() {
+    if (!edit) return
+    setApproval(null)
+    controller.discardPriceEdit(edit)
+    input.current?.focus()
+  }
+  return <section aria-label={`ราคาตะกร้ารายการ ${index + 1}`} data-price-edit={!!edit}
+    onKeyDown={event => {
+      if (!edit || event.key !== 'Escape' || event.nativeEvent.isComposing) return
+      event.preventDefault(); event.stopPropagation()
+      if (prompt) setApproval(null)
+      else discard()
+    }}>
     {receipt && <><p>ราคาอนุมัติ {amount(receipt.effectiveUnitPrice)} บาทต่อหน่วย · ผู้อนุมัติ {receipt.approverEmployeeId}</p>
       <p>Master {amount(receipt.masterUnitPrice)} · เดิม {amount(receipt.previousUnitPrice)} → ใหม่ {amount(receipt.effectiveUnitPrice)}</p>{receipt.command.reason && <p>เหตุผลราคา: {receipt.command.reason}</p>}
       <p>คงราคาอนุมัติเมื่อแก้จำนวน ตัวเลือก รับสินค้า หรือหมายเหตุ</p></>}
     {basket.draftPrices?.[index]?.invalid && <><p role="alert">การอนุมัติราคาเดิมใช้ไม่ได้ ตรวจรายการหรือยืนยันราคาใหม่ก่อนส่ง</p>
-      <button disabled={!editable || prompt} onClick={() => { void controller.inspectPriceHead(index, basket) }}>ตรวจราคาล่าสุดจากสาขารายการ {index + 1}</button></>}
+      <button disabled={!editable || !!edit} onClick={() => { void controller.inspectPriceHead(index, basket) }}>ตรวจราคาล่าสุดจากสาขารายการ {index + 1}</button></>}
     <fieldset disabled={!editable || prompt}><legend>เปลี่ยนราคาสินค้าในตะกร้า</legend>
-      <label>ราคาใหม่รายการ {index + 1}<input type="number" min={0} step="any" value={value} onChange={event => setValue(event.target.value)} /></label>
-      <label>เหตุผลราคาตะกร้ารายการ {index + 1} (ไม่บังคับ)<input maxLength={500} value={reason} onChange={event => setReason(event.target.value)} /></label>
+      <label>ราคาใหม่รายการ {index + 1}<input ref={input} inputMode="decimal" value={value} onChange={event => controller.changePriceEdit(index, basket, edit, event.target.value, reason)} /></label>
+      <label>เหตุผลราคาตะกร้ารายการ {index + 1} (ไม่บังคับ)<input maxLength={500} value={reason} onChange={event => controller.changePriceEdit(index, basket, edit, value, event.target.value)} /></label>
     </fieldset>
     <p>ราคาต่อหน่วยสำหรับทั้งจำนวนของรายการนี้ ตัวเลือกคิดเพิ่มตามเดิม ทุกการเปลี่ยนราคาต้องใช้ PIN</p>
-    {!valid && value && <p>กรอกราคาตั้งแต่ 0 ขึ้นไปในช่วงที่หน้าจอรองรับ และเหตุผลไม่เกิน 500 ตัวอักษร</p>}
-    <button disabled={!editable || !valid || prompt} onClick={() => setPrompt(true)}>🔑 ยืนยันราคาตะกร้ารายการ {index + 1}</button>
-    {prompt && <><p>ยืนยันราคา {amount(numeric)} บาทต่อหน่วย · รายการที่ {index + 1} · {line.sellableItemId} · จำนวน {line.quantity}</p><Pin label={`อนุมัติราคาตะกร้ารายการ ${index + 1}`} cancel={() => setPrompt(false)} confirm={pin => { setPrompt(false); void controller.approvePrice(index, numeric, reason.trim() || null, pin, basket) }} /></>}
+    {numeric === null && value && <p>กรอกราคาตั้งแต่ 0 ขึ้นไปในช่วงที่หน้าจอรองรับ และเหตุผลไม่เกิน 500 ตัวอักษร</p>}
+    <button disabled={!editable || numeric === null || prompt} onClick={() => setApproval(edit)}>🔑 ยืนยันราคาตะกร้ารายการ {index + 1}</button>
+    {edit && !prompt && <button type="button" onClick={discard}>ยกเลิกแก้ราคา รายการ {index + 1}</button>}
+    {prompt && <><p>ยืนยันราคา {amount(numeric)} บาทต่อหน่วย · รายการที่ {index + 1} · {line.sellableItemId} · จำนวน {line.quantity}</p><Pin label={`อนุมัติราคาตะกร้ารายการ ${index + 1}`} cancel={() => setApproval(null)} confirm={pin => { setApproval(null); void controller.confirmPriceEdit(edit, pin) }} /></>}
   </section>
 }

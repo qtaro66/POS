@@ -115,6 +115,25 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     const first = await change('150.125', 1, 'Manager draft price'); await change('0'); const last = await change('20')
     check(first.command.draftLineId === last.command.draftLineId && last.previousUnitPrice === 0 && last.masterUnitPrice === 100, 'stable-line-price-replacements-and-zero')
     check(rows('production_order_snapshots').length === 0 && rows('print_jobs').length === 0 && rows('order_lines').length === 0, 'approval-does-not-submit-or-print')
+    result.Phase = 'discard-price-proposal'
+    const approvedBasket = await basket()
+    await prepare('0', 1, 'Temporary replacement')
+    const pricePin = page.getByLabel('PIN ผู้อนุมัติราคาตะกร้า', { exact: true })
+    await pricePin.fill(pin)
+    check(await button('ส่งออเดอร์ 1 รายการ').isDisabled() && await button('เลือกเมนู Browser test item').isDisabled(), 'unconfirmed-price-blocks-send-and-add')
+    await page.getByRole('tab', { name: 'ส่งแล้ว', exact: true }).click()
+    check(await pricePin.count() === 0, 'hidden-basket-clears-price-pin')
+    await page.getByRole('tab', { name: 'ตะกร้า (1)', exact: true }).click()
+    check(await price(1).getByLabel('ราคาใหม่รายการ 1', { exact: true }).inputValue() === '0', 'proposed-zero-retained-without-pin')
+    await button('🔑 ยืนยันราคาตะกร้ารายการ 1').click()
+    check(await pricePin.inputValue() === '', 'reopened-price-prompt-starts-empty')
+    await pricePin.press('Escape')
+    check(await button('ส่งออเดอร์ 1 รายการ').isDisabled(), 'pin-cancel-alone-does-not-release-order')
+    await button('ยกเลิกแก้ราคา รายการ 1').click()
+    const retainedBasket = await basket()
+    check(await button('ส่งออเดอร์ 1 รายการ').isEnabled() && approvedBasket.revision === retainedBasket.revision &&
+      retainedBasket.draftPrices[0].receipt.command.commandRequestId === last.command.commandRequestId &&
+      orders.length === 0 && posts.length === 3 && safe(await local()), 'discard-price-preserves-grant-without-post-or-staged-intent')
     result.Phase = 'carry-price-through-edits'
     await page.getByRole('button', { name: 'เพิ่มจำนวน Browser test item', exact: true }).click(); await page.getByRole('button', { name: 'เพิ่มจำนวน Browser test item', exact: true }).click()
     await page.getByLabel('รับสินค้า Browser test item', { exact: true }).selectOption('Takeaway')

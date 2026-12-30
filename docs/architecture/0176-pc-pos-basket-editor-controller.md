@@ -84,3 +84,20 @@ the current fulfillment and preserves prior price associations. The
 [transactional store](0174-pc-pos-transactional-basket-store.md) checks the
 original snapshot. Validation failures retain the proposed selection for
 correction, while storage conflicts require a fresh read.
+
+## Unconfirmed base prices
+
+The [draft price form](0276-pc-pos-draft-price-workspace.md) keeps one
+in-memory edit tied to the displayed basket, row index, raw price text and
+reason. Each change replaces the edit reference. Old confirmation and
+discard events cannot act on a newer edit, even on the same row. Only one
+comment, menu addition or price proposal can be active. A proposal does not
+modify the saved line or create an authorization ID.
+
+The PIN belongs only to the current prompt and the existing one-shot approval
+call. It is absent from the edit and stored basket. The controller derives the
+amount and trimmed reason from the current edit before entering the existing
+approval path. That path checks the complete expected basket in the storage
+transaction before a POST. On a conflict, refresh and inspect the current line
+before starting a new proposal. The Branch contract and approval rules are
+unchanged.

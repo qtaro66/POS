@@ -156,7 +156,15 @@ it('does not POST on a transaction/storage failure after the basket was loaded',
 })
 it('clears an open PIN prompt when the basket revision changes before authorization', async () => {
   const h = harness(); await start(h); render(<BasketPanel controller={h.editor} />); await waitFor(() => expect((screen.getByLabelText('ราคาใหม่รายการ 1') as HTMLInputElement).disabled).toBe(false)); await userEvent.type(screen.getByLabelText('ราคาใหม่รายการ 1'), '20'); fireEvent.click(screen.getByRole('button', { name: '🔑 ยืนยันราคาตะกร้ารายการ 1' })); await userEvent.type(screen.getByLabelText('PIN ผู้อนุมัติราคาตะกร้า'), '654321')
-  await act(async () => { const saved = h.editor.getSnapshot().basket!; await h.editor.replaceLine(0, { ...saved.lines[0], quantity: 2 }) }); expect(screen.queryByLabelText('PIN ผู้อนุมัติราคาตะกร้า')).toBeNull(); expect(h.calls.filter(call => call.init.method === 'POST')).toHaveLength(0)
+  const saved = h.editor.getSnapshot().basket!
+  const replacement = { ...saved.lines[0], quantity: 2 }
+  expect(await h.editor.replaceLine(0, replacement, saved)).toBe(false)
+  const updated = await h.store.save({ ...saved, lines: [replacement] }, saved)
+  await act(async () => { await h.editor.refresh() })
+  expect(h.editor.getSnapshot().basket).toEqual(updated)
+  expect(h.editor.getSnapshot().priceEdit).toBeNull()
+  expect(screen.queryByLabelText('PIN ผู้อนุมัติราคาตะกร้า')).toBeNull()
+  expect(h.calls.filter(call => call.init.method === 'POST')).toHaveLength(0)
 })
 it('allows only one concurrent staged price per basket and refuses mismatched local clears or receipts', async () => {
   const h = harness(); await start(h); const saved = (await h.store.load(scope))!, first = command(), second = { ...first, commandRequestId: 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff' }
@@ -309,4 +317,123 @@ it('ignores an old price lookup when the displayed line differs at the same revi
   expect(h.calls.filter(call => call.url.includes('/heads/'))).toHaveLength(0)
   expect(h.editor.getSnapshot().priceHead).toBeNull()
   expect(await h.store.load(scope)).toEqual(current)
+})
+
+async function pricePanel() {
+  const h = harness(), user = userEvent.setup()
+  await start(h)
+  await h.editor.addLine({ ...selection, quantity: 2 })
+  const before = await h.store.load(scope)
+  const view = render(<BasketPanel controller={h.editor} />)
+  await waitFor(() => expect(screen.getByLabelText('ราคาใหม่รายการ 2').closest('fieldset')?.disabled).toBe(false))
+  const amount = screen.getByLabelText<HTMLInputElement>('ราคาใหม่รายการ 2')
+  const reason = screen.getByLabelText<HTMLInputElement>('เหตุผลราคาตะกร้ารายการ 2 (ไม่บังคับ)')
+  const send = screen.getByRole<HTMLButtonElement>('button', { name: 'ส่งออเดอร์ 2 รายการ' })
+  const request = screen.getByRole<HTMLButtonElement>('button', { name: '🔑 ยืนยันราคาตะกร้ารายการ 2' })
+  return { ...h, user, view, before, amount, reason, send, request }
+}
+
+it.each(['0', '21.25', '-5', '1e3'])('keeps an unconfirmed price %s out of storage and prevents a partial send', async value => {
+  const { amount, user, send, request, store, before, calls } = await pricePanel()
+  fireEvent.change(amount, { target: { value } })
+  expect(send.disabled).toBe(true)
+  expect(request.disabled).toBe(!['0', '21.25'].includes(value))
+  await user.click(send)
+  expect(calls.filter(c => c.init.method === 'POST')).toHaveLength(0)
+  expect(await store.load(scope)).toEqual(before)
+  await user.click(screen.getByRole('button', { name: 'ยกเลิกแก้ราคา รายการ 2' }))
+  expect(send.disabled).toBe(false)
+  expect(amount.value).toBe('')
+  expect(document.activeElement).toBe(amount)
+  expect(await store.load(scope)).toEqual(before)
+})
+
+it('keeps reason-only input on one line and returns to its editor without a write', async () => {
+  const { amount, user, send, reason, request, store, before } = await pricePanel()
+  await user.type(reason, 'Test')
+  expect(send.disabled).toBe(true)
+  expect(request.disabled).toBe(true)
+  expect(screen.getByLabelText('ราคาใหม่รายการ 1').closest('fieldset')?.disabled).toBe(true)
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'อ่านข้อมูลล่าสุด' }).disabled).toBe(true)
+  await user.click(screen.getByRole('button', { name: 'กลับไปแก้ราคา รายการ 2' }))
+  expect(document.activeElement).toBe(amount)
+  await user.clear(reason)
+  expect(send.disabled).toBe(false)
+  expect(await store.load(scope)).toEqual(before)
+})
+
+it('Escape in PIN clears only the credential and Escape in the amount discards the proposal', async () => {
+  const { amount, user, send, request, store, before, calls } = await pricePanel()
+  await user.type(amount, '20')
+  await user.click(request)
+  const pin = 'PIN ผู้อนุมัติราคาตะกร้า'
+  await user.type(screen.getByLabelText(pin), '654321')
+  expect(send.disabled).toBe(true)
+  await user.keyboard('{Escape}')
+  expect(screen.queryByLabelText(pin)).toBeNull()
+  expect(amount.value).toBe('20')
+  expect(send.disabled).toBe(true)
+  await user.click(request)
+  expect(screen.getByLabelText<HTMLInputElement>(pin).value).toBe('')
+  await user.click(screen.getByRole('button', { name: 'ยกเลิก PIN ราคาตะกร้า' }))
+  await user.click(amount)
+  await user.keyboard('{Escape}')
+  expect(amount.value).toBe('')
+  expect(send.disabled).toBe(false)
+  expect(calls.filter(c => c.init.method === 'POST')).toHaveLength(0)
+  expect(await store.load(scope)).toEqual(before)
+})
+
+it('discarding a proposed replacement preserves the approved amount and its association', async () => {
+  const h = harness(), user = userEvent.setup()
+  await start(h)
+  await approve(h, 19.25)
+  const before = await h.store.load(scope)
+  render(<BasketPanel controller={h.editor} />)
+  await screen.findByText('ราคาอนุมัติ 19.25 บาทต่อหน่วย · ผู้อนุมัติ APPROVER')
+  await waitFor(() => expect(screen.getByLabelText('ราคาใหม่รายการ 1').closest('fieldset')?.disabled).toBe(false))
+  await user.type(screen.getByLabelText('ราคาใหม่รายการ 1'), '0')
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'ส่งออเดอร์ 1 รายการ' }).disabled).toBe(true)
+  await user.click(screen.getByRole('button', { name: 'ยกเลิกแก้ราคา รายการ 1' }))
+  expect(await h.store.load(scope)).toEqual(before)
+  expect(h.calls.filter(c => c.init.method === 'POST')).toHaveLength(1)
+})
+
+it('only the current proposal can request approval and no earlier confirmation can be replayed', async () => {
+  const h = harness()
+  await start(h)
+  const before = h.editor.getSnapshot().basket!
+  h.editor.changePriceEdit(0, before, null, '50', 'First')
+  const first = h.editor.getSnapshot().priceEdit!
+  h.editor.changePriceEdit(0, before, first, '25.25', '  Current  ')
+  const current = h.editor.getSnapshot().priceEdit!
+  h.editor.discardPriceEdit(first)
+  await h.editor.confirmPriceEdit(first, '654321')
+  await h.editor.approvePrice(0, 1, null, '654321', before)
+  expect(h.editor.getSnapshot().priceEdit).toBe(current)
+  expect(await h.editor.submit()).toBeNull()
+  expect(h.calls.filter(c => c.init.method === 'POST')).toHaveLength(0)
+  const saving = h.editor.confirmPriceEdit(current, '654321')
+  await h.editor.confirmPriceEdit(current, '654321')
+  await saving
+  await h.editor.confirmPriceEdit(current, '654321')
+  expect(h.calls.filter(c => c.init.method === 'POST')).toHaveLength(1)
+  expect([...h.grants.values()][0].command).toMatchObject({ newUnitPrice: 25.25, reason: 'Current' })
+  expect(h.editor.getSnapshot().priceEdit).toBeNull()
+  expect(JSON.stringify(await h.store.load(scope))).not.toContain('654321')
+})
+
+it('does not authorize a different line when another editor replaces the target after price entry', async () => {
+  const h = harness()
+  await start(h)
+  const original = h.editor.getSnapshot().basket!
+  h.editor.changePriceEdit(0, original, null, '25', '')
+  const edit = h.editor.getSnapshot().priceEdit!
+  const updated = await h.store.save({ ...original, lines: [{ ...original.lines[0], quantity: 5 }] }, original)
+  await h.editor.confirmPriceEdit(edit, '654321')
+  expect(h.editor.getSnapshot().priceEdit).toBeNull()
+  expect(h.editor.getSnapshot().issue).toBe('localWriteFailed')
+  expect(await h.editor.submit()).toBeNull()
+  expect(await h.store.load(scope)).toEqual(updated)
+  expect(h.calls.filter(c => c.init.method === 'POST')).toHaveLength(0)
 })

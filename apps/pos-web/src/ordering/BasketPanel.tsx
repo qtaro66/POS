@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useSyncExternalStore } from 'react'
 import type { BasketRecord } from './basketStore.ts'
-import { canChooseMenu, canEditBasket, type BasketEditorState, type createBasketEditor } from './basketEditor.ts'
+import { canChooseMenu, canEditBasket, canEditPrice, type BasketEditorState, type createBasketEditor } from './basketEditor.ts'
 import type { MenuItem, OrderLine } from '../api/orderingContracts.ts'
 import { basketPanelStrings as s, editorIssueLabels, submissionBlockLabels } from './basketPanelStrings.ts'
 import { basketSelectionMessages } from './basketSelectionMessages.ts'
@@ -43,15 +43,15 @@ function Comment({ controller, state, index, disabled }: { controller: Controlle
   </form></details>
 }
 
-export function BasketPanel({ controller, onEditLine, editing = false }: {
-  controller: Controller; onEditLine?: (edit: DraftLineEdit, trigger: HTMLButtonElement) => void; editing?: boolean
+export function BasketPanel({ controller, onEditLine, editing = false, visible = true }: {
+  controller: Controller; onEditLine?: (edit: DraftLineEdit, trigger: HTMLButtonElement) => void; editing?: boolean; visible?: boolean
 }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot)
   const headingId = useId(), result = useRef<HTMLDivElement>(null)
   useEffect(() => { void controller.refresh(); return controller.cancel }, [controller])
   useEffect(() => { if (state.outcome) result.current?.focus() }, [state.outcome])
   const busy = state.activity !== 'idle' || state.phase !== 'ready'
-  const editable = canEditBasket(state), comment = state.commentEdit
+  const editable = canEditBasket(state), comment = state.commentEdit, priceEdit = state.priceEdit
   const lines = state.basket?.lines ?? [], outcome = state.outcome
   const unreadable = state.issue === 'storageUnavailable' && !state.basket
   const status = outcome?.kind === 'durable' ? outcome.response.result.status === 'BranchAccepted' ? s.accepted : s.rejected
@@ -67,14 +67,14 @@ export function BasketPanel({ controller, onEditLine, editing = false }: {
   const commentItem = comment?.basket.lines[comment.index].sellableItemId
   return <section className="basket-panel" aria-labelledby={headingId} aria-busy={busy}>
     <header className="basket-heading"><div><h2 id={headingId}>{s.title} ({unreadable ? '—' : lines.length})</h2>{state.detail && <p>โต๊ะ: {state.detail.session.tableId}</p>}</div>
-      <button onClick={() => { void controller.refresh() }} disabled={busy || !!comment || !!state.addition}>{s.refresh}</button></header>
-    <fieldset className="basket-fulfillment" hidden={!!comment} disabled={!canChooseMenu(state)}><legend>{s.next}</legend>
+      <button onClick={() => { void controller.refresh() }} disabled={busy || !!comment || !!state.addition || !!priceEdit}>{s.refresh}</button></header>
+    <fieldset className="basket-fulfillment" hidden={!!comment || !!priceEdit} disabled={!canChooseMenu(state)}><legend>{s.next}</legend>
       {(['DineIn', 'Takeaway'] as const).map(type => <label key={type}><input type="radio" name={`${headingId}-fulfillment`} checked={state.newFulfillment === type} onChange={() => { controller.setNewFulfillment(type) }} />{type === 'DineIn' ? s.dineIn : s.takeaway}</label>)}</fieldset>
     {state.phase !== 'ready' && <p role="status">{s.loading}</p>}
     {state.issue && !(state.basket?.pendingRequestId && state.issue === 'refreshRequired') && <p className="basket-notice" role="status">{editorIssueLabels[state.issue]}</p>}
     {state.editError && <p className="basket-error" role="alert">{s.editError}</p>}
     {state.activity !== 'idle' && <p role="status">{s[state.activity]}</p>}
-    <DraftPriceRecovery controller={controller} state={state} />
+    <DraftPriceRecovery key={String(visible)} controller={controller} state={state} />
     {status && <div ref={result} className={`basket-result ${outcome?.kind === 'durable' ? outcome.response.result.status === 'BranchAccepted' ? 'accepted' : 'rejected' : ''}`} tabIndex={-1} role="status"><strong>{status}</strong>
       {outcome?.kind === 'durable' && <><p>Request ID: {outcome.requestId}</p>{!outcome.localApplied && <p>{s.localWarning}</p>}</>}
       {(outcome?.kind === 'blocked' || outcome?.kind === 'pending' && unreadable) && outcome.requestId && <p>Request ID: {outcome.requestId}</p>}
@@ -115,12 +115,12 @@ export function BasketPanel({ controller, onEditLine, editing = false }: {
               }}>แก้ตัวเลือก</button>}
               <Comment controller={controller} state={state} index={index}
                 disabled={busy || editing || (!editable && comment?.index !== index)} />
-              <DraftPriceLineControls key={JSON.stringify([state.basket!.basketId, state.basket!.revision, state.detail?.session.tableVersion, state.detail?.session.status, index, state.activity, editing])} controller={controller} state={state} index={index} editable={editable && !editing} />
+              <DraftPriceLineControls key={JSON.stringify([state.basket!.basketId, state.basket!.revision, state.detail?.session.tableVersion, state.detail?.session.status, index, state.activity, editing, visible])} controller={controller} state={state} index={index} editable={!editing && canEditPrice(state, index)} />
             </article>
           })}</section>
       })}
     </div>
-    <footer className="basket-footer">{!state.basket?.pendingRequestId && !comment && !state.addition && <p>{s.confirmedTotals}</p>}
+    <footer className="basket-footer">{!state.basket?.pendingRequestId && !comment && !state.addition && !priceEdit && <p>{s.confirmedTotals}</p>}
       {state.basket?.pendingRequestId && <><p className="basket-notice">{(!outcome || outcome.kind === 'blocked') && <>{s.pending}<br /></>}Request ID: {state.basket.pendingRequestId}</p>
         <button disabled={busy || !!state.priceResolution} onClick={() => { void controller.recover() }}>{s.check}</button>
         {!(outcome?.kind === 'durable' && outcome.requestId === state.basket.pendingRequestId) && <button disabled={busy || !!state.priceResolution} onClick={() => { void controller.retry() }}>{s.retry}</button>}</>}
@@ -131,6 +131,13 @@ export function BasketPanel({ controller, onEditLine, editing = false }: {
           const details = lineList.current?.querySelector<HTMLDetailsElement>('.basket-comment[data-editing="true"]')
           if (details) { details.open = true; details.querySelector('input')?.focus() }
         }}>กลับไปแก้หมายเหตุ รายการ {comment.index + 1} {commentItem && (items.get(commentItem)?.displayName ?? commentItem)}</button>
+      </div>}
+      {priceEdit && <div className="basket-comment-notice">
+        <p role="status">ราคาใหม่รายการ {priceEdit.index + 1} ยังไม่ได้รับอนุมัติ กรุณายืนยันหรือยกเลิกการแก้ราคาก่อนส่งออเดอร์</p>
+        <button type="button" onClick={() => {
+          const section = lineList.current?.querySelector<HTMLElement>('[data-price-edit="true"]')
+          section?.querySelector<HTMLInputElement>('input[type="password"], fieldset:enabled input')?.focus()
+        }}>กลับไปแก้ราคา รายการ {priceEdit.index + 1}</button>
       </div>}
       {state.addition && <p role="status" className="basket-pending-item">
         ยังไม่ได้ลงตะกร้า · <strong>{state.addition.item.displayName}</strong>

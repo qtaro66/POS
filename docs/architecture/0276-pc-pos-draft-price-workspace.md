@@ -15,6 +15,32 @@ pending order/price, invalid data or storage failure disables new approval/sendi
 Finite safe-number/unit-times-quantity guards reject unsupported browser amounts;
 Branch remains authoritative for current selection and exact full-bill calculation.
 
+## Before requesting approval (D01.2, D18.3 and D18.6)
+
+Typing a price or reason starts a proposal for one unsent line. The previous
+approved price, if any, remains effective. Even a zero, an incomplete amount
+or a reason by itself keeps Send, competing edits, menu additions and basket
+refresh unavailable. The footer identifies the line and returns focus to its
+amount or open PIN field. Enter the unit price as decimal digits with an
+optional fractional part, for example `0` or `20.25`.
+
+- Review the unit price, line and quantity before requesting a fresh PIN.
+  Cancelling the PIN or pressing Escape in its form clears the credential.
+  The proposal stays available for correction. It still prevents submission.
+- To abandon a proposal, choose **ยกเลิกแก้ราคา**, press Escape in its
+  price fields or clear both fields. No approval request is created.
+  The original saved line and previous approval remain intact.
+- Switching to Sent keeps the proposed amount and reason but closes any PIN
+  form, including an explicit retry prompt for a previously staged command.
+  Returning never restores the credential. Leaving the workspace or reloading
+  discards unconfirmed input. A staged command still follows the
+  [command recovery workflow](0339-pc-pos-draft-price-command-recovery.md).
+
+The [basket editor](0176-pc-pos-basket-editor-controller.md) checks the
+proposal again before staging. The native DraftPrices Flow covers cancelling
+a proposed zero replacement, preserving an approved line and completing the
+existing sale with its approved amount.
+
 ## Local records and wire boundary
 
 Unpriced legacy baskets retain record format1. The first price command atomically
