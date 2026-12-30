@@ -13,6 +13,15 @@ isolated SQLite Branch host. Only the Branch host writes the database; test
 inspection opens read-only connections. Fixtures are synthetic and never enable
 printer transport, drawer actions or Central delivery.
 
+The Flow case orders a Takeaway line with a note and checks both values in the
+selector and the confirmation alongside the quantity split and reason. It edits
+and restores the reason, verifies that the old confirmation disappears and
+requests a fresh preview with a new command ID before any transfer write.
+The existing history and cash checks then run on that transfer.
+Component tests cover identical item names, partial station counts, opt-out,
+missing stations, differing source snapshots and incompatible preview data.
+See [transfer review](0264-pc-pos-transfer-items.md).
+
 Run the complete matrix from the repository root:
 
 ```powershell

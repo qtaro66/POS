@@ -84,6 +84,13 @@ async function execute({ page, origin, setup, login, api, button, check, rows, f
   result.Phase = 'order-source'; await button('เปิดโต๊ะ Browser table A01').click(); await button('เปิดหน้ารายการ').click()
   await page.getByRole('button', { name: /Browser test item/ }).first().click(); await button('ลงตะกร้า').click()
   for (let quantity = 2; quantity <= sourceQuantity; quantity++) await page.getByRole('button', { name: /^เพิ่มจำนวน Browser test item/ }).click()
+  if (result.Case === 'Flow') {
+    const article = page.getByRole('article', { name: 'รายการ 1: Browser test item', exact: true })
+    await article.locator('details > summary').click()
+    await article.getByLabel('หมายเหตุ', { exact: true }).fill('Transfer note')
+    await article.getByRole('button', { name: 'ใช้หมายเหตุ', exact: true }).click()
+    await page.getByLabel('รับสินค้า Browser test item', { exact: true }).selectOption('Takeaway')
+  }
   const submitted = page.waitForResponse(response => response.url().endsWith('/api/v1/ordering/orders'))
   await button('ส่งออเดอร์ 1 รายการ').click(); check((await submitted).status() === 200, 'source-order-accepted')
   await page.getByRole('status').filter({ hasText: 'สาขารับออร์เดอร์แล้ว · Request ID:' }).waitFor(); await button('กลับผังโต๊ะ').click()
@@ -101,9 +108,30 @@ async function execute({ page, origin, setup, login, api, button, check, rows, f
     check(await panel().getByRole('button', { name: 'ยืนยันย้ายรายการตามยอดนี้', exact: true }).count() === 0, 'no-commit-before-preview')
     const previewResponse = page.waitForResponse(response => response.url().endsWith(path + '/preview'))
     await panel().getByRole('button', { name: 'แสดงยอดทั้งสองโต๊ะก่อนย้าย', exact: true }).click()
-    const previewRequest = (await previewResponse).request().postDataJSON()
+    let previewRequest = (await previewResponse).request().postDataJSON()
     await panel().getByRole('region', { name: 'ยืนยันยอดย้ายรายการ', exact: true }).waitFor()
     await panel().getByRole('heading', { name: 'ต้นทาง A01', exact: true }).waitFor(); await panel().getByRole('heading', { name: 'ปลายทาง A02', exact: true }).waitFor()
+    if (result.Case === 'Flow') {
+      const review = panel().getByRole('region', { name: 'ยืนยันยอดย้ายรายการ', exact: true })
+      const choice = panel().getByRole('group', { name: /รายการ 1: Browser test item/ })
+      for (const region of [choice, review]) {
+        check(await region.getByText('กลับบ้าน', { exact: true }).isVisible() &&
+          await region.getByText('หมายเหตุ: Transfer note', { exact: true }).isVisible(), 'transfer-fulfillment-and-note-visible')
+      }
+      check(await review.getByText('ย้าย 1 จาก 3 · เหลือ 2', { exact: true }).isVisible() &&
+        await review.getByText('เหตุผล: Browser transfer guests', { exact: true }).isVisible() &&
+        previewRequest.items[0].notifyQuantity === 1, 'review-before-transfer')
+      const reason = panel().getByLabel('เหตุผลย้ายรายการ')
+      await reason.fill('Different reason')
+      await reason.fill('Browser transfer guests')
+      check(await review.count() === 0 && posts.length === 0, 'reverted-reason-cannot-resurrect-preview')
+      const fresh = page.waitForResponse(response => response.url().endsWith(path + '/preview'))
+      await panel().getByRole('button', { name: 'แสดงยอดทั้งสองโต๊ะก่อนย้าย', exact: true }).click()
+      const next = (await fresh).request().postDataJSON()
+      await review.waitFor()
+      check(next.commandRequestId !== previewRequest.commandRequestId && posts.length === 0, 'renewed-preview-fresh-identity-before-commit')
+      previewRequest = next
+    }
     check(rows('transfer_items_commands').length === 0 && rows('order_lines').length === 1, 'preview-is-read-only')
     check(await panel().getByLabel('PIN', { exact: true }).count() === 0, 'no-fresh-pin')
     return previewRequest

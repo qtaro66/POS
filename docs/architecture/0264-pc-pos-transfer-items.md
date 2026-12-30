@@ -55,6 +55,28 @@ Definitive state rejection requires a fresh preview. Uncertain conflicts,
 storage failures and malformed or missing responses preserve the original
 intent. No automatic retry or replacement UUID is generated.
 
+## Reviewing the selected lines
+
+Under D03 and D18.6, two identical item names can represent different orders.
+The transfer form numbers active lines in source order. It shows fulfillment,
+options per unit, notes and the station next to the quantity controls. The
+confirmation keeps those numbers even when earlier lines are skipped. It
+shows the reason, moved and available quantities, remainder, and the requested
+notice count. Opting out of a station notice is distinct from having no station.
+No notice count indicates that a printer has delivered anything.
+
+The Branch preview supplies both bill summaries and the allocation. The client
+checks both table IDs, the source item name and the available quantity against
+the selected visit, in addition to the existing request and version checks.
+It joins the accepted details by source order line ID and gets the notice count
+from the bound request. A mismatch prevents confirmation and asks for a refresh.
+Editing any input retires the preview even if the cashier restores its old value.
+A change to the source table or line snapshot replaces the form and discards
+late responses. These resets leave the existing command journal and recovery
+controls intact. Branch still rechecks the preview on commit.
+
+## Verification
+
 Evidence includes pure allocation tests; real-SQLite API tests for before/after
 totals, policy separation, repeated splits, explicit source closure, destination
 cash settlement, concurrency, rollback, migration/readiness, corruption and
