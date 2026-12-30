@@ -49,3 +49,19 @@ No editor component, production session provisioning or runtime activation is
 added; backend contracts, schemas, pricing, stock and permission rules remain
 unchanged. D21.3 explicit approval is required before merge for identity-scoped
 persistent editor and command lifecycle integration.
+
+## Comment ownership and competing writes
+
+The [basket panel](0177-pc-pos-persistent-basket-panel.md) keeps a changed
+comment in its controller's volatile state. The edit identifies the exact
+displayed basket object and row index. Each text change replaces the edit
+token. A delayed apply or discard must still own that token. Refresh starts
+with a new snapshot and no comment edit, even at the same stored revision.
+
+Ordinary writes, price requests and new submissions require an editable
+basket with no pending comment. Explicit comment application still checks
+session, menu, activity, pending commands and the selected line. It uses the
+[transactional basket store](0174-pc-pos-transactional-basket-store.md)
+with the original full snapshot and preserves price associations. A competing
+write leaves the newer basket intact and requires a fresh read. The comment
+editor never writes a separate record or changes the order wire format.

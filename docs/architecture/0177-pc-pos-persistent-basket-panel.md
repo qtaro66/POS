@@ -44,3 +44,27 @@ defaults to sign-in; no runtime mutation control is enabled. No backend/schema,
 dependency version, pricing, permission or confirmed business rule changes.
 D21.3 explicit approval is required before merge for authenticated mutation UI
 and recovery behavior. Any real hardware test remains separately operator-gated.
+
+## Confirming a line comment (D18.6)
+
+Open **แก้หมายเหตุ** on an unsent row and change its text. The saved comment
+continues to appear above the editor. **ใช้หมายเหตุ** or Enter applies only
+the new text to that row, including an explicit clear. Escape inside the form
+or **ยกเลิกแก้หมายเหตุ** restores the saved value. Typing the original value
+again also releases the controls without a write.
+
+Only one row can have an unconfirmed note. While it does, the footer links
+back to that specific row even if its editor is collapsed. The menu reminds
+the cashier about the Basket tab while viewing Sent. The selector for future
+fulfillment is hidden temporarily and keeps its value. Resolve the note before
+refreshing, editing other fields, requesting a price, adding food or submitting.
+Likewise, finish an existing option edit before starting a note.
+
+If a write fails, the unconfirmed text stays readable for copying. Copy it
+if needed, discard the edit, refresh, and check the current row before entering
+it again. Leaving the order workspace or reloading the page loses unconfirmed
+text. Only applied changes are saved locally. There is no automatic submission.
+
+The [editor](0176-pc-pos-basket-editor-controller.md) enforces the write
+boundary. The Edge DraftPrices Flow checks this on a Takeaway row after a
+price approval, then confirms the saved note and price through submission.

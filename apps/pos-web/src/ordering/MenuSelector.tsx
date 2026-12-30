@@ -102,6 +102,7 @@ export function MenuSelector({ controller, onBeginSelection, editTarget, editTri
   }, [conflicts.length, topping, selected?.stage, selected?.item])
   return <section className="menu-selector panel" aria-label="เมนูอาหาร" aria-busy={state.activity === 'saving'}>
     <header><h2>เมนูอาหาร</h2><div className="menu-categories" aria-label="หมวดหมู่">ทั้งหมด</div><p>ราคาต่อหน่วยจากข้อมูลของโต๊ะ ไม่ใช่ยอดสุทธิของตะกร้า</p></header>
+    {state.commentEdit && <p className="option-edit-notice" role="status">มีหมายเหตุที่ยังไม่ได้ยืนยันในแท็บตะกร้า รายการ {state.commentEdit.index + 1}</p>}
     {editTarget && <div className="option-edit-notice" role="status"><strong>กำลังแก้ตัวเลือกรายการเดิม</strong>
       <p>{editStale ? 'ตะกร้าหรือข้อมูลเมนูเปลี่ยนแล้ว กรุณายกเลิกและเลือกแก้รายการใหม่' : 'จำนวน หมายเหตุ และรูปแบบรับสินค้าจะคงเดิม'}</p>
       {!editStale && rootIssue && <p>เมนูนี้ · {selectionReasons[rootIssue.reason]}</p>}

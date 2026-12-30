@@ -178,3 +178,98 @@ for (const change of ['quantity', 'employee', 'session', 'revision']) {
     expect(screen.queryByText(/หมดแล้ว|ตรวจรายการที่ต้องแก้/)).toBeNull()
   })
 }
+
+describe('unconfirmed basket comments', () => {
+  async function start() {
+    const fixture = await createBasketPreview(), user = userEvent.setup()
+    const view = render(<BasketPanel controller={fixture.controller} />)
+    const row = within(await screen.findByRole('article', { name: /ข้าวผัดกุ้ง/ }))
+    await user.click(row.getByText(s.comment))
+    const field = row.getByRole<HTMLInputElement>('textbox', { name: 'หมายเหตุ' })
+    const submit = screen.getByRole<HTMLButtonElement>('button', { name: /ส่งออเดอร์ 2/ })
+    return { fixture, user, view, row, field, submit }
+  }
+
+  it('blocks sending and competing writes until the changed comment is applied or discarded', async () => {
+    const { user, fixture, field, submit } = await start()
+    const saved = await fixture.baskets.load(fixture.scope)
+    expect(submit.disabled).toBe(false)
+    await user.type(field, ' ใหม่')
+    expect(submit.disabled).toBe(true)
+    for (const name of [s.refresh, 'เพิ่มจำนวน ข้าวผัดกุ้ง', s.remove + ' น้ำมะนาวโซดา']) {
+      expect(screen.getByRole<HTMLButtonElement>('button', { name }).disabled).toBe(true)
+    }
+    await user.click(submit)
+    expect(fixture.state.postedBodies).toHaveLength(0)
+    expect(await fixture.baskets.load(fixture.scope)).toEqual(saved)
+    await user.click(screen.getByRole('button', { name: 'ยกเลิกแก้หมายเหตุ' }))
+    expect(field.value).toBe('ไม่ใส่ต้นหอม')
+    expect(document.activeElement).toBe(field)
+    expect(submit.disabled).toBe(false)
+    expect(await fixture.baskets.load(fixture.scope)).toEqual(saved)
+  })
+
+  it('finds a collapsed comment and restores the original text on Escape', async () => {
+    const { user, field, row, submit } = await start()
+    await user.clear(field)
+    await user.click(row.getByText(s.comment))
+    await user.click(screen.getByRole('button', { name: 'กลับไปแก้หมายเหตุ รายการ 1 ข้าวผัดกุ้ง' }))
+    expect(document.activeElement).toBe(field)
+    expect(field.value).toBe('')
+    await user.keyboard('{Escape}')
+    expect(field.value).toBe('ไม่ใส่ต้นหอม')
+    expect(submit.disabled).toBe(false)
+  })
+
+  it('pressing Enter explicitly clears a saved comment and leaves the other row intact', async () => {
+    const { user, fixture, field, submit } = await start()
+    const before = (await fixture.baskets.load(fixture.scope))!
+    await user.clear(field)
+    expect(submit.disabled).toBe(true)
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(submit.disabled).toBe(false))
+    const saved = (await fixture.baskets.load(fixture.scope))!
+    expect(saved.revision).toBe(before.revision + 1)
+    expect(saved.lines).toEqual([{ ...before.lines[0], comment: null }, before.lines[1]])
+    expect(fixture.state.postedBodies).toHaveLength(0)
+  })
+
+  it('restoring the exact text unlocks the basket without writing a revision', async () => {
+    const { user, fixture, field, submit } = await start()
+    const before = await fixture.baskets.load(fixture.scope)
+    await user.type(field, 'x')
+    expect(submit.disabled).toBe(true)
+    await user.keyboard('{Backspace}')
+    expect(submit.disabled).toBe(false)
+    expect(await fixture.baskets.load(fixture.scope)).toEqual(before)
+  })
+
+  it('retains failed text for copying without offering to apply it to a replacement line', async () => {
+    const { user, fixture, field, row, submit } = await start()
+    await user.type(field, ' ใหม่')
+    const before = (await fixture.baskets.load(fixture.scope))!
+    const replacement = await fixture.baskets.save({ ...before, lines: [before.lines[1]] }, before)
+    await user.click(row.getByRole('button', { name: s.applyComment }))
+    await screen.findByText(editorIssueLabels.localWriteFailed)
+    expect(field.value).toBe('ไม่ใส่ต้นหอม ใหม่')
+    expect(field.readOnly).toBe(true)
+    expect(field.disabled).toBe(false)
+    expect(submit.disabled).toBe(true)
+    await user.click(row.getByRole('button', { name: 'ยกเลิกแก้หมายเหตุ' }))
+    await user.click(screen.getByRole('button', { name: s.refresh }))
+    await screen.findByText('หมายเหตุ: หวานน้อย')
+    expect(await fixture.baskets.load(fixture.scope)).toEqual(replacement)
+    expect(fixture.state.postedBodies).toHaveLength(0)
+  })
+
+  it('never transfers typed text to a different controller with the same row index and revision', async () => {
+    const { user, view, field } = await start()
+    await user.type(field, ' PRIVATE')
+    const other = await createBasketPreview()
+    view.rerender(<BasketPanel controller={other.controller} />)
+    const row = within(await screen.findByRole('article', { name: /ข้าวผัดกุ้ง/ }))
+    await user.click(row.getByText(s.comment))
+    expect(row.getByRole<HTMLInputElement>('textbox', { name: 'หมายเหตุ' }).value).toBe('ไม่ใส่ต้นหอม')
+    expect(screen.queryByDisplayValue(/PRIVATE/)).toBeNull()
+  })
+})

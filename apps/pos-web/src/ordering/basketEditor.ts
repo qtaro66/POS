@@ -12,7 +12,13 @@ import { createDraftPriceRecovery, type DraftPriceResolution } from './draftPric
 type Client = ReturnType<typeof createOrderingClient>
 type EditorIssue = 'storageUnavailable' | 'sessionUnavailable' | 'sessionLocked' | 'catalogUnavailable' | 'catalogChanged' | 'localWriteFailed' | 'refreshRequired'
 export interface DraftPriceReview extends BasketVersion { readonly previous: DraftPriceReceipt; readonly value: DraftPriceHead }
+export interface CommentEdit {
+  readonly basket: BasketRecord
+  readonly index: number
+  readonly text: string
+}
 export interface BasketEditorState {
+  readonly commentEdit: CommentEdit | null
   readonly priceResolution: DraftPriceResolution | null
   readonly priceHead: DraftPriceReview | null
   readonly phase: 'idle' | 'loading' | 'ready'
@@ -31,6 +37,10 @@ export interface BasketEditorState {
 const unknownPrice = 'ยังยืนยันผลราคาไม่ได้ เก็บคำสั่งเดิมไว้แล้ว กรุณาตรวจผลก่อนส่งออเดอร์'
 
 export function canEditBasket(state: BasketEditorState) {
+  return !state.commentEdit && canWriteBasket(state)
+}
+
+function canWriteBasket(state: BasketEditorState) {
   return state.phase === 'ready' && state.activity === 'idle' && state.issue === null && state.menu !== null &&
     !state.basket?.pendingRequestId && !state.basket?.pendingPrice && !state.priceHead && !state.priceResolution
 }
@@ -40,7 +50,7 @@ export function createBasketEditor(client: Client, tableSessionId: string, facto
   const baskets = createBasketStore(factory), submission = createBasketSubmission(client, factory)
   const scope = Object.freeze({ ...client.scope, employeeId: client.employeeId, tableSessionId })
   const prices = createDraftPriceRecovery(client, baskets, scope)
-  let state: BasketEditorState = { phase: 'idle', activity: 'idle', basket: null, detail: null, menu: null, issue: null, editError: null, newFulfillment: 'DineIn', outcome: null, priceMessage: null, priceNotFound: false, priceHead: null, priceResolution: null }
+  let state: BasketEditorState = { commentEdit: null, phase: 'idle', activity: 'idle', basket: null, detail: null, menu: null, issue: null, editError: null, newFulfillment: 'DineIn', outcome: null, priceMessage: null, priceNotFound: false, priceHead: null, priceResolution: null }
   const listeners = new Set<() => void>()
   let epoch = 0, abort: AbortController | undefined
   const update = (patch: Partial<BasketEditorState>) => { state = { ...state, ...patch }; for (const listener of listeners) listener() }
@@ -52,7 +62,7 @@ export function createBasketEditor(client: Client, tableSessionId: string, facto
     cancel()
     const current = epoch, controller = new AbortController()
     abort = controller
-    update({ phase: 'loading', activity: 'idle', basket: null, menu: null, detail: null, issue: null, editError: null, outcome: null, priceMessage, priceNotFound: false, priceHead: null })
+    update({ commentEdit: null, phase: 'loading', activity: 'idle', basket: null, menu: null, detail: null, issue: null, editError: null, outcome: null, priceMessage, priceNotFound: false, priceHead: null })
     let basket: BasketRecord | null
     try { basket = await readBasket(controller.signal) }
     catch { if (current === epoch) update({ phase: 'ready', issue: 'storageUnavailable' }); return }
@@ -70,8 +80,8 @@ export function createBasketEditor(client: Client, tableSessionId: string, facto
     update({ phase: 'ready', detail, menu, issue })
   }
 
-  async function persist(lines: readonly OrderLine[], validateLine?: OrderLine, draftPrices = state.basket?.draftPrices): Promise<boolean> {
-    if (!editable()) return false
+  async function persist(lines: readonly OrderLine[], validateLine?: OrderLine, draftPrices = state.basket?.draftPrices, commentEdit: CommentEdit | null = null): Promise<boolean> {
+    if (!canWriteBasket(state) || abort?.signal.aborted || state.commentEdit !== commentEdit) return false
     let snapshot: OrderLine[]
     try { snapshot = lines.length ? snapshotOrderLines(lines) : [] }
     catch { update({ editError: 'invalidLine' }); return false }
@@ -80,7 +90,7 @@ export function createBasketEditor(client: Client, tableSessionId: string, facto
     update({ activity: 'saving', editError: null, outcome: null })
     try {
       const saved = await baskets.save({ ...scope, sessionMasterDataVersion: version, lines: snapshot, ...(draftPrices ? { draftPrices } : {}) }, expected)
-      if (current === epoch) update({ basket: saved, activity: 'idle' })
+      if (current === epoch) update({ basket: saved, activity: 'idle', commentEdit: null })
       return true
     } catch {
       // Retain the last committed view; require a reload instead of overwriting another tab.
@@ -246,6 +256,21 @@ export function createBasketEditor(client: Client, tableSessionId: string, facto
     recoverPrice: () => price({ kind: 'recover' }),
     retryPrice: (pin: string) => price({ kind: 'retry', pin }),
     setNewFulfillment(type: FulfillmentType) { if (type === 'DineIn' || type === 'Takeaway') update({ newFulfillment: type }) },
+    // Keep unconfirmed text in this editor only. A stale event must never target a new row at the same index.
+    changeComment(index: number, text: string, expected: BasketRecord) {
+      if (!canWriteBasket(state) || abort?.signal.aborted || state.basket !== expected ||
+        !Number.isSafeInteger(index) || !expected.lines[index] || (state.commentEdit && state.commentEdit.index !== index)) return
+      const commentEdit = text === (expected.lines[index].comment ?? '') ? null : { basket: expected, index, text }
+      update({ commentEdit })
+    },
+    discardComment(edit: CommentEdit) {
+      if (state.commentEdit === edit && state.activity === 'idle') update({ commentEdit: null })
+    },
+    applyComment(edit: CommentEdit) {
+      if (state.commentEdit !== edit || state.basket !== edit.basket) return Promise.resolve(false)
+      const line = { ...edit.basket.lines[edit.index], comment: edit.text || null }
+      return persist(edit.basket.lines.map((saved, index) => index === edit.index ? line : saved), line, edit.basket.draftPrices, edit)
+    },
     addLine(input: Omit<OrderLine, 'fulfillmentType'>) {
       const line = { ...input, fulfillmentType: state.newFulfillment }
       return persist([...(state.basket?.lines ?? []), line], line, state.basket?.draftPrices ? [...state.basket.draftPrices, null] : undefined)
