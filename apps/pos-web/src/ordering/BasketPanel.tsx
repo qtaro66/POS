@@ -43,9 +43,10 @@ function Comment({ controller, state, index, disabled }: { controller: Controlle
   </form></details>
 }
 
-export function BasketPanel({ controller, onSubmitStart, onEditLine, editing = false, visible = true }: {
+export function BasketPanel({ controller, onSubmitStart, onEditLine, editing = false, onResumeEdit, visible = true }: {
   onSubmitStart?: () => void
-  controller: Controller; onEditLine?: (edit: DraftLineEdit, trigger: HTMLButtonElement) => void; editing?: boolean; visible?: boolean
+  controller: Controller; onEditLine?: (edit: DraftLineEdit, trigger: HTMLButtonElement) => void; visible?: boolean
+  editing?: boolean; onResumeEdit?: () => void
 }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot)
   const headingId = useId(), result = useRef<HTMLDivElement>(null)
@@ -111,7 +112,7 @@ export function BasketPanel({ controller, onSubmitStart, onEditLine, editing = f
                 <output aria-label={`จำนวน ${name}`}>{line.quantity}</output><button aria-label={`เพิ่มจำนวน ${name}`} disabled={!editable || line.quantity >= 2_147_483_647} onClick={event => { void replace({ ...line, quantity: line.quantity + 1 }, event.currentTarget) }}>+</button></div>
                 <label>รับสินค้า<select aria-label={`รับสินค้า ${name}`} disabled={!editable} value={line.fulfillmentType} onChange={event => { void replace({ ...line, fulfillmentType: event.target.value as OrderLine['fulfillmentType'] }) }}><option value="DineIn">{s.dineIn}</option><option value="Takeaway">{s.takeaway}</option></select></label>
                 <button className="basket-delete" disabled={!editable} aria-label={`${s.remove} ${name}`} onClick={() => { void controller.removeLine(index, state.basket!) }}>{s.remove}</button></div>
-              {onEditLine && <button className="basket-edit-options" disabled={!editable || !item} aria-label={`แก้ตัวเลือก ${name}`} onClick={event => {
+              {onEditLine && <button className="basket-edit-options" disabled={!editable || editing || !item} aria-label={`แก้ตัวเลือก ${name}`} onClick={event => {
                 onEditLine({ basket: state.basket!, lineIndex: index }, event.currentTarget)
               }}>แก้ตัวเลือก</button>}
               <Comment controller={controller} state={state} index={index}
@@ -144,7 +145,10 @@ export function BasketPanel({ controller, onSubmitStart, onEditLine, editing = f
         ยังไม่ได้ลงตะกร้า · <strong>{state.addition.item.displayName}</strong>
         {state.issue ? ' · ยกเลิกการเลือกแล้วอ่านข้อมูลใหม่' : ' · ลงตะกร้าหรือยกเลิกก่อนส่งออเดอร์'}
       </p>}
-      {editing && <p role="status">กรุณายืนยันหรือยกเลิกการแก้ตัวเลือกก่อนส่งออเดอร์</p>}
+      {editing && <div className="basket-comment-notice">
+        <p role="status">กรุณายืนยันหรือยกเลิกตัวเลือกเดิมก่อนแก้ตัวเลือกอื่นหรือส่งออเดอร์</p>
+        {onResumeEdit && <button type="button" onClick={onResumeEdit}>กลับไปแก้ตัวเลือก</button>}
+      </div>}
       {!state.basket?.pendingRequestId && <button className="basket-submit" disabled={!editable || !lines.length || editing || state.basket?.draftPrices?.some(entry => entry?.invalid)} onClick={() => { onSubmitStart?.(); void controller.submit() }}>ส่งออเดอร์ {unreadable ? '—' : lines.length} รายการ</button>}</footer>
   </section>
 }

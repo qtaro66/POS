@@ -18,6 +18,30 @@ Back and main navigation first show the
 [leave warning](0180-pc-pos-ordering-workspace.md). Escape in that warning
 keeps the edit open. Confirming departure preserves committed basket edits.
 
+## One option edit at a time
+
+While a saved line is being edited, all **แก้ตัวเลือก** buttons are disabled,
+including the originating button. This prevents a repeated tap or a click on
+another row from replacing the in-memory choices. The picker identifies the
+original line number. Switching between Basket and Sent keeps the edit open.
+
+Use **กลับไปแก้ตัวเลือก** in the Basket footer to focus the current conflict
+review, SubItem column or Topping dialog. This does not reload the saved
+options, write to the basket, request a price approval or send an order.
+If a basket change or refresh invalidates the original selection, the same
+button focuses **ยกเลิกแก้ตัวเลือก**. Cancel the stale edit and start again.
+
+After explicit cancellation or a successful save, restore focus to the
+originating button once it is enabled. For a stale cancellation, focus the
+basket region because a different row can reuse the same button. When Sent
+is active, keep that tab selected and restore focus there. A replaced editor
+cannot take focus from the new one.
+
+The ordering UI tests cover repeated taps, duplicate lines, keyboard navigation,
+option repair, stale data and row removal. The Edge DraftPrices Flow also checks
+that returning to an option edit retains a changed Topping on a price-approved
+line, leaves the order unsent and restores focus after confirmation.
+
 ## Revision and lifecycle boundaries
 
 An edit captures the displayed basket and the row index. Read the original

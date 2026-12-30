@@ -164,7 +164,15 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
       discarded.lines[0].comment === beforeNote.lines[0].comment && posts.length === 3 && orders.length === 0, 'discard-note-does-not-save-or-send')
     await note.fill('Changed after approval')
     await article.getByRole('button', { name: 'ใช้หมายเหตุ', exact: true }).click()
-    await page.getByRole('button', { name: 'แก้ตัวเลือก Browser test item', exact: true }).click(); await page.getByLabel('จำนวน Browser price topping', { exact: true }).fill('2'); await button('ยืนยันแก้ตัวเลือก').click()
+    const optionTrigger = button('แก้ตัวเลือก Browser test item'), topping = page.getByLabel('จำนวน Browser price topping', { exact: true })
+    await optionTrigger.click(); await topping.fill('2')
+    check(await optionTrigger.isDisabled() && await button('ส่งออเดอร์ 1 รายการ').isDisabled(), 'option-edit-blocks-reentry-and-submit')
+    await button('กลับไปแก้ตัวเลือก').click()
+    check(await page.getByRole('dialog', { name: 'เลือก Topping' }).evaluate(el => document.activeElement === el) &&
+      await topping.inputValue() === '2' && orders.length === 0 && posts.length === 3, 'resume-options-keeps-unsaved-topping-without-post')
+    await button('ยืนยันแก้ตัวเลือก').click()
+    await button('กลับไปแก้ตัวเลือก').waitFor({ state: 'detached' })
+    check(await optionTrigger.evaluate(el => document.activeElement === el), 'confirmed-options-restore-original-trigger')
     const saved = await basket(); check(saved.lines[0].quantity === 3 && saved.lines[0].fulfillmentType === 'Takeaway' && saved.lines[0].comment === 'Changed after approval' && saved.lines[0].options[0].quantity === 2 && saved.draftPrices[0].receipt.command.commandRequestId === last.command.commandRequestId && posts.length === 3, 'all-four-edits-retain-approved-price-without-pin')
     await page.reload(); await login(setup, false); await enter(); await price().getByText('ราคาอนุมัติ 20.00 บาทต่อหน่วย · ผู้อนุมัติ TEST-EMPLOYEE-B', { exact: true }).waitFor()
     result.Phase = 'pending-menu-before-submit'
