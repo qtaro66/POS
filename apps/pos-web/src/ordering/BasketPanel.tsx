@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useSyncExternalStore } from 'react'
 import type { BasketRecord } from './basketStore.ts'
-import { canEditBasket, type BasketEditorState, type createBasketEditor } from './basketEditor.ts'
+import { canChooseMenu, canEditBasket, type BasketEditorState, type createBasketEditor } from './basketEditor.ts'
 import type { MenuItem, OrderLine } from '../api/orderingContracts.ts'
 import { basketPanelStrings as s, editorIssueLabels, submissionBlockLabels } from './basketPanelStrings.ts'
 import { basketSelectionMessages } from './basketSelectionMessages.ts'
@@ -67,8 +67,8 @@ export function BasketPanel({ controller, onEditLine, editing = false }: {
   const commentItem = comment?.basket.lines[comment.index].sellableItemId
   return <section className="basket-panel" aria-labelledby={headingId} aria-busy={busy}>
     <header className="basket-heading"><div><h2 id={headingId}>{s.title} ({unreadable ? '—' : lines.length})</h2>{state.detail && <p>โต๊ะ: {state.detail.session.tableId}</p>}</div>
-      <button onClick={() => { void controller.refresh() }} disabled={busy || !!comment}>{s.refresh}</button></header>
-    <fieldset className="basket-fulfillment" hidden={!!comment} disabled={!editable}><legend>{s.next}</legend>
+      <button onClick={() => { void controller.refresh() }} disabled={busy || !!comment || !!state.addition}>{s.refresh}</button></header>
+    <fieldset className="basket-fulfillment" hidden={!!comment} disabled={!canChooseMenu(state)}><legend>{s.next}</legend>
       {(['DineIn', 'Takeaway'] as const).map(type => <label key={type}><input type="radio" name={`${headingId}-fulfillment`} checked={state.newFulfillment === type} onChange={() => { controller.setNewFulfillment(type) }} />{type === 'DineIn' ? s.dineIn : s.takeaway}</label>)}</fieldset>
     {state.phase !== 'ready' && <p role="status">{s.loading}</p>}
     {state.issue && !(state.basket?.pendingRequestId && state.issue === 'refreshRequired') && <p className="basket-notice" role="status">{editorIssueLabels[state.issue]}</p>}
@@ -120,7 +120,7 @@ export function BasketPanel({ controller, onEditLine, editing = false }: {
           })}</section>
       })}
     </div>
-    <footer className="basket-footer">{!state.basket?.pendingRequestId && !comment && <p>{s.confirmedTotals}</p>}
+    <footer className="basket-footer">{!state.basket?.pendingRequestId && !comment && !state.addition && <p>{s.confirmedTotals}</p>}
       {state.basket?.pendingRequestId && <><p className="basket-notice">{(!outcome || outcome.kind === 'blocked') && <>{s.pending}<br /></>}Request ID: {state.basket.pendingRequestId}</p>
         <button disabled={busy || !!state.priceResolution} onClick={() => { void controller.recover() }}>{s.check}</button>
         {!(outcome?.kind === 'durable' && outcome.requestId === state.basket.pendingRequestId) && <button disabled={busy || !!state.priceResolution} onClick={() => { void controller.retry() }}>{s.retry}</button>}</>}
@@ -132,6 +132,10 @@ export function BasketPanel({ controller, onEditLine, editing = false }: {
           if (details) { details.open = true; details.querySelector('input')?.focus() }
         }}>กลับไปแก้หมายเหตุ รายการ {comment.index + 1} {commentItem && (items.get(commentItem)?.displayName ?? commentItem)}</button>
       </div>}
+      {state.addition && <p role="status" className="basket-pending-item">
+        ยังไม่ได้ลงตะกร้า · <strong>{state.addition.item.displayName}</strong>
+        {state.issue ? ' · ยกเลิกการเลือกแล้วอ่านข้อมูลใหม่' : ' · ลงตะกร้าหรือยกเลิกก่อนส่งออเดอร์'}
+      </p>}
       {editing && <p role="status">กรุณายืนยันหรือยกเลิกการแก้ตัวเลือกก่อนส่งออเดอร์</p>}
       {!state.basket?.pendingRequestId && <button className="basket-submit" disabled={!editable || !lines.length || editing || state.basket?.draftPrices?.some(entry => entry?.invalid)} onClick={() => { void controller.submit() }}>ส่งออเดอร์ {unreadable ? '—' : lines.length} รายการ</button>}</footer>
   </section>

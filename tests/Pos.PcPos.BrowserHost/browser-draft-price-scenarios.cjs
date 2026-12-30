@@ -137,6 +137,18 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     await page.getByRole('button', { name: 'แก้ตัวเลือก Browser test item', exact: true }).click(); await page.getByLabel('จำนวน Browser price topping', { exact: true }).fill('2'); await button('ยืนยันแก้ตัวเลือก').click()
     const saved = await basket(); check(saved.lines[0].quantity === 3 && saved.lines[0].fulfillmentType === 'Takeaway' && saved.lines[0].comment === 'Changed after approval' && saved.lines[0].options[0].quantity === 2 && saved.draftPrices[0].receipt.command.commandRequestId === last.command.commandRequestId && posts.length === 3, 'all-four-edits-retain-approved-price-without-pin')
     await page.reload(); await login(setup, false); await enter(); await price().getByText('ราคาอนุมัติ 20.00 บาทต่อหน่วย · ผู้อนุมัติ TEST-EMPLOYEE-B', { exact: true }).waitFor()
+    result.Phase = 'pending-menu-before-submit'
+    const menuItem = button('เลือกเมนู Browser test item')
+    await menuItem.click()
+    const sendOrder = button('ส่งออเดอร์ 1 รายการ')
+    check(await sendOrder.isDisabled() && await button('แก้ตัวเลือก Browser test item').isDisabled(), 'pending-menu-blocks-partial-order-and-competing-edit')
+    await page.getByLabel('จำนวน Browser price topping', { exact: true }).fill('1')
+    await button('ปิดตัวเลือก Topping').click()
+    const afterCancel = await basket()
+    check(await sendOrder.isEnabled() && await menuItem.evaluate(item => item === document.activeElement), 'cancel-menu-restores-send-and-menu-focus')
+    check(afterCancel.revision === saved.revision && afterCancel.lines.length === 1 && afterCancel.lines[0].options[0].quantity === 2 &&
+      afterCancel.draftPrices[0].receipt.command.commandRequestId === last.command.commandRequestId &&
+      orders.length === 0 && posts.length === 3, 'cancel-menu-preserves-approved-line-without-post')
     result.Phase = 'submit-and-cash'; await submit(); await button('กลับผังโต๊ะ').click(); await page.getByRole('button', { name: /^A01 / }).click(); await button('ขอชำระเงิน').click(); await page.getByLabel('เงินสดที่รับ').fill('145')
     const cash = page.waitForResponse(r => r.url().endsWith('/tables/complete-cash-sale')); await button('ปิดบิลเงินสด (ทดสอบ)').click(); const response = await cash, value = await response.json()
     check(response.status() === 200 && value.appliedAmount === 120 && value.changeAmount === 25, 'cash-uses-approved-base-and-current-options')

@@ -45,3 +45,5 @@
 .basket-comment-notice { color: #705011; background: #fff2ce; padding: 8px; font-size: 13px; border-radius: 6px; }
 .basket-comment-notice button { margin-top: 5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .basket-comment button[aria-disabled="true"] { opacity: .6; cursor: default; }
+
+.basket-pending-item { color: #705011; overflow-wrap: anywhere; }

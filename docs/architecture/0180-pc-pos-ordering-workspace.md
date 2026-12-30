@@ -82,3 +82,29 @@ the accepted-order, financial, metadata or deployment limits above.
 This slice exposes authenticated order mutations through an explicit host opt-in.
 Obtain explicit D21.3 user approval before Antigravity merges it, even if checks
 pass. No physical printer/drawer action is authorized by this implementation.
+
+## Pending menu selection before submission (D18.6 and D08.4)
+
+When a cashier opens a new item, the basket names the item still being
+configured. The count stays at the number of saved lines. Complete the
+selection with **ลงตะกร้า**, or cancel before sending the order. This
+prevents a partial round from reaching the kitchen while the last item
+is still in the SubItem column or Topping popover.
+
+- In the SubItem column, use **ยกเลิกเลือกเมนู**. In Topping, use the close
+  button. Escape works in either step. Cancellation returns focus to the
+  originating menu row when available and does not save or send anything.
+- Changing the selected menu item replaces the proposed choices. Going
+  back to SubItem within the same selection retains the proposed Toppings.
+- The new-line fulfillment control stays available, and the popover shows
+  the current choice, including when viewing Sent. Existing lines keep
+  their fulfillment. Switching tabs preserves the selection. Leaving the
+  workspace or reloading discards unconfirmed choices.
+- Basket edits, price requests, refresh and submission wait for the
+  selection to finish. If a competing write prevents the addition, close
+  the selection and refresh. Review the updated basket before trying again.
+
+The [basket controller](0176-pc-pos-basket-editor-controller.md) protects
+submission even if invoked outside the panel. Edge DraftPrices Flow checks
+that cancelling a new item preserves the saved approved line before the
+existing submission and cash settlement steps.
