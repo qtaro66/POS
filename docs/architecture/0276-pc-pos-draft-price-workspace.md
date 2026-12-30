@@ -32,8 +32,9 @@ optional fractional part, for example `0` or `20.25`.
   The original saved line and previous approval remain intact.
 - Switching to Sent keeps the proposed amount and reason but closes any PIN
   form, including an explicit retry prompt for a previously staged command.
-  Returning never restores the credential. Leaving the workspace or reloading
-  discards unconfirmed input. A staged command still follows the
+  The [leave warning](0180-pc-pos-ordering-workspace.md) also dismisses
+  the PIN prompt, including when the cashier stays. Confirming departure or
+  reloading discards unconfirmed input. A staged command still follows the
   [command recovery workflow](0339-pc-pos-draft-price-command-recovery.md).
 
 The [basket editor](0176-pc-pos-basket-editor-controller.md) checks the

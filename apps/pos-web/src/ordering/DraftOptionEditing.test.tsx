@@ -224,6 +224,8 @@ describe('persistent draft option editing', () => {
     const before = await seed(fixture); const view = await open(user, fixture)
     await user.click(screen.getByRole('button', { name: 'แก้ตัวเลือก ข้าวผัดกุ้ง' }))
     await user.click(screen.getByRole('button', { name: 'กลับผังโต๊ะ' }))
+    expect(screen.getByRole('alertdialog').textContent).toContain('ตัวเลือกของรายการเดิม')
+    await user.click(screen.getByRole('button', { name: 'ทิ้งการแก้ไขและออก' }))
     expect(await fixture.baskets.load(fixture.scope)).toEqual(before)
     await user.click(screen.getByRole('button', { name: 'เปิดหน้ารายการ' }))
     await user.click(await screen.findByRole('button', { name: 'แก้ตัวเลือก ข้าวผัดกุ้ง' }))

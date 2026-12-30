@@ -120,6 +120,17 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     await prepare('0', 1, 'Temporary replacement')
     const pricePin = page.getByLabel('PIN ผู้อนุมัติราคาตะกร้า', { exact: true })
     await pricePin.fill(pin)
+    await button('กลับผังโต๊ะ').click()
+    const leave = page.getByRole('alertdialog', { name: 'มีรายการที่ยังไม่ได้ยืนยัน' })
+    await leave.waitFor()
+    check(await button('อยู่หน้าเดิม').evaluate(item => item === document.activeElement) &&
+      await pricePin.count() === 0 && !(await leave.textContent()).includes('Temporary replacement'), 'leave-warning-clears-pin-and-focuses-stay')
+    await button('อยู่หน้าเดิม').press('Escape')
+    check(await price(1).getByLabel('ราคาใหม่รายการ 1', { exact: true }).inputValue() === '0' &&
+      orders.length === 0 && posts.length === 3, 'cancel-leave-preserves-proposal-without-command')
+    await button('🔑 ยืนยันราคาตะกร้ารายการ 1').click()
+    check(await pricePin.inputValue() === '', 'staying-requires-new-pin')
+    await pricePin.fill(pin)
     check(await button('ส่งออเดอร์ 1 รายการ').isDisabled() && await button('เลือกเมนู Browser test item').isDisabled(), 'unconfirmed-price-blocks-send-and-add')
     await page.getByRole('tab', { name: 'ส่งแล้ว', exact: true }).click()
     check(await pricePin.count() === 0, 'hidden-basket-clears-price-pin')

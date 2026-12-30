@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from 'react'
 import type { createOrderingClient } from '../api/orderingClient.ts'
 import { createBasketEditor } from './basketEditor.ts'
 import { BasketPanel, type DraftLineEdit } from './BasketPanel.tsx'
@@ -8,7 +8,11 @@ import './OrderEntryWorkspace.css'
 
 export interface OrderingEntryPort { client: ReturnType<typeof createOrderingClient>; factory: IDBFactory }
 
-export function OrderEntryWorkspace({ port, sessionId, sent, onAccepted }: {
+export type OrderEntryExit = (destination: string, proceed: () => void) => void
+type Departure = { intent: object; destination: string; proceed: () => void }
+
+export function OrderEntryWorkspace({ port, sessionId, sent, onAccepted, exitRef }: {
+  exitRef?: Ref<OrderEntryExit>
   port: OrderingEntryPort; sessionId: string; sent: ReactNode; onAccepted: (outcome: Extract<BasketSubmissionResult, { kind: 'durable' }>) => void
 }) {
   const controller = useMemo(() => createBasketEditor(port.client, sessionId, port.factory), [port.client, port.factory, sessionId])
@@ -32,7 +36,43 @@ export function OrderEntryWorkspace({ port, sessionId, sent, onAccepted }: {
       onAccepted(outcome)
     }
   }, [state.outcome, controller, onAccepted])
-  return <div className="order-entry-workspace">
+  // Only voluntary navigation asks to discard a proposal. A lock or owner change always unmounts immediately.
+  const intent = state.activity === 'idle' ? state.commentEdit ?? state.priceEdit ?? state.addition ?? activeEdit : null
+  const [departure, setDeparture] = useState<Departure | null>(null)
+  const pending = departure && departure.intent === intent ? departure : null
+  const stay = useRef<HTMLButtonElement>(null), returning = useRef(false)
+  useImperativeHandle(exitRef, () => (destination, proceed) => {
+    if (intent) setDeparture({ intent, destination, proceed })
+    else proceed()
+  }, [intent])
+  useLayoutEffect(() => {
+    if (pending) stay.current?.focus()
+    else if (returning.current) tabs.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus()
+    returning.current = false
+  }, [pending])
+  const unsaved = !!intent
+  useEffect(() => {
+    if (!unsaved) return
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [unsaved])
+  function resume() {
+    returning.current = true
+    setDeparture(null)
+  }
+  const description = state.commentEdit ? 'หมายเหตุ' : state.priceEdit ? 'ราคา' : state.addition ? 'เมนูที่ยังไม่ได้ลงตะกร้า' : 'ตัวเลือกของรายการเดิม'
+  return <>
+    {pending && <section className="entry-leave panel" role="alertdialog" aria-labelledby={id + '-leave-title'} aria-describedby={id + '-leave-detail'}
+      onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); resume() } }}>
+      <h2 id={id + '-leave-title'}>มีรายการที่ยังไม่ได้ยืนยัน</h2>
+      <p id={id + '-leave-detail'}>หากไปที่ “{pending.destination}” ระบบจะทิ้ง{description}{state.addition ? '' : 'ที่ยังไม่ยืนยัน'} รายการที่บันทึกในตะกร้าแล้วจะยังอยู่</p>
+      <div>
+        <button ref={stay} onClick={resume}>อยู่หน้าเดิม</button>
+        <button onClick={pending.proceed}>ทิ้งการแก้ไขและออก</button>
+      </div>
+    </section>}
+    <div className="order-entry-workspace" hidden={!!pending}>
     <section className="order-entry-left" aria-label="ตะกร้าและรายการที่ส่งแล้ว" ref={basketRegion} tabIndex={-1}>
       <div className="order-entry-tabs" ref={tabs} role="tablist" aria-label="รายการของโต๊ะ" onKeyDown={event => {
         if (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'Home' || event.key === 'End') {
@@ -44,7 +84,7 @@ export function OrderEntryWorkspace({ port, sessionId, sent, onAccepted }: {
         {(['basket', 'sent'] as const).map(value => <button key={value} id={`${id}-${value}-tab`} data-tab={value} role="tab" aria-selected={tab === value}
           aria-controls={`${id}-${value}-panel`} tabIndex={tab === value ? 0 : -1} onClick={() => setTab(value)}>{value === 'basket' ? `ตะกร้า (${lineCount})` : 'ส่งแล้ว'}</button>)}
       </div>
-      <div className="entry-tab-panel" role="tabpanel" hidden={tab !== 'basket'} id={`${id}-basket-panel`} aria-labelledby={`${id}-basket-tab`}><BasketPanel controller={controller} visible={tab === 'basket'}
+      <div className="entry-tab-panel" role="tabpanel" hidden={tab !== 'basket'} id={`${id}-basket-panel`} aria-labelledby={`${id}-basket-tab`}><BasketPanel controller={controller} visible={tab === 'basket' && !pending}
         editing={activeEdit !== null} onEditLine={(target, trigger) => { setTab('basket'); setEdit({ owner: controller, target, trigger, id: ++editSequence.current }) }} /></div>
       <div className="entry-tab-panel" role="tabpanel" hidden={tab !== 'sent'} id={`${id}-sent-panel`} aria-labelledby={`${id}-sent-tab`}>{sent}</div>
     </section>
@@ -55,5 +95,6 @@ export function OrderEntryWorkspace({ port, sessionId, sent, onAccepted }: {
         if (activeEdit && !activeEdit.trigger.isConnected) basketRegion.current?.focus()
         setEdit(null)
       }} onBeginSelection={() => { setTab('basket'); setEdit(null) }} />
-  </div>
+    </div>
+  </>
 }

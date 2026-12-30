@@ -62,8 +62,9 @@ Likewise, finish an existing option edit before starting a note.
 
 If a write fails, the unconfirmed text stays readable for copying. Copy it
 if needed, discard the edit, refresh, and check the current row before entering
-it again. Leaving the order workspace or reloading the page loses unconfirmed
-text. Only applied changes are saved locally. There is no automatic submission.
+it again. The [leave warning](0180-pc-pos-ordering-workspace.md) lets a
+cashier return to the note or discard it. Only applied changes are saved
+locally. There is no automatic submission.
 
 The [editor](0176-pc-pos-basket-editor-controller.md) enforces the write
 boundary. The Edge DraftPrices Flow checks this on a Takeaway row after a

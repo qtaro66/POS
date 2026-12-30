@@ -13,8 +13,10 @@ the edit and adding a new row through the existing flow.
 Standalone BasketPanel keeps its prior behavior unless an edit callback is
 supplied. The integrated workspace owns the edit request, keyed by editor identity
 and a unique request sequence, so cancellation/reopening cannot resurrect prior
-speculative choices. Cancel, Escape or leaving the workspace discards only the
-unconfirmed option selection. It does not undo other committed basket edits.
+speculative choices. Cancelling the picker discards only unconfirmed options.
+Back and main navigation first show the
+[leave warning](0180-pc-pos-ordering-workspace.md). Escape in that warning
+keeps the edit open. Confirming departure preserves committed basket edits.
 
 ## Revision and lifecycle boundaries
 
