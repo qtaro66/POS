@@ -286,3 +286,103 @@ for (const action of ['edit', 'remove', 'approve']) {
     assert.equal(h.calls.filter(call => call.init.method === 'POST').length, 0)
   })
 }
+
+async function editingComment() {
+  const h = harness()
+  await h.editor.refresh()
+  await h.editor.addLine(selection)
+  await h.editor.addLine(selection)
+  const original = h.editor.getSnapshot().basket!
+  h.editor.changeComment(1, 'Second only', original)
+  return { ...h, original, edit: h.editor.getSnapshot().commentEdit! }
+}
+
+test('typing a comment prevents order, price and line mutations even outside the panel', async () => {
+  const { editor, baskets, original, calls, edit } = await editingComment()
+  const count = calls.length
+  assert.equal(await editor.submit(), null)
+  assert.equal(await editor.addLine(selection), false)
+  assert.equal(await editor.removeLine(0, original), false)
+  assert.equal(await editor.replaceLine(1, { ...original.lines[1], quantity: 7 }, original), false)
+  await editor.approvePrice(1, 25, null, '654321', original)
+  editor.changeComment(0, 'Other row', original)
+  assert.equal(editor.getSnapshot().commentEdit, edit)
+  assert.equal(calls.length, count)
+  assert.deepEqual(await baskets.load(scope), original)
+})
+
+test('applying twice saves one revision on exactly the chosen duplicate and sends only the committed text', async () => {
+  const { editor, baskets, original, calls, edit } = await editingComment()
+  const saving = editor.applyComment(edit)
+  assert.equal(await editor.applyComment(edit), false)
+  editor.discardComment(edit)
+  assert.equal(await saving, true)
+  assert.equal(editor.getSnapshot().commentEdit, null)
+  const saved = (await baskets.load(scope))!
+  assert.equal(saved.revision, original.revision + 1)
+  assert.deepEqual(saved.lines, [original.lines[0], { ...original.lines[1], comment: edit.text }])
+  assert.equal(await editor.applyComment(edit), false)
+  assert.equal((await editor.submit())?.kind, 'durable')
+  const posts = calls.filter(call => call.init.method === 'POST')
+  assert.equal(posts.length, 1)
+  assert.deepEqual(JSON.parse(posts[0].init.body as string).lines, saved.lines)
+})
+
+test('obsolete comment actions and a stale basket cannot overwrite the current text', async () => {
+  const { editor, original, edit } = await editingComment()
+  editor.changeComment(1, 'Latest', original)
+  const latest = editor.getSnapshot().commentEdit
+  editor.discardComment(edit)
+  assert.equal(await editor.applyComment(edit), false)
+  editor.changeComment(1, 'Stale', { ...original, lines: [original.lines[0]] })
+  assert.equal(editor.getSnapshot().commentEdit, latest)
+  editor.discardComment(latest!)
+  editor.changeComment(-1, 'Invalid', original)
+  editor.changeComment(2, 'Invalid', original)
+  assert.equal(editor.getSnapshot().commentEdit, null)
+})
+
+test('a second editor removing the first duplicate invalidates the original comment write', async () => {
+  const { editor, factory, baskets, original, edit } = await editingComment()
+  const second = harness(factory)
+  await second.editor.refresh()
+  assert.equal(second.editor.getSnapshot().commentEdit, null)
+  assert.equal(await second.editor.removeLine(0, original), true)
+  const latest = await baskets.load(scope)
+  assert.equal(await editor.applyComment(edit), false)
+  assert.equal(editor.getSnapshot().issue, 'localWriteFailed')
+  assert.equal(editor.getSnapshot().commentEdit, edit)
+  assert.equal(await editor.submit(), null)
+  editor.discardComment(edit)
+  await editor.refresh()
+  assert.equal(await editor.applyComment(edit), false)
+  assert.deepEqual(editor.getSnapshot().basket, latest)
+  assert.deepEqual(await baskets.load(scope), latest)
+})
+
+test('reloading an identical basket invalidates old input and apply events', async () => {
+  const { editor, edit, original } = await editingComment()
+  await editor.refresh()
+  editor.changeComment(1, 'Late event', original)
+  assert.equal(await editor.applyComment(edit), false)
+  assert.equal(editor.getSnapshot().commentEdit, null)
+  assert.deepEqual(editor.getSnapshot().basket, original)
+})
+
+test('pending requests and locked sessions reject new comment drafts', async () => {
+  const { editor, edit, state, original } = await editingComment()
+  editor.discardComment(edit)
+  state.detail.session.status = 'PaymentPending'
+  await editor.refresh()
+  editor.changeComment(1, 'Locked', editor.getSnapshot().basket!)
+  assert.equal(editor.getSnapshot().commentEdit, null)
+  state.detail.session.status = 'Ordering'
+  await editor.refresh()
+  state.losePost = true
+  await editor.submit()
+  const pending = editor.getSnapshot().basket!
+  assert.ok(pending.pendingRequestId)
+  editor.changeComment(1, 'Pending', pending)
+  assert.equal(editor.getSnapshot().commentEdit, null)
+  assert.deepEqual(pending.lines, original.lines)
+})

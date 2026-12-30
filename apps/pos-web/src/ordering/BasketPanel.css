@@ -40,3 +40,8 @@
 .basket-line-issue { padding: 8px 12px; border-inline-start: 4px solid #bb4728; background: #fff2ea; color: #812b1b; font-size: 14px; overflow-wrap: anywhere; }
 .basket-line-issue ul { padding-inline-start: 20px; margin: 4px 0 0; }
 .basket-line-issue:focus { outline: 3px solid #007d93; outline-offset: 2px; }
+
+.basket-fulfillment[hidden] { display: none; }
+.basket-comment-notice { color: #705011; background: #fff2ce; padding: 8px; font-size: 13px; border-radius: 6px; }
+.basket-comment-notice button { margin-top: 5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.basket-comment button[aria-disabled="true"] { opacity: .6; cursor: default; }
