@@ -11,8 +11,9 @@ export interface OrderingEntryPort { client: ReturnType<typeof createOrderingCli
 export type OrderEntryExit = (destination: string, proceed: () => void) => void
 type Departure = { intent: object; destination: string; proceed: () => void }
 
-export function OrderEntryWorkspace({ port, sessionId, sent, onAccepted, exitRef }: {
+export function OrderEntryWorkspace({ port, sessionId, sent, onSubmitStart, onAccepted, exitRef }: {
   exitRef?: Ref<OrderEntryExit>
+  onSubmitStart: () => void
   port: OrderingEntryPort; sessionId: string; sent: ReactNode; onAccepted: (outcome: Extract<BasketSubmissionResult, { kind: 'durable' }>) => void
 }) {
   const controller = useMemo(() => createBasketEditor(port.client, sessionId, port.factory), [port.client, port.factory, sessionId])
@@ -84,7 +85,7 @@ export function OrderEntryWorkspace({ port, sessionId, sent, onAccepted, exitRef
         {(['basket', 'sent'] as const).map(value => <button key={value} id={`${id}-${value}-tab`} data-tab={value} role="tab" aria-selected={tab === value}
           aria-controls={`${id}-${value}-panel`} tabIndex={tab === value ? 0 : -1} onClick={() => setTab(value)}>{value === 'basket' ? `ตะกร้า (${lineCount})` : 'ส่งแล้ว'}</button>)}
       </div>
-      <div className="entry-tab-panel" role="tabpanel" hidden={tab !== 'basket'} id={`${id}-basket-panel`} aria-labelledby={`${id}-basket-tab`}><BasketPanel controller={controller} visible={tab === 'basket' && !pending}
+      <div className="entry-tab-panel" role="tabpanel" hidden={tab !== 'basket'} id={`${id}-basket-panel`} aria-labelledby={`${id}-basket-tab`}><BasketPanel controller={controller} onSubmitStart={onSubmitStart} visible={tab === 'basket' && !pending}
         editing={activeEdit !== null} onEditLine={(target, trigger) => { setTab('basket'); setEdit({ owner: controller, target, trigger, id: ++editSequence.current }) }} /></div>
       <div className="entry-tab-panel" role="tabpanel" hidden={tab !== 'sent'} id={`${id}-sent-panel`} aria-labelledby={`${id}-sent-tab`}>{sent}</div>
     </section>
