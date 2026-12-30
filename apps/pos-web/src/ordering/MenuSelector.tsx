@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import type { MenuItem, OrderOption, SessionMenu } from '../api/orderingContracts.ts'
 import { canEditBasket, type createBasketEditor } from './basketEditor.ts'
-import { basketSelectionProblem, isMenuItemAvailable } from './basketSubmission.ts'
+import { basketSelectionProblem, isMenuItemAvailable } from './basketSelection.ts'
 import { sameBasket } from './basketStore.ts'
 import type { DraftLineEdit } from './BasketPanel.tsx'
 

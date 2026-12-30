@@ -1,42 +1,18 @@
 import { boundedRead } from '../shell/systemReadDeadline.ts'
 import type { createOrderingClient, CommandSnapshot, CommandQueryResult, CommandResult } from '../api/orderingClient.ts'
-import type { CommandResponse, MenuItem, SessionMenu } from '../api/orderingContracts.ts'
+import type { CommandResponse } from '../api/orderingContracts.ts'
 import { createBasketStore, readBasket, sameBasket, type BasketRecord } from './basketStore.ts'
 import { createCommandJournal } from './commandJournal.ts'
 import { createCommandRecovery, type RecoveryOutcome } from './commandRecovery.ts'
+import { blockReason, rejectionFeedback, selectionIssues, type SelectionFeedback } from './basketSelection.ts'
 import { basketWireLines } from './draftPriceBasket.ts'
 
 type Client = ReturnType<typeof createOrderingClient>
 type BlockReason = 'draftPriceRejected' | 'busy' | 'cancelled' | 'storageUnavailable' | 'staleBasket' | 'missingBasket' | 'emptyBasket' | 'sessionUnavailable' | 'sessionLocked' | 'catalogUnavailable' | 'catalogChanged' | 'selectionUnavailable' | 'invalidSelection' | 'localWriteFailed' | 'invalidRequest'
 export type BasketSubmissionResult =
-  | { readonly kind: 'blocked'; readonly reason: BlockReason; readonly requestId?: string }
+  | { readonly kind: 'blocked'; readonly reason: BlockReason; readonly feedback?: SelectionFeedback; readonly requestId?: string }
   | { readonly kind: 'pending'; readonly requestId: string; readonly result?: CommandQueryResult | CommandResult }
-  | { readonly kind: 'durable'; readonly requestId: string; readonly response: CommandResponse; readonly localApplied: boolean }
-
-export const isMenuItemAvailable = (item: MenuItem) => item.unitPrice !== null && item.availability.existsInActivePackage && item.availability.centralActive && item.availability.branchEnabled && item.availability.hasCurrentPrice && !item.availability.soldOut
-const available = isMenuItemAvailable
-
-/** Advisory checks mirror CatalogSelectionValidator; Branch still decides at commit. */
-export function basketSelectionProblem(basket: Pick<BasketRecord, 'lines'>, menu: SessionMenu): BlockReason | undefined {
-  for (const line of basket.lines) {
-    if (line.quantity > 2_147_483_647 || (line.options ?? []).some(option => option.quantity > 2_147_483_647)) return 'invalidSelection'
-    const item = menu.items.find(item => item.sellableItemId === line.sellableItemId)
-    if (!item || !available(item)) return 'selectionUnavailable'
-    const selected = new Set<string>()
-    for (const option of line.options ?? []) {
-      const group = item.optionGroups.find(group => group.optionGroupId === option.optionGroupId)
-      const value = group?.options.find(value => value.sellableItemId === option.sellableItemId)
-      const key = JSON.stringify([option.optionGroupId, option.sellableItemId])
-      if (!group || !value || selected.has(key) || option.quantity > (group.allowRepeatedOption ? group.maxQuantityPerOption : 1)) return 'invalidSelection'
-      if (!available(value)) return 'selectionUnavailable'
-      selected.add(key)
-    }
-    for (const group of item.optionGroups) {
-      const count = (line.options ?? []).filter(option => option.optionGroupId === group.optionGroupId).reduce((sum, option) => sum + BigInt(option.quantity), 0n)
-      if (count < BigInt(group.minSelections) || count > BigInt(group.maxSelections)) return 'invalidSelection'
-    }
-  }
-}
+  | { readonly kind: 'durable'; readonly requestId: string; readonly response: CommandResponse; readonly localApplied: boolean; readonly feedback?: SelectionFeedback }
 
 /** No I/O on construction; each submission/retry is explicitly requested by its caller. */
 export function createBasketSubmission(client: Client, factory?: IDBFactory) {
@@ -55,17 +31,18 @@ export function createBasketSubmission(client: Client, factory?: IDBFactory) {
 
   const load = (id: string, signal?: AbortSignal) => boundedRead(signal, () => baskets.load(scope(id)))
 
-  async function preflight(basket: BasketRecord, signal?: AbortSignal): Promise<BlockReason | undefined> {
-    if (signal?.aborted) return 'cancelled'
+  async function preflight(basket: BasketRecord, signal?: AbortSignal): Promise<{ reason: BlockReason; feedback?: SelectionFeedback } | undefined> {
+    if (signal?.aborted) return { reason: 'cancelled' }
     const detail = await boundedRead(signal, request => client.sessionDetail(basket.tableSessionId, request)).catch(() => null)
-    if (signal?.aborted) return 'cancelled'
-    if (detail?.kind !== 'ok') return 'sessionUnavailable'
-    if (detail.value.session.status !== 'Ordering') return 'sessionLocked'
+    if (signal?.aborted) return { reason: 'cancelled' }
+    if (detail?.kind !== 'ok') return { reason: 'sessionUnavailable' }
+    if (detail.value.session.status !== 'Ordering') return { reason: 'sessionLocked' }
     const menu = await boundedRead(signal, request => client.sessionMenu(basket.tableSessionId, request)).catch(() => null)
-    if (signal?.aborted) return 'cancelled'
-    if (menu?.kind !== 'ok') return 'catalogUnavailable'
-    if (menu.value.masterDataVersion !== basket.sessionMasterDataVersion) return 'catalogChanged'
-    return basketSelectionProblem(basket, menu.value)
+    if (signal?.aborted) return { reason: 'cancelled' }
+    if (menu?.kind !== 'ok') return { reason: 'catalogUnavailable' }
+    if (menu.value.masterDataVersion !== basket.sessionMasterDataVersion) return { reason: 'catalogChanged' }
+    const issues = selectionIssues(basket.lines, menu.value)
+    if (issues.length) return { reason: blockReason(issues[0]), feedback: { basket, issues } }
   }
 
   function boundRecovery(basket: BasketRecord, knownCommand?: CommandSnapshot) {
@@ -85,11 +62,16 @@ export function createBasketSubmission(client: Client, factory?: IDBFactory) {
       catch { return { kind: 'pending', requestId, result: outcome.result } }
     }
     if (outcome.result.kind !== 'durable') return { kind: 'pending', requestId, result: outcome.result }
-    let localApplied = false
+    let localApplied = false, target = basket
     if (outcome.recoveryRecorded) {
-      try { await baskets.apply(scope(basket.tableSessionId), basket, command, outcome.result.response); localApplied = true } catch { /* Preserve the durable Branch outcome even if local application fails. */ }
+      try {
+        const applied = await baskets.apply(scope(basket.tableSessionId), basket, command, outcome.result.response)
+        if (applied.kind === 'rejected') target = applied.basket
+        localApplied = true
+      } catch { /* Preserve the durable Branch outcome even if local application fails. */ }
     }
-    const result: Durable = { kind: 'durable', requestId, response: outcome.result.response, localApplied }
+    const feedback = rejectionFeedback(outcome.result.response, target)
+    const result: Durable = { kind: 'durable', requestId, response: outcome.result.response, localApplied, ...(feedback && { feedback }) }
     if (localApplied) confirmed.delete(requestId)
     else confirmed.set(requestId, structuredClone({ basket, command, outcome: result }))
     return result
@@ -123,14 +105,14 @@ export function createBasketSubmission(client: Client, factory?: IDBFactory) {
         }
         const latest = await boundedRead(signal, () => baskets.loadSubmission(scope(tableSessionId), bound, entry.command))
         if (latest.state !== 'pending') return { kind: 'pending', requestId, result: checked.result }
-        const reason = await preflight(basket, signal)
-        if (reason) return { kind: 'blocked', reason, requestId }
+        const problem = await preflight(basket, signal)
+        if (problem) return { kind: 'blocked', ...problem, requestId }
         return await finish(bound, entry.command, await recovery.retry(entry.command, signal))
       }
       if (action !== 'submit') return { kind: 'blocked', reason: 'missingBasket' }
       if (basket.lines.length === 0) return { kind: 'blocked', reason: 'emptyBasket' }
-      const reason = await preflight(basket, signal)
-      if (reason) return { kind: 'blocked', reason }
+      const problem = await preflight(basket, signal)
+      if (problem) return { kind: 'blocked', ...problem }
       if (signal?.aborted) return { kind: 'blocked', reason: 'cancelled' }
       let command
       try { command = client.snapshot(client.prepareSubmitOrder(tableSessionId, basketWireLines(basket))) } catch { return { kind: 'blocked', reason: 'invalidRequest' } }

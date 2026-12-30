@@ -212,6 +212,9 @@ describe('PC POS complete ordering workspace', () => {
     fixture.state.menu = { ...fixture.state.menu, items: fixture.state.menu.items.map(item => item.sellableItemId !== 'DEMO-WATER' ? item : { ...item, availability: { ...item.availability, soldOut: true } }) }
     await user.click(screen.getByRole('button', { name: 'ส่งออเดอร์ 1 รายการ' }))
     await screen.findByText('สินค้าหรือตัวเลือกบางรายการยังไม่พร้อมขาย โปรดตรวจสอบตะกร้า')
+    expect(within(screen.getByRole('article', { name: /น้ำเปล่า/ })).getByText('เมนูนี้ · หมดแล้ว')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: bs.refresh }))
+    await screen.findByText('เมนูนี้ · หมดแล้ว')
     expect(fixture.state.postedBodies).toHaveLength(0)
     expect(await fixture.baskets.load(fixture.scope)).toEqual(saved)
   })
@@ -270,5 +273,82 @@ describe('PC POS complete ordering workspace', () => {
     expect(screen.getByText(bs.localWarning)).toBeTruthy()
     expect(screen.getByText(/ข้อมูลในเครื่องยังปรับปรุงไม่ครบ/)).toBeTruthy()
     expect(fixture.state.postedBodies).toHaveLength(0)
+  })
+})
+
+describe('basket catalog feedback', () => {
+  const rice = { sellableItemId: 'DEMO-RICE', quantity: 1, fulfillmentType: 'Takeaway' as const,
+    options: [{ optionGroupId: 'DEMO-TOPPING', sellableItemId: 'DEMO-EGG', quantity: 1 }] }
+  const seed = (fixture: Fixture) => fixture.baskets.save({
+    ...fixture.scope, sessionMasterDataVersion: fixture.state.menu.masterDataVersion,
+    lines: [rice, { ...rice, fulfillmentType: 'DineIn' }],
+  }, null)
+  const eggError = { lineSequence: 1, code: 'optionSoldOut', sellableItemId: 'DEMO-EGG', optionGroupId: 'DEMO-TOPPING' }
+  const submit = () => screen.getByRole('button', { name: 'ส่งออเดอร์ 2 รายการ' })
+
+  for (const behavior of ['reject', 'lostAfterReject'] as const) {
+    it(behavior + ' identifies the original takeaway row even when dine-in renders first', async () => {
+      const fixture = createOrderingPreview(), user = userEvent.setup()
+      const saved = await seed(fixture)
+      fixture.state.postBehavior = behavior
+      fixture.state.rejectionDetails = { schemaVersion: 1, errors: [
+        eggError, eggError, { ...eggError, code: 'optionQuantityNotAllowed' },
+        { ...eggError, lineSequence: 2, sellableItemId: 'OTHER' },
+        { lineSequence: 2, optionGroupId: 'UNKNOWN', code: 'optionGroupAboveMaximum' },
+      ] }
+      await open(user, fixture)
+      await user.click(submit())
+      if (behavior === 'lostAfterReject') {
+        await screen.findByText(bs.pending)
+        expect(screen.queryByText('ไข่ดาว · หมดแล้ว')).toBeNull()
+        await user.click(screen.getByRole('button', { name: bs.check }))
+      }
+      await screen.findByText(bs.rejected)
+      const issue = screen.getByRole('group', { name: 'ตรวจรายการ 1 ข้าวผัดกุ้ง' })
+      expect(within(issue).getByText('ไข่ดาว · หมดแล้ว')).toBeTruthy()
+      expect(within(issue).getByText('ไข่ดาว · จำนวนเกินที่กำหนด')).toBeTruthy()
+      expect(within(screen.getByRole('region', { name: bs.dineIn })).queryByText(/สาขาปฏิเสธ/)).toBeNull()
+      await user.click(screen.getByRole('button', { name: 'ตรวจรายการที่ต้องแก้ 1 รายการ' }))
+      expect(document.activeElement).toBe(issue)
+      expect((await fixture.baskets.load(fixture.scope))?.lines).toEqual(saved.lines)
+      await user.click(screen.getByRole('button', { name: bs.refresh }))
+      await waitFor(() => expect(screen.queryByText(bs.loading)).toBeNull())
+      expect(screen.queryByText('ไข่ดาว · หมดแล้ว')).toBeNull()
+      expect(fixture.state.postedBodies).toHaveLength(1)
+    })
+  }
+
+  it('shows every affected line and clears only the corrected row after a local save', async () => {
+    const fixture = createOrderingPreview(), user = userEvent.setup()
+    await seed(fixture)
+    const [item] = fixture.state.menu.items
+    const [group] = item.optionGroups
+    fixture.state.menu = { ...fixture.state.menu, items: [{ ...item, optionGroups: [{ ...group, minSelections: 2 }] }, ...fixture.state.menu.items.slice(1)] }
+    await open(user, fixture)
+    expect(screen.getAllByText('เพิ่มพิเศษ · เลือกไม่ครบขั้นต่ำ')).toHaveLength(2)
+    await user.click(screen.getByRole('button', { name: 'ตรวจรายการที่ต้องแก้ 2 รายการ' }))
+    expect(document.activeElement).toBe(screen.getByRole('group', { name: 'ตรวจรายการ 2 ข้าวผัดกุ้ง' }))
+    const dineIn = within(screen.getByRole('region', { name: bs.dineIn }))
+    await user.click(dineIn.getByRole('button', { name: 'แก้ตัวเลือก ข้าวผัดกุ้ง' }))
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'จำนวน ไข่ดาว' }), { target: { value: '2' } })
+    await user.click(screen.getByRole('button', { name: 'ยืนยันแก้ตัวเลือก' }))
+    await screen.findByRole('button', { name: 'ตรวจรายการที่ต้องแก้ 1 รายการ' })
+    expect(dineIn.queryByText('เพิ่มพิเศษ · เลือกไม่ครบขั้นต่ำ')).toBeNull()
+    expect(screen.getByRole('group', { name: 'ตรวจรายการ 1 ข้าวผัดกุ้ง' })).toBeTruthy()
+    expect(fixture.state.postedBodies).toHaveLength(0)
+  })
+
+  it('falls back to the generic receipt when untrusted details do not identify an original option', async () => {
+    const fixture = createOrderingPreview(), user = userEvent.setup()
+    await seed(fixture)
+    fixture.state.postBehavior = 'reject'
+    fixture.state.rejectionDetails = { schemaVersion: 1, errors: [
+      { ...eggError, sellableItemId: 'UNTRUSTED' }, { ...eggError, code: 'UNTRUSTED' }, { ...eggError, lineSequence: 3 },
+    ] }
+    await open(user, fixture)
+    await user.click(submit())
+    await screen.findByText(bs.rejected)
+    expect(screen.queryByText(/UNTRUSTED|ตรวจรายการที่ต้องแก้/)).toBeNull()
+    expect(fixture.state.postedBodies).toHaveLength(1)
   })
 })

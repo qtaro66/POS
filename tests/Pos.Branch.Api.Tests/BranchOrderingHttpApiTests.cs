@@ -57,6 +57,40 @@ public sealed partial class BranchOrderingHttpApiTests
     }
 
     [Fact]
+    public async Task Rejected_options_keep_request_positions_and_targets_on_status_lookup()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.Call("OpenBranchTable", Open("OPEN-1", "SESSION-1", "A01"));
+        await fixture.Execute("INSERT INTO branch_sold_out_overrides VALUES ('BRANCH-01','OPT-1',1,'EMP-1','DEV-1','2026-10-31T05:00:00Z');");
+        var order = JsonSerializer.SerializeToNode(Submit("ORDER-1"))!;
+        order["lines"]![0]!["fulfillmentType"] = "Takeaway";
+        order["lines"]![1]!["fulfillmentType"] = "DineIn";
+        order["lines"]![1]!["options"]!.AsArray().Clear();
+
+        var rejected = await fixture.Call("SubmitBranchOrder", order);
+        Assert.Equal(409, rejected.Status);
+        Assert.Equal("CatalogValidationFailed", rejected.Body.GetProperty("result").GetProperty("errorCode").GetString());
+        var details = rejected.Body.GetProperty("validationDetails");
+        Assert.Equal(1, details.GetProperty("schemaVersion").GetInt32());
+        var errors = details.GetProperty("errors");
+        Assert.Equal(2, errors.GetArrayLength());
+        Assert.Equal(1, errors[0].GetProperty("lineSequence").GetInt32());
+        Assert.Equal("optionSoldOut", errors[0].GetProperty("code").GetString());
+        Assert.Equal("OPT-1", errors[0].GetProperty("sellableItemId").GetString());
+        Assert.Equal("GROUP-1", errors[0].GetProperty("optionGroupId").GetString());
+        Assert.Equal(2, errors[1].GetProperty("lineSequence").GetInt32());
+        Assert.Equal("optionGroupBelowMinimum", errors[1].GetProperty("code").GetString());
+        Assert.Equal(JsonValueKind.Null, errors[1].GetProperty("sellableItemId").ValueKind);
+        Assert.Equal("GROUP-1", errors[1].GetProperty("optionGroupId").GetString());
+
+        var lookup = await fixture.Call("GetOrderingCommandStatus", routeValue: "ORDER-1");
+        Assert.Equal(200, lookup.Status);
+        Assert.Equal(rejected.Body.GetRawText(), lookup.Body.GetRawText());
+        Assert.Equal("0", await fixture.Scalar("SELECT COUNT(*) FROM order_batches;"));
+        Assert.Equal("0", await fixture.Scalar("SELECT COUNT(*) FROM print_jobs;"));
+    }
+
+    [Fact]
     public async Task Catalog_rejection_is_atomic_and_repeated_rejection_preserves_line_details()
     {
         await using var fixture = await Fixture.CreateAsync();

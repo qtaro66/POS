@@ -12,6 +12,11 @@ withhold prices rather than silently reinterpret the basket against a new master
 Do not calculate taxes, discounts, charges, net totals or receipts in this pane.
 Reference the accepted-order view for Branch-confirmed amounts.
 
+When a selection needs correction, [basket feedback](0341-pc-pos-basket-selection-feedback.md)
+marks the affected rows. The summary counts distinct rows and moves focus to
+the first affected row in display order. Refresh and review the current menu
+before editing a rejected draft.
+
 Disable draft mutations during I/O, session/menu blocks and pending commands.
 Keep submitted uncertainty separate from durable acceptance/rejection. Pending
 rows have explicit GET-only result checking and same-ID retry controls, with no
