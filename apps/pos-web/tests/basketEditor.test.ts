@@ -386,3 +386,100 @@ test('pending requests and locked sessions reject new comment drafts', async () 
   assert.equal(editor.getSnapshot().commentEdit, null)
   assert.deepEqual(pending.lines, original.lines)
 })
+
+async function choosingItem() {
+  const h = harness()
+  await h.editor.refresh()
+  await h.editor.addLine(selection)
+  const original = h.editor.getSnapshot().basket!
+  const item = h.editor.getSnapshot().menu!.items[0]
+  const addition = h.editor.beginAddition(item)!
+  assert.ok(addition)
+  return { ...h, original, item, addition }
+}
+
+test('a proposed menu item protects an existing basket from concurrent commands and edits', async () => {
+  const { editor, original, calls, baskets, addition } = await choosingItem()
+  const count = calls.length
+  assert.equal(await editor.submit(), null)
+  assert.equal(await editor.addLine(selection), false)
+  assert.equal(await editor.removeLine(0, original), false)
+  assert.equal(await editor.replaceLine(0, { ...original.lines[0], quantity: 4 }, original), false)
+  editor.changeComment(0, 'Other edit', original)
+  assert.equal(editor.getSnapshot().commentEdit, null)
+  await editor.approvePrice(0, 25, null, '654321', original)
+  assert.equal(calls.length, count)
+  assert.deepEqual(await baskets.load(scope), original)
+  editor.cancelAddition(addition)
+  assert.equal((await editor.submit())?.kind, 'durable')
+  const posts = calls.filter(call => call.init.method === 'POST')
+  assert.equal(posts.length, 1)
+  assert.deepEqual(JSON.parse(posts[0].init.body as string).lines, original.lines)
+})
+
+test('only the current selection may add the intended root and old cancellation is harmless', async () => {
+  const { editor, item, addition, original, baskets } = await choosingItem()
+  const latest = editor.beginAddition(item)!
+  assert.notEqual(latest, addition)
+  editor.cancelAddition(addition)
+  assert.equal(editor.getSnapshot().addition, latest)
+  assert.equal(await editor.addLine(selection, addition), false)
+  assert.equal(await editor.addLine({ ...selection, sellableItemId: 'F002' }, latest), false)
+  assert.equal(await editor.submit(), null)
+  assert.deepEqual(await baskets.load(scope), original)
+  assert.equal(await editor.addLine(selection, latest), true)
+  assert.equal(editor.getSnapshot().addition, null)
+  assert.equal(await editor.addLine(selection, latest), false)
+  assert.equal((await baskets.load(scope))?.revision, original.revision + 1)
+})
+
+test('double confirmation and cancellation during an addition produce one revision with mixed fulfillment', async () => {
+  const { editor, addition, original, baskets } = await choosingItem()
+  editor.setNewFulfillment('Takeaway')
+  const saving = editor.addLine(selection, addition)
+  assert.equal(editor.getSnapshot().activity, 'saving')
+  editor.cancelAddition(addition)
+  assert.equal(editor.getSnapshot().addition, addition)
+  assert.equal(await editor.addLine(selection, addition), false)
+  assert.equal(await saving, true)
+  const saved = (await baskets.load(scope))!
+  assert.equal(saved.revision, original.revision + 1)
+  assert.deepEqual(saved.lines, [original.lines[0], { ...original.lines[0], fulfillmentType: 'Takeaway' }])
+})
+
+test('invalid options keep the addition open and block sending until cancellation', async () => {
+  const { editor, addition, original, baskets } = await choosingItem()
+  assert.equal(await editor.addLine({ ...selection, options: [{ optionGroupId: 'OLD', sellableItemId: 'UNKNOWN', quantity: 1 }] }, addition), false)
+  assert.equal(editor.getSnapshot().editError, 'selectionUnavailable')
+  assert.equal(editor.getSnapshot().addition, addition)
+  assert.equal(await editor.submit(), null)
+  editor.cancelAddition(addition)
+  assert.equal(editor.getSnapshot().editError, null)
+  assert.equal(await editor.addLine(selection, addition), false)
+  assert.deepEqual(await baskets.load(scope), original)
+})
+
+test('refresh discards the proposal and rejects events from an earlier menu and a sold out root', async () => {
+  const { editor, item, addition, state, original, baskets } = await choosingItem()
+  await editor.refresh()
+  assert.equal(editor.getSnapshot().addition, null)
+  assert.equal(editor.beginAddition(item), null)
+  assert.equal(await editor.addLine(selection, addition), false)
+  state.menu = { ...state.menu, items: [{ ...item, availability: { ...item.availability, soldOut: true } }] }
+  await editor.refresh()
+  assert.equal(editor.beginAddition(editor.getSnapshot().menu!.items[0]), null)
+  assert.deepEqual(await baskets.load(scope), original)
+})
+
+test('comment ownership and pending order recovery prevent a new menu selection', async () => {
+  const { editor, item, addition, original, state } = await choosingItem()
+  editor.cancelAddition(addition)
+  editor.changeComment(0, 'Proposed', original)
+  assert.equal(editor.beginAddition(item), null)
+  editor.discardComment(editor.getSnapshot().commentEdit!)
+  state.losePost = true
+  await editor.submit()
+  assert.ok(editor.getSnapshot().basket?.pendingRequestId)
+  assert.equal(editor.beginAddition(item), null)
+  assert.equal(editor.getSnapshot().addition, null)
+})

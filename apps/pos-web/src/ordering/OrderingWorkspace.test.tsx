@@ -1,5 +1,5 @@
 import { StrictMode } from 'react'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from '../App.tsx'
@@ -436,5 +436,136 @@ it('prevents overlapping option and comment edits and unlocks the input on cance
   expect(field.disabled).toBe(true)
   await user.keyboard('{Escape}')
   expect(field.disabled).toBe(false)
+  expect(fixture.state.postedBodies).toHaveLength(0)
+})
+
+describe('pending new menu selection', () => {
+  async function start(name = 'ผัดเปรี้ยวหวาน') {
+    const user = userEvent.setup(), fixture = createOrderingPreview()
+    const view = await open(user, fixture)
+    await addWater(user)
+    const saved = (await fixture.baskets.load(fixture.scope))!
+    const submit = screen.getByRole<HTMLButtonElement>('button', { name: 'ส่งออเดอร์ 1 รายการ' })
+    const trigger = screen.getByRole('button', { name: 'เลือกเมนู ' + name })
+    await user.click(trigger)
+    return { fixture, user, view, submit, trigger, saved }
+  }
+
+  it('does not send an incomplete batch from the SubItem column and supports pointer cancellation', async () => {
+    const { fixture, user, submit, trigger, saved } = await start()
+    expect(submit.disabled).toBe(true)
+    await user.click(submit)
+    expect(fixture.state.postedBodies).toHaveLength(0)
+    expect(screen.getByText(/ยังไม่ได้ลงตะกร้า/).textContent).toContain('ผัดเปรี้ยวหวาน')
+    await user.click(screen.getByRole('button', { name: 'ยกเลิกเลือกเมนู' }))
+    expect(document.activeElement).toBe(trigger)
+    expect(screen.queryByRole('region', { name: 'เลือกรายการย่อย' })).toBeNull()
+    expect(submit.disabled).toBe(false)
+    expect(await fixture.baskets.load(fixture.scope)).toEqual(saved)
+  })
+
+  it('keeps the guard through Topping and Back until Escape releases it', async () => {
+    const { fixture, user, submit, trigger, saved } = await start()
+    await user.click(screen.getByRole('radio', { name: /ไก่ชิ้น/ }))
+    expect(submit.disabled).toBe(true)
+    await user.click(screen.getByRole('button', { name: 'กลับไปเลือกรายการย่อย' }))
+    expect(submit.disabled).toBe(true)
+    await user.keyboard('{Escape}')
+    expect(document.activeElement).toBe(trigger)
+    expect(submit.disabled).toBe(false)
+    expect(await fixture.baskets.load(fixture.scope)).toEqual(saved)
+  })
+
+  it('holds a new Topping selection across tabs and submits both lines once with the chosen fulfillment', async () => {
+    const { fixture, user, submit, saved } = await start('ข้าวผัดกุ้ง')
+    await user.click(screen.getByRole('radio', { name: bs.takeaway }))
+    const egg = screen.getByRole('spinbutton', { name: 'จำนวน ไข่ดาว' })
+    fireEvent.change(egg, { target: { value: '2' } })
+    await user.click(screen.getByRole('tab', { name: 'ส่งแล้ว' }))
+    expect(within(screen.getByRole('dialog')).getByText('กลับบ้าน')).toBeTruthy()
+    await user.click(screen.getByRole('tab', { name: 'ตะกร้า (1)' }))
+    expect(submit.disabled).toBe(true)
+    await user.click(screen.getByRole('button', { name: 'ลงตะกร้า' }))
+    await screen.findByRole('button', { name: 'ส่งออเดอร์ 2 รายการ' })
+    const after = (await fixture.baskets.load(fixture.scope))!
+    expect(after.revision).toBe(saved.revision + 1)
+    expect(after.lines[0]).toEqual(saved.lines[0])
+    expect(after.lines[1]).toMatchObject({ sellableItemId: 'DEMO-RICE', fulfillmentType: 'Takeaway', options: [{ sellableItemId: 'DEMO-EGG', quantity: 2 }] })
+    expect(fixture.state.postedBodies).toHaveLength(0)
+    await user.click(submit)
+    await screen.findByRole('button', { name: 'ปิดข้อความรับออร์เดอร์' })
+    expect(fixture.state.postedBodies).toHaveLength(1)
+    expect(JSON.parse(fixture.state.postedBodies[0]).lines).toEqual(after.lines)
+  })
+
+  it('guards refresh, line, comment and price edits until the direct popover closes', async () => {
+    const { user, submit } = await start('น้ำเปล่า')
+    expect(submit.disabled).toBe(true)
+    for (const name of [bs.refresh, 'เพิ่มจำนวน น้ำเปล่า', 'แก้ตัวเลือก น้ำเปล่า', 'ลบรายการ น้ำเปล่า']) {
+      expect(screen.getByRole<HTMLButtonElement>('button', { name }).disabled).toBe(true)
+    }
+    await user.click(screen.getByText(bs.comment))
+    const field = screen.getByRole<HTMLInputElement>('textbox', { name: 'หมายเหตุ' })
+    expect(field.disabled).toBe(true)
+    const price = screen.getByRole<HTMLFieldSetElement>('group', { name: 'เปลี่ยนราคาสินค้าในตะกร้า' })
+    expect(price.disabled).toBe(true)
+    await user.click(screen.getByRole('button', { name: 'ปิดตัวเลือก Topping' }))
+    expect(submit.disabled).toBe(false)
+    expect(field.disabled).toBe(false)
+    expect(price.disabled).toBe(false)
+  })
+
+  it('replacing the proposed menu item retains the guard without carrying its choices forward', async () => {
+    const { user, fixture, submit, saved } = await start('ข้าวผัดกุ้ง')
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'จำนวน ไข่ดาว' }), { target: { value: '2' } })
+    await user.click(screen.getByRole('button', { name: 'เลือกเมนู น้ำเปล่า' }))
+    expect(submit.disabled).toBe(true)
+    expect(screen.queryByRole('spinbutton', { name: 'จำนวน ไข่ดาว' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'ลงตะกร้า' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect((await fixture.baskets.load(fixture.scope))?.lines).toEqual([saved.lines[0], saved.lines[0]])
+  })
+
+  it('keeps a competing basket on failed addition and requires refresh after cancellation', async () => {
+    const { user, fixture, submit, saved } = await start('น้ำเปล่า')
+    const other = await fixture.baskets.save({ ...saved, lines: [{ ...saved.lines[0], quantity: 4 }] }, saved)
+    await user.click(screen.getByRole('button', { name: 'ลงตะกร้า' }))
+    await screen.findByText(editorIssueLabels.localWriteFailed)
+    expect(submit.disabled).toBe(true)
+    await user.click(screen.getByRole('button', { name: 'ปิดตัวเลือก Topping' }))
+    expect(submit.disabled).toBe(true)
+    await user.click(screen.getByRole('button', { name: bs.refresh }))
+    await waitFor(() => expect(screen.getByLabelText('จำนวน น้ำเปล่า').textContent).toBe('4'))
+    expect(await fixture.baskets.load(fixture.scope)).toEqual(other)
+    expect(fixture.state.postedBodies).toHaveLength(0)
+  })
+})
+
+it('a delayed successful add cannot close or refocus a newer selection of the same item', async () => {
+  const user = userEvent.setup(), fixture = createOrderingPreview()
+  let release!: () => void
+  const waiting = new Promise<void>(resolve => { release = resolve })
+  const create = editorModule.createBasketEditor
+  vi.spyOn(editorModule, 'createBasketEditor').mockImplementation((...args) => {
+    const editor = create(...args)
+    return { ...editor, addLine: async (...params) => {
+      const saved = await editor.addLine(...params)
+      await waiting
+      return saved
+    } }
+  })
+  await open(user, fixture)
+  const trigger = screen.getByRole('button', { name: 'เลือกเมนู น้ำเปล่า' })
+  await user.click(trigger)
+  await user.click(screen.getByRole('button', { name: 'ลงตะกร้า' }))
+  await screen.findByRole('button', { name: 'ส่งออเดอร์ 1 รายการ' })
+  await user.click(trigger)
+  const second = screen.getByRole('dialog')
+  await act(async () => { release(); await waiting })
+  expect(screen.getByRole('dialog')).toBe(second)
+  expect(document.activeElement).toBe(second)
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'ส่งออเดอร์ 1 รายการ' }).disabled).toBe(true)
+  await user.keyboard('{Escape}')
+  expect((await fixture.baskets.load(fixture.scope))?.lines).toHaveLength(1)
   expect(fixture.state.postedBodies).toHaveLength(0)
 })

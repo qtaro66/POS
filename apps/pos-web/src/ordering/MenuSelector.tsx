@@ -1,13 +1,14 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { MenuItem, OrderOption, SessionMenu } from '../api/orderingContracts.ts'
-import { canEditBasket, type createBasketEditor } from './basketEditor.ts'
+import { canChooseMenu, type createBasketEditor, type MenuAddition } from './basketEditor.ts'
 import { isMenuItemAvailable, selectionIssues, type SelectionIssue } from './basketSelection.ts'
 import { selectionReasons } from './basketSelectionMessages.ts'
 import { sameBasket } from './basketStore.ts'
+import { basketPanelStrings } from './basketPanelStrings.ts'
 import type { DraftLineEdit } from './BasketPanel.tsx'
 
 type Group = MenuItem['optionGroups'][number]
-type Selection = { owner: ReturnType<typeof createBasketEditor>; menu: SessionMenu; item: MenuItem; options: OrderOption[]; stage: 'subitem' | 'topping'; edit?: DraftLineEdit }
+type Selection = { owner: ReturnType<typeof createBasketEditor>; menu: SessionMenu; item: MenuItem; options: OrderOption[]; stage: 'subitem' | 'topping'; edit?: DraftLineEdit; addition?: MenuAddition }
 const money = new Intl.NumberFormat('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 20 })
 // Keep each occurrence separate until the employee chooses which one to remove.
 function conflictingOptions(selection: Selection, issues: readonly SelectionIssue[]) {
@@ -70,11 +71,26 @@ export function MenuSelector({ controller, onBeginSelection, editTarget, editTri
   const [saveFailed, setSaveFailed] = useState(false)
   const review = useRef<HTMLElement>(null), subitemColumn = useRef<HTMLElement>(null)
   const trigger = useRef<HTMLButtonElement | null>(editTrigger ?? null), popover = useRef<HTMLDivElement>(null)
-  const selected = selection?.owner === controller && selection.menu === state.menu ? selection : null
-  const editable = canEditBasket(state)
+  const selected = selection?.owner === controller && selection.menu === state.menu &&
+    (selection.edit || selection.addition === state.addition) ? selection : null
+  const editable = canChooseMenu(state)
+  const saving = state.activity === 'saving'
+  const liveSelection = useRef(selection)
+  useLayoutEffect(() => {
+    liveSelection.current = selection?.owner === controller ? selection : null
+    return () => { liveSelection.current = null }
+  }, [selection, controller])
   const menu = state.menu && (!state.basket || state.menu.masterDataVersion === state.basket.sessionMasterDataVersion) ? state.menu : null
   const editStale = !!editTarget && (!selected || !sameBasket(state.basket, editTarget.basket) || menu?.masterDataVersion !== editTarget.basket.sessionMasterDataVersion)
-  const close = () => { setSelection(null); onEndEditing(); trigger.current?.focus() }
+  function close() {
+    if (selected?.addition) {
+      if (controller.getSnapshot().activity === 'saving') return
+      controller.cancelAddition(selected.addition)
+    }
+    setSelection(null)
+    if (editTarget) onEndEditing()
+    trigger.current?.focus()
+  }
   function change(group: Group, item: MenuItem | null, quantity: number) {
     setSelection(previous => {
       if (!previous) return previous
@@ -122,15 +138,18 @@ export function MenuSelector({ controller, onBeginSelection, editTarget, editTri
       <div className="menu-rows" role="region" aria-label="รายการอาหาร" tabIndex={0}>
         {menu?.items.map(item => <button key={item.sellableItemId} className={`menu-row ${selected?.item === item ? 'selected' : ''}`} disabled={!editable || !!editTarget || !isMenuItemAvailable(item)}
           aria-label={`เลือกเมนู ${item.displayName}`} onClick={event => {
+            const addition = controller.beginAddition(item)
+            if (!addition) return
             onBeginSelection()
             trigger.current = event.currentTarget; setSaveFailed(false)
-            setSelection({ owner: controller, menu, item, options: [], stage: item.optionGroups.some(group => group.optionType === 'SubItem') ? 'subitem' : 'topping' })
+            setSelection({ owner: controller, menu, item, addition, options: [], stage: item.optionGroups.some(group => group.optionType === 'SubItem') ? 'subitem' : 'topping' })
           }}><span><strong>{item.displayName}</strong><small>{item.sellableItemId}</small></span>
           <span>{item.availability.soldOut ? <span className="badge cancelled">Sold Out</span> : !isMenuItemAvailable(item) ? 'ไม่พร้อมขาย' : money.format(item.unitPrice!)}</span></button>)}
       </div>
       {selected && subitems.length > 0 && <section className="subitem-column" ref={subitemColumn} tabIndex={-1} aria-label="เลือกรายการย่อย"
         onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); close() } }}>
         <h3>เลือกรายการย่อย</h3><p>{selected.item.displayName}</p>
+        {selected.addition && !topping && <button type="button" disabled={saving} onClick={close}>ยกเลิกเลือกเมนู</button>}
         <Choices groups={subitems} options={selected.options} issues={issues} change={change} disabled={!editable || editStale || topping} />
         <button disabled={!editable || editStale || topping || invalidSubitem}
           onClick={() => setSelection({ ...selected, stage: 'topping' })}>เลือก Topping</button>
@@ -138,8 +157,8 @@ export function MenuSelector({ controller, onBeginSelection, editTarget, editTri
     </div>}
     {selected && topping && <div ref={popover} className="topping-popover" role="dialog" aria-label="เลือก Topping" tabIndex={-1}
       onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); close() } }}>
-      <header><h3>เลือก Topping</h3><button aria-label="ปิดตัวเลือก Topping" onClick={close}>×</button></header>
-      <p>{selected.item.displayName}</p>
+      <header><h3>เลือก Topping</h3><button aria-label="ปิดตัวเลือก Topping" disabled={!!selected.addition && saving} onClick={close}>×</button></header>
+      <p>{selected.item.displayName}{selected.addition && <> · <strong>{state.newFulfillment === 'DineIn' ? basketPanelStrings.dineIn : basketPanelStrings.takeaway}</strong></>}</p>
       {subitems.length > 0 && <button type="button" disabled={!editable || editStale}
         onClick={() => setSelection({ ...selected, stage: 'subitem' })}>กลับไปเลือกรายการย่อย</button>}
       <Choices issues={issues} groups={selected.item.optionGroups.filter(group => group.optionType === 'Topping')} options={selected.options} change={change} disabled={!editable || editStale} />
@@ -150,7 +169,8 @@ export function MenuSelector({ controller, onBeginSelection, editTarget, editTri
         if (!line) return
         const saved = selected?.edit
           ? await controller.replaceLine(selected.edit.lineIndex, line, selected.edit.basket)
-          : await controller.addLine({ sellableItemId: line.sellableItemId, quantity: line.quantity, options: line.options })
+          : await controller.addLine({ sellableItemId: line.sellableItemId, quantity: line.quantity, options: line.options }, selected.addition)
+        if (liveSelection.current !== selected) return
         if (saved) close(); else setSaveFailed(true)
       }}>{editTarget ? 'ยืนยันแก้ตัวเลือก' : 'ลงตะกร้า'}</button>
     </div>}

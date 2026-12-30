@@ -65,3 +65,22 @@ session, menu, activity, pending commands and the selected line. It uses the
 with the original full snapshot and preserves price associations. A competing
 write leaves the newer basket intact and requires a fresh read. The comment
 editor never writes a separate record or changes the order wire format.
+
+## Adding an item from the menu
+
+The [ordering workspace](0180-pc-pos-ordering-workspace.md) begins an
+addition only for an available root in the current menu. The editor keeps
+an in-memory reference to that selection. Each new selection gets its own
+reference, including a second click on the same item. Explicit confirmation
+must match both the selection and the root. Only the matching cancellation
+or a successful write releases the guard in that view. A controller refresh
+invalidates the selection. No additional record is stored.
+
+While selecting, the editor still allows changing the proposed menu item
+and next-line fulfillment. It blocks new order submissions and competing
+writes. The comment and addition editors cannot own the same basket at the
+same time. A save validates the complete line, appends a single row with
+the current fulfillment and preserves prior price associations. The
+[transactional store](0174-pc-pos-transactional-basket-store.md) checks the
+original snapshot. Validation failures retain the proposed selection for
+correction, while storage conflicts require a fresh read.
