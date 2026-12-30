@@ -28,6 +28,15 @@ Toppings. See [repairing saved options](0181-pc-pos-draft-option-editing.md).
 
 Selections preserve root item and option-group/item IDs, enforce min/max counts
 including repeated quantities, and persist through createBasketEditor.addLine.
+For repeated options, an unfinished number such as `1e` or `-` can have the
+same empty browser value as a cleared field. The picker checks the native
+`badInput` flag on input, including transitions that produce no value change.
+An incomplete SubItem blocks advancement. An incomplete Topping blocks adding
+or confirming the line, even for an optional group. The field is marked invalid,
+the group count shows a dash and the item name identifies what to fix. Returning
+from SubItems keeps outstanding Topping errors. Enter a valid quantity or clear
+the choice explicitly. Clearing means zero and all group minimums still apply.
+
 No option is inferred/default-selected. No item photos, search, fake categories
 or derived menu codes are introduced. Current v1 contracts lack category and
 display-code metadata, so only All and opaque item IDs are available. Root and

@@ -165,7 +165,16 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     await note.fill('Changed after approval')
     await article.getByRole('button', { name: 'ใช้หมายเหตุ', exact: true }).click()
     const optionTrigger = button('แก้ตัวเลือก Browser test item'), topping = page.getByLabel('จำนวน Browser price topping', { exact: true })
-    await optionTrigger.click(); await topping.fill('2')
+    await optionTrigger.click()
+    const beforeOptions = await basket()
+    await topping.fill('2')
+    await topping.press('End')
+    await topping.press('e')
+    check(await topping.evaluate(input => input.validity.badInput) && await topping.getAttribute('aria-invalid') === 'true' &&
+      await button('ยืนยันแก้ตัวเลือก').isDisabled() && (await basket()).revision === beforeOptions.revision &&
+      posts.length === 3 && orders.length === 0, 'unfinished-topping-keeps-approved-line-unsaved')
+    await topping.press('Backspace')
+    check(await topping.inputValue() === '2' && await button('ยืนยันแก้ตัวเลือก').isEnabled(), 'corrected-topping-can-be-confirmed')
     check(await optionTrigger.isDisabled() && await button('ส่งออเดอร์ 1 รายการ').isDisabled(), 'option-edit-blocks-reentry-and-submit')
     await button('กลับไปแก้ตัวเลือก').click()
     check(await page.getByRole('dialog', { name: 'เลือก Topping' }).evaluate(el => document.activeElement === el) &&
@@ -180,6 +189,13 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     await menuItem.click()
     const sendOrder = button('ส่งออเดอร์ 1 รายการ')
     check(await sendOrder.isDisabled() && await button('แก้ตัวเลือก Browser test item').isDisabled(), 'pending-menu-blocks-partial-order-and-competing-edit')
+    await topping.press('Control+a')
+    await topping.press('-')
+    check(await topping.evaluate(input => input.validity.badInput) && await button('ลงตะกร้า').isDisabled() &&
+      await sendOrder.isDisabled() && (await basket()).revision === saved.revision && orders.length === 0 && posts.length === 3,
+      'unfinished-optional-topping-cannot-be-added-as-zero')
+    await topping.press('Backspace')
+    check(await topping.inputValue() === '0' && await button('ลงตะกร้า').isEnabled(), 'explicit-clear-restores-optional-zero')
     await topping.fill('1')
     await menuItem.press('Enter')
     const pendingDialog = page.getByRole('dialog', { name: 'เลือก Topping' })

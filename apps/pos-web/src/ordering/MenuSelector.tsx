@@ -8,7 +8,7 @@ import { basketPanelStrings } from './basketPanelStrings.ts'
 import type { DraftLineEdit } from './BasketPanel.tsx'
 
 type Group = MenuItem['optionGroups'][number]
-type Selection = { owner: ReturnType<typeof createBasketEditor>; menu: SessionMenu; item: MenuItem; options: OrderOption[]; stage: 'subitem' | 'topping'; edit?: DraftLineEdit; addition?: MenuAddition }
+type Selection = { owner: ReturnType<typeof createBasketEditor>; menu: SessionMenu; item: MenuItem; options: OrderOption[]; incomplete?: SelectionIssue[]; stage: 'subitem' | 'topping'; edit?: DraftLineEdit; addition?: MenuAddition }
 const money = new Intl.NumberFormat('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 20 })
 // Keep each occurrence separate until the employee chooses which one to remove.
 function conflictingOptions(selection: Selection, issues: readonly SelectionIssue[]) {
@@ -23,11 +23,12 @@ function conflictingOptions(selection: Selection, issues: readonly SelectionIssu
   })
 }
 
-function Choices({ groups, options, issues, change, disabled }: {
-  groups: readonly Group[]; options: readonly OrderOption[]; issues: readonly SelectionIssue[]
-  change: (group: Group, item: MenuItem | null, quantity: number) => void; disabled: boolean
+function Choices({ groups, selection, issues, change, disabled }: {
+  groups: readonly Group[]; selection: Selection; issues: readonly SelectionIssue[]
+  change: (group: Group, item: MenuItem | null, quantity: number | null) => void; disabled: boolean
 }) {
   const id = useId()
+  const { options, incomplete } = selection
   return groups.map(group => {
     const problems = issues.filter(issue => issue.optionGroupId === group.optionGroupId)
     const needsReset = !group.allowRepeatedOption && group.maxSelections === 1 && problems.some(problem => problem.reason === 'quantity' || problem.reason === 'maximum')
@@ -40,10 +41,23 @@ function Choices({ groups, options, issues, change, disabled }: {
       })}</ul>}
       {group.options.map(item => {
         const quantity = options.find(option => option.optionGroupId === group.optionGroupId && option.sellableItemId === item.sellableItemId)?.quantity ?? 0
+        const pending = incomplete?.some(issue => issue.optionGroupId === group.optionGroupId && issue.optionId === item.sellableItemId)
         return <label className="option-choice" key={item.sellableItemId}>
           {group.allowRepeatedOption
-            ? <input type="number" aria-label={`จำนวน ${item.displayName}`} min={0} max={isMenuItemAvailable(item) ? group.maxQuantityPerOption : quantity} step={1} value={quantity} disabled={!isMenuItemAvailable(item) && quantity === 0}
-              onChange={event => { const next = Number(event.target.value); if (isMenuItemAvailable(item) || (Number.isSafeInteger(next) && next >= 0 && next < quantity)) change(group, item, next) }} />
+            ? <input type="number" aria-label={`จำนวน ${item.displayName}`} min={0} max={isMenuItemAvailable(item) ? group.maxQuantityPerOption : quantity} step={1}
+              value={pending ? '' : quantity} disabled={!isMenuItemAvailable(item) && quantity === 0}
+              aria-invalid={problems.some(problem => problem.optionId === item.sellableItemId)}
+              onInput={event => {
+                // Both an unfinished number and a clear can read as ''. React may skip onChange between them.
+                const input = event.currentTarget
+                if (input.validity.badInput) change(group, item, null)
+                else if (pending && input.value === '') change(group, item, 0)
+              }}
+              onChange={event => {
+                if (event.currentTarget.validity.badInput) return
+                const next = Number(event.currentTarget.value)
+                if (isMenuItemAvailable(item) || (Number.isSafeInteger(next) && next >= 0 && next < quantity)) change(group, item, next)
+              }} />
             : <input type={group.maxSelections === 1 ? 'radio' : 'checkbox'} name={`${id}-${group.optionGroupId}`} checked={quantity > 0} disabled={!isMenuItemAvailable(item) && quantity === 0}
               onChange={event => change(group, item, event.target.checked ? 1 : 0)} />}
           <span>{item.displayName}{!isMenuItemAvailable(item) && <small> / ไม่พร้อมขาย</small>}</span><span>{item.unitPrice === null ? '—' : money.format(item.unitPrice)}</span>
@@ -92,20 +106,31 @@ export function MenuSelector({ controller, onBeginSelection, editTarget, focusPi
     if (editTarget) onEndEditing(editStale)
     else trigger.current?.focus()
   }
-  function change(group: Group, item: MenuItem | null, quantity: number) {
+  function change(group: Group, item: MenuItem | null, quantity: number | null) {
     setSelection(previous => {
       if (!previous) return previous
-      const replaceGroup = !item || group.maxSelections === 1 && quantity > 0
+      const replaceGroup = !item || group.maxSelections === 1 && quantity !== null && quantity > 0
+      const incomplete = (previous.incomplete ?? []).filter(issue =>
+        issue.optionGroupId !== group.optionGroupId || !replaceGroup && issue.optionId !== item.sellableItemId)
+      if (quantity === null) {
+        if (!item) return previous
+        incomplete.push({ lineIndex: 0, optionGroupId: group.optionGroupId, optionId: item.sellableItemId, reason: 'invalidQuantity' })
+        return { ...previous, incomplete }
+      }
       const options = previous.options.filter(option =>
         option.optionGroupId !== group.optionGroupId || !replaceGroup && option.sellableItemId !== item.sellableItemId)
       if (item && quantity !== 0) options.push({ optionGroupId: group.optionGroupId, sellableItemId: item.sellableItemId, quantity })
       const subitems = previous.item.optionGroups.filter(value => value.optionType === 'SubItem')
       const advance = group.optionType === 'SubItem' && quantity === 1 && subitems.length === 1 && group.maxSelections === 1
-      return { ...previous, options, stage: advance ? 'topping' : previous.stage }
+      return { ...previous, options, incomplete, stage: advance ? 'topping' : previous.stage }
     })
   }
   const line = selected && (selected.edit ? { ...selected.edit.basket.lines[selected.edit.lineIndex], options: selected.options } : { sellableItemId: selected.item.sellableItemId, quantity: 1, options: selected.options, fulfillmentType: state.newFulfillment })
-  const issues = line && menu ? selectionIssues([line], menu) : []
+  // Retain the last quantity for removal-only controls, but don't count it while its input is incomplete.
+  const incomplete = selected?.incomplete ?? []
+  const completeOptions = line?.options.filter(option => !incomplete.some(issue =>
+    issue.optionGroupId === option.optionGroupId && issue.optionId === option.sellableItemId))
+  const issues = line && menu ? selectionIssues([{ ...line, options: completeOptions }], menu).concat(incomplete) : []
   const conflicts = selected?.edit ? conflictingOptions(selected, issues) : []
   const subitems = selected?.item.optionGroups.filter(group => group.optionType === 'SubItem') ?? []
   const rootIssue = issues.find(issue => !issue.optionGroupId)
@@ -158,7 +183,7 @@ export function MenuSelector({ controller, onBeginSelection, editTarget, focusPi
         onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); close() } }}>
         <h3>เลือกรายการย่อย</h3><p>{selected.item.displayName}</p>
         {selected.addition && !topping && <button type="button" disabled={saving} onClick={close}>ยกเลิกเลือกเมนู</button>}
-        <Choices groups={subitems} options={selected.options} issues={issues} change={change} disabled={!editable || editStale || topping} />
+        <Choices groups={subitems} selection={selected} issues={issues} change={change} disabled={!editable || editStale || topping} />
         <button disabled={!editable || editStale || topping || invalidSubitem}
           onClick={() => setSelection({ ...selected, stage: 'topping' })}>เลือก Topping</button>
       </section>}
@@ -169,12 +194,12 @@ export function MenuSelector({ controller, onBeginSelection, editTarget, focusPi
       <p>{selected.item.displayName}{selected.addition && <> · <strong>{state.newFulfillment === 'DineIn' ? basketPanelStrings.dineIn : basketPanelStrings.takeaway}</strong></>}</p>
       {subitems.length > 0 && <button type="button" disabled={!editable || editStale}
         onClick={() => setSelection({ ...selected, stage: 'subitem' })}>กลับไปเลือกรายการย่อย</button>}
-      <Choices issues={issues} groups={selected.item.optionGroups.filter(group => group.optionType === 'Topping')} options={selected.options} change={change} disabled={!editable || editStale} />
+      <Choices issues={issues} groups={selected.item.optionGroups.filter(group => group.optionType === 'Topping')} selection={selected} change={change} disabled={!editable || editStale} />
       {!selected.item.optionGroups.some(group => group.optionType === 'Topping') && <p>ไม่มี Topping สำหรับเมนูนี้</p>}
       {invalid && <p className="selection-rule" role="status">กรุณาเลือกให้ครบตามจำนวนที่กำหนด และใช้ตัวเลือกที่พร้อมขาย</p>}
       {saveFailed && <p role="alert">บันทึกลงตะกร้าไม่สำเร็จ กรุณาตรวจสอบสถานะตะกร้า</p>}
       <button className="add-to-basket" disabled={!editable || invalid} onClick={async () => {
-        if (!line) return
+        if (!line || invalid) return
         const saved = selected?.edit
           ? await controller.replaceLine(selected.edit.lineIndex, line, selected.edit.basket)
           : await controller.addLine({ sellableItemId: line.sellableItemId, quantity: line.quantity, options: line.options }, selected.addition)
