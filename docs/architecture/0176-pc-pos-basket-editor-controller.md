@@ -29,6 +29,29 @@ pending request bindings disable edits. Keep existing local lines for review;
 do not silently reprice, drop, reassign or copy them to a new session. This
 controller does not implement offline menu editing or employee takeover.
 
+### Payment locks observed outside the basket (D03, D18.6)
+
+While order entry stays mounted, the active table list and Sent detail can
+observe a payment lock before the basket is refreshed. Either read can
+supply the lock independently. A failed detail read cannot cancel a lock
+from the list. Only the bound session ID is relevant, even if two sessions
+use the same table name.
+
+The editor remembers the highest non-Ordering version observed by those
+two views. It blocks new edits and submission for basket reads at or below
+that version, including reads already in flight. A strictly older lock does
+not freeze a newer Ordering basket. An Ordering observation alone never
+unlocks the basket. After cancellation, refresh the basket to read a newer
+Ordering version and its menu. Ordinary concurrent Ordering updates still
+allow appending items.
+
+The observation does not initiate I/O or replace existing errors, committed
+lines, an in-flight command or its recovery evidence. The Branch remains
+authoritative for commands already underway. The lock is local to the open
+editor, with no polling or push subscription.
+
+### Command recovery
+
 Submission/recovery/retry delegate to the established coordinator. Keep real
 durable outcomes separate from transport uncertainty and local failures. After
 processing a command, require fresh Branch reads before more edits. A restored

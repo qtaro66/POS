@@ -89,6 +89,21 @@ an acceptance refresh. Existing refreshRequired rules require the operator to
 read current data before another edit. Screen lock unmounts all private views;
 replacement clients cannot inherit selection, draft scope or receipt messages.
 
+### Payment requested while order entry is open
+
+When **รีเฟรชข้อมูล** or a payment action reveals a lock on the selected
+session, the open basket blocks new commands even when only the table list
+succeeds. See [basket lock handling](0176-pc-pos-basket-editor-controller.md).
+A new price approval prompt closes and its PIN is discarded. An open note
+can still be copied. Cancel unfinished changes before refreshing the basket.
+Saved lines remain available for review and a pending order can still be
+checked using its original request ID.
+
+After cancelling payment, use **อ่านข้อมูลล่าสุด** in Basket to resume.
+The Edge DraftPrices Flow requests payment from Sent, checks the open
+basket lock, then returns to Sent for cash settlement. A separate simulated
+lock during PIN entry verifies that no new request is sent.
+
 ### Acceptance notice lifetime
 
 The host shows one order acceptance notice for the selected table session.

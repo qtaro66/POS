@@ -1,4 +1,5 @@
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from 'react'
+import type { SessionDetail } from '../api/orderingContracts.ts'
 import type { createOrderingClient } from '../api/orderingClient.ts'
 import { createBasketEditor } from './basketEditor.ts'
 import { BasketPanel, type DraftLineEdit } from './BasketPanel.tsx'
@@ -11,13 +12,19 @@ export interface OrderingEntryPort { client: ReturnType<typeof createOrderingCli
 export type OrderEntryExit = (destination: string, proceed: () => void) => void
 type Departure = { intent: object; destination: string; proceed: () => void }
 
-export function OrderEntryWorkspace({ port, sessionId, sent, onSubmitStart, onAccepted, exitRef }: {
+export function OrderEntryWorkspace({ port, sessionId, listedSession, sentSession, sent, onSubmitStart, onAccepted, exitRef }: {
+  listedSession?: SessionDetail['session']
+  sentSession?: SessionDetail['session']
   exitRef?: Ref<OrderEntryExit>
   onSubmitStart: () => void
   port: OrderingEntryPort; sessionId: string; sent: ReactNode; onAccepted: (outcome: Extract<BasketSubmissionResult, { kind: 'durable' }>) => void
 }) {
   const controller = useMemo(() => createBasketEditor(port.client, sessionId, port.factory), [port.client, port.factory, sessionId])
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot)
+  useLayoutEffect(() => {
+    if (listedSession) controller.observeSession(listedSession)
+    if (sentSession) controller.observeSession(sentSession)
+  }, [controller, listedSession, sentSession])
   const lineCount = state.issue === 'storageUnavailable' && !state.basket ? '—' : state.basket?.lines.length ?? 0
   const [tab, setTab] = useState<'basket' | 'sent'>('basket')
   const editSequence = useRef(0)
