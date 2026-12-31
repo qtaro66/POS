@@ -25,12 +25,21 @@ public sealed class SqliteCashHistoryReceiptEvidenceTests : IDisposable
     private Task Cash(string branch, string request, string session, string receipt)
     {
         var sale = new CashSaleResult(session, "employee", "device", 3, "shift", "store", "2026-11-26", 120, 100, 20, receipt, "QueuedForSimulation");
+        var bill = $$"""
+            {"branchId":"{{branch}}","tableSessionId":"{{session}}","tableId":"TABLE","requestId":"payment",
+             "capturedAt":"2026-11-26T02:59:00Z","masterDataVersion":"version","calculationPolicyVersion":"policy",
+             "vatRate":0,"serviceChargeRate":0,
+             "items":[{"orderLineId":"line","orderBatchId":"batch","sellableItemId":"food","displayName":"Original <food>",
+              "quantity":1,"unitPrice":100,"fulfillmentType":"DineIn","options":[],"grossAmount":100,"netAmount":100}],
+             "itemGrossAmount":100,"lineDiscountAmount":0,"itemNetAmount":100,"serviceChargeBase":100,"serviceChargeAmount":0,
+             "totalBeforeRounding":100,"roundingAdjustment":0,"netTotal":100,"vatInclusiveAmount":0,"amountBeforeVat":100}
+            """;
         return Sql("""
             INSERT INTO table_sessions VALUES($branch,$session,'TABLE','Completed',5);
-            INSERT INTO cash_sales VALUES($branch,$request,$session,$sale,'{"items":[{"displayName":"Original <food>"}]}');
+            INSERT INTO cash_sales VALUES($branch,$request,$session,$sale,$bill);
             INSERT INTO simulated_cash_receipt_jobs VALUES($branch,$request,$receipt,$time);
             """, ("$branch", branch), ("$request", request), ("$session", session), ("$receipt", receipt),
-            ("$sale", JsonSerializer.Serialize(sale)), ("$time", Now.ToString("O", CultureInfo.InvariantCulture)));
+            ("$bill", bill), ("$sale", JsonSerializer.Serialize(sale)), ("$time", Now.ToString("O", CultureInfo.InvariantCulture)));
     }
 
     [Fact]
@@ -112,6 +121,35 @@ public sealed class SqliteCashHistoryReceiptEvidenceTests : IDisposable
             ("$status", status), ("$content", content));
         var before = await File.ReadAllBytesAsync(_path);
         await Assert.ThrowsAsync<InvalidDataException>(() => store.ReadCashHistoryReceiptEvidenceAsync("branch", "cash", Now));
+        await Assert.ThrowsAsync<InvalidDataException>(() => store.RenderTestReceiptAsync("branch", "TEST-CASH", default));
+        await Assert.ThrowsAsync<InvalidDataException>(() => store.SimulateReceiptAsync("branch", "TEST-CASH", false, default));
+        Assert.Equal(before, await File.ReadAllBytesAsync(_path));
+    }
+
+    [Fact]
+    public async Task Existing_successful_receipt_uses_its_original_layout_even_after_upgrade_and_reopen()
+    {
+        var store = await Seed();
+        await store.SimulateReceiptAsync("branch", "TEST-CASH", false, default);
+        const string legacy = "Original <food>\r\n  100.00  ";
+        await Sql("UPDATE test_receipt_simulation_results SET content=$text; UPDATE cash_sales SET bill_snapshot_json='{}';", ("$text", legacy));
+        var before = await File.ReadAllBytesAsync(_path);
+        var reopened = new SqliteTableSessionCommandStore(_path);
+        Assert.Equal(legacy, await reopened.RenderTestReceiptAsync("branch", "TEST-CASH", default));
+        Assert.Equal(new TestReceiptSimulation("Simulated", legacy), await reopened.SimulateReceiptAsync("branch", "TEST-CASH", true, default));
+        Assert.Equal(legacy, (await reopened.ReadCashHistoryReceiptEvidenceAsync("branch", "cash", Now))!.Simulation!.Text);
+        Assert.Equal(before, await File.ReadAllBytesAsync(_path));
+    }
+
+    [Fact]
+    public async Task Replay_requires_the_original_cash_job_even_if_a_result_already_exists()
+    {
+        var store = await Seed();
+        await store.SimulateReceiptAsync("branch", "TEST-CASH", false, default);
+        await Sql("UPDATE cash_sales SET result_json=json_set(result_json,'$.ReceiptNumber','WRONG');");
+        var before = await File.ReadAllBytesAsync(_path);
+        await Assert.ThrowsAsync<InvalidDataException>(() => store.RenderTestReceiptAsync("branch", "TEST-CASH", default));
+        await Assert.ThrowsAsync<InvalidDataException>(() => store.SimulateReceiptAsync("branch", "TEST-CASH", true, default));
         Assert.Equal(before, await File.ReadAllBytesAsync(_path));
     }
 

@@ -862,13 +862,22 @@ async function run() {
     assert.equal(await button(rejected, 'ลองส่งคำขอรับเงินสดเดิมอีกครั้ง').count(), 0)
     assert.equal(await rejected.getByLabel('เงินสดที่รับ').inputValue(), '')
     await verifyChange(cashier, originalSale.receiptNumber, tender - 200)
+    let displayedReceipt
     if (scenario === 'Short') {
       await button(cashier, 'จำลองพิมพ์ล้มเหลว').click()
       await cashier.getByText('จำลองพิมพ์ล้มเหลว · บิลปิดแล้ว', { exact: true }).waitFor()
       await cashier.getByRole('status', { name: 'เงินทอนจากการรับเงินสด' }).getByText('พิมพ์ใบเสร็จไม่สำเร็จ').waitFor()
     } else {
       await button(cashier, 'จำลองพิมพ์สำเร็จ').click()
-      await cashier.locator('pre[role=status]').filter({ hasText: '200.00' }).waitFor()
+      const preview = cashier.locator('pre[role=status]').filter({ hasText: '200.00' })
+      await preview.waitFor()
+      displayedReceipt = await preview.textContent()
+      assert.ok(displayedReceipt.includes('โต๊ะ A01'))
+      assert.ok(displayedReceipt.includes('Browser test item · ทานที่ร้าน'))
+      assert.ok(displayedReceipt.includes('2 × 100.00 · รวม 200.00'))
+      assert.ok(displayedReceipt.includes('สุทธิรายการ 200.00'))
+      assert.ok(displayedReceipt.includes('ยอดสุทธิ 200.00'))
+      assert.ok(!displayedReceipt.includes(originalSale.tableSessionId))
     }
     const outbox = await context.request.get(origin + '/api/v1/ordering/cloud-outbox-status', {
       headers: { Authorization: 'Device ' + device.deviceCredential, 'X-POS-Employee-Session': session.sessionToken },
@@ -944,13 +953,19 @@ async function run() {
     const receiptUrl = origin + '/api/v1/ordering/test-cash-cycle/receipts/' + encodeURIComponent(originalSale.receiptNumber)
     const receipt = await winningDevice.context.request.get(receiptUrl, { headers: winningHeaders })
     assert.equal(receipt.status(), 200)
-    assert.match((await receipt.json()).text, /200\.00/)
+    const rendered = (await receipt.json()).text
+    assert.match(rendered, /200\.00/)
+    assert.ok(rendered.includes('วันธุรกิจ ' + originalSale.businessDate))
+    assert.ok(rendered.includes('เงินสด · ยอดชำระ 200.00 · รับ ' + tender.toFixed(2) + ' · ทอน ' + originalSale.changeAmount.toFixed(2)))
+    if (scenario !== 'Short') assert.equal(rendered, displayedReceipt)
     const simulation = await winningDevice.context.request.post(receiptUrl + '/simulate', {
       headers: winningHeaders,
       data: { fail: scenario !== 'Short' },
     })
     assert.equal(simulation.status(), 200)
-    assert.equal((await simulation.json()).status, scenario === 'Short' ? 'Failed' : 'Simulated')
+    const replayedSimulation = await simulation.json()
+    assert.equal(replayedSimulation.status, scenario === 'Short' ? 'Failed' : 'Simulated')
+    assert.equal(replayedSimulation.text, scenario === 'Short' ? null : rendered)
     if (multiSale) {
       const settlements = [originalSale.receiptNumber]
       const paymentRequests = [winningReply.request().postDataJSON().context.requestId]
@@ -1163,7 +1178,7 @@ async function run() {
             .all('BROWSER-TEST')
           assert.equal(history.length, 2)
           const ledger = database.prepare(`
-            SELECT sale.request_id, sale.table_session_id, sale.result_json, job.receipt_number
+            SELECT sale.request_id, sale.table_session_id, sale.result_json, sale.bill_snapshot_json, job.receipt_number
             FROM cash_sales AS sale
             LEFT JOIN simulated_cash_receipt_jobs AS job
               ON job.branch_id = sale.branch_id AND job.request_id = sale.request_id
@@ -1178,6 +1193,7 @@ async function run() {
             const sale = JSON.parse(row.result_json)
             assert.equal(sale.ReceiptNumber, row.receipt_number)
             assert.equal(sale.TenderedAmount - sale.ChangeAmount, sale.AppliedAmount)
+            snapshots.get(sale.ReceiptNumber).bill = JSON.parse(row.bill_snapshot_json)
             return sale
           })
           for (const [shiftId, expected, employeeId] of [
@@ -1212,12 +1228,17 @@ async function run() {
           database.close()
         }
         for (const sale of persistedSales) {
-          const { url, fail, outcome } = snapshots.get(sale.ReceiptNumber)
+          const { url, fail, outcome, bill } = snapshots.get(sale.ReceiptNumber)
           const receipt = await context.request.get(url, { headers: recoveredHeaders })
           assert.equal(receipt.status(), 200)
           const { text } = await receipt.json()
           assert.ok(text.includes('ใบเสร็จทดสอบ ' + sale.ReceiptNumber))
           assert.ok(text.includes('Browser test item'))
+          assert.ok(text.includes('โต๊ะ ' + bill.tableId))
+          assert.ok(text.includes('ฐานภาษี ' + bill.amountBeforeVat.toFixed(2) + ' · VAT ' + bill.vatInclusiveAmount.toFixed(2)))
+          assert.ok(text.includes('ก่อนปัด ' + bill.totalBeforeRounding.toFixed(2) + ' · ปรับเศษ ' + bill.roundingAdjustment.toFixed(2)))
+          assert.equal(text.split('สุทธิรายการ ').length - 1, bill.items.length)
+          assert.ok(!text.includes(sale.TableSessionId))
           const totals = 'ยอดชำระ ' + sale.AppliedAmount.toFixed(2) + ' · รับ ' +
             sale.TenderedAmount.toFixed(2) + ' · ทอน ' + sale.ChangeAmount.toFixed(2)
           assert.ok(text.includes(totals))

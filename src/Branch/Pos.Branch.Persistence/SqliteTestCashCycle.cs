@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Pos.Branch.Infrastructure.Sqlite;
 
 public sealed partial class SqliteTableSessionCommandStore
@@ -73,6 +75,12 @@ internal sealed partial class SqliteTableSessionCommandTransaction
 
     internal async Task<TestReceiptSimulation?> SimulateReceiptAsync(string branchId, string receiptNumber, bool fail, CancellationToken token)
     {
+        var source = await ReadReceiptSourceAsync(branchId, receiptNumber, token);
+        if (source is null) { return null; }
+        var recorded = await ReadRecordedSimulationAsync(branchId, receiptNumber, token);
+        if (recorded is not null) { return new(recorded.Status, recorded.Text); }
+
+        var text = RenderCapturedReceipt(branchId, source.Value.Sale, source.Value.BillJson);
         using var command = CreateCommand("""
             CREATE TABLE IF NOT EXISTS test_receipt_simulation_results (
                 branch_id TEXT NOT NULL, receipt_number TEXT NOT NULL,
@@ -82,27 +90,13 @@ internal sealed partial class SqliteTableSessionCommandTransaction
             );
             """);
         await command.ExecuteNonQueryAsync(token);
-        command.CommandText = """
-            SELECT status, content FROM test_receipt_simulation_results
-            WHERE branch_id = $branch AND receipt_number = $receipt;
-            """;
-        command.Parameters.AddWithValue("$branch", branchId);
-        command.Parameters.AddWithValue("$receipt", receiptNumber);
-        await using (var result = await command.ExecuteReaderAsync(token))
-        {
-            if (await result.ReadAsync(token))
-            {
-                return new(result.GetString(0), result.IsDBNull(1) ? null : result.GetString(1));
-            }
-        }
-
-        var text = await RenderTestReceiptAsync(branchId, receiptNumber, token);
-        if (text is null) { return null; }
         var outcome = fail ? new TestReceiptSimulation("Failed", null) : new TestReceiptSimulation("Simulated", text);
         command.CommandText = """
             INSERT INTO test_receipt_simulation_results (branch_id, receipt_number, status, content)
             VALUES ($branch, $receipt, $status, $content);
             """;
+        command.Parameters.AddWithValue("$branch", branchId);
+        command.Parameters.AddWithValue("$receipt", receiptNumber);
         command.Parameters.AddWithValue("$status", outcome.Status);
         command.Parameters.AddWithValue("$content", (object?)outcome.Text ?? DBNull.Value);
         await command.ExecuteNonQueryAsync(token);
@@ -111,26 +105,64 @@ internal sealed partial class SqliteTableSessionCommandTransaction
 
     internal async Task<string?> RenderTestReceiptAsync(string branchId, string receiptNumber, CancellationToken token)
     {
-        using var read = CreateCommand("""
-            SELECT sale.result_json, sale.bill_snapshot_json
-            FROM simulated_cash_receipt_jobs job JOIN cash_sales sale USING (branch_id, request_id)
-            WHERE job.branch_id = $branch AND job.receipt_number = $receipt;
-            """);
+        var source = await ReadReceiptSourceAsync(branchId, receiptNumber, token);
+        if (source is null) { return null; }
+        // Preserve the exact successful simulation, including older receipt layouts.
+        var recorded = await ReadRecordedSimulationAsync(branchId, receiptNumber, token);
+        return recorded?.Text ?? RenderCapturedReceipt(branchId, source.Value.Sale, source.Value.BillJson);
+    }
+
+    private async Task<(CashHistoryItem Sale, string BillJson)?> ReadReceiptSourceAsync(
+        string branchId, string receiptNumber, CancellationToken token)
+    {
+        using var read = CreateCommand($"SELECT {CashHistoryColumns} FROM {CashHistoryJoin} WHERE sale.branch_id=$branch AND job.receipt_number=$receipt;");
         read.Parameters.AddWithValue("$branch", branchId);
         read.Parameters.AddWithValue("$receipt", receiptNumber);
         await using var reader = await read.ExecuteReaderAsync(token);
         if (!await reader.ReadAsync(token)) { return null; }
 
-        var sale = System.Text.Json.JsonSerializer.Deserialize<CashSaleResult>(reader.GetString(0))!;
-        using var bill = System.Text.Json.JsonDocument.Parse(reader.GetString(1));
-        var lines = new List<string> { "ใบเสร็จทดสอบ " + sale.ReceiptNumber, sale.BusinessDate };
-        foreach (var item in bill.RootElement.GetProperty("items").EnumerateArray())
-        {
-            lines.Add(item.GetProperty("displayName").GetString() ?? "");
-        }
+        return (ReadCashHistoryItem(reader), reader.GetString(6));
+    }
 
-        lines.Add(FormattableString.Invariant($"ยอดชำระ {sale.AppliedAmount:0.00} · รับ {sale.TenderedAmount:0.00} · ทอน {sale.ChangeAmount:0.00}"));
-        return string.Join(Environment.NewLine, lines);
+    private static string RenderCapturedReceipt(string branchId, CashHistoryItem sale, string billJson)
+    {
+        var (_, totals, bill) = ReadCashHistorySnapshot(billJson, branchId, sale);
+        if (bill is null || totals is null) { throw InvalidReceiptEvidence(); }
+
+        // Retain captured precision. Historical rounding policy cannot be inferred from the display.
+        static string Amount(decimal value) => value.ToString("0.00##########################", CultureInfo.InvariantCulture);
+        static string Label(string value) => string.Join(' ', value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+        var lines = new List<string>
+        {
+            "ใบเสร็จทดสอบ " + sale.ReceiptNumber,
+            "วันธุรกิจ " + sale.BusinessDate,
+            sale.CapturedAt.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture)
+        };
+        if (!Guid.TryParse(bill.TableId, out _)) { lines.Add("โต๊ะ " + Label(bill.TableId)); }
+        foreach (var item in bill.Items)
+        {
+            var fulfillment = item.FulfillmentType == "DineIn" ? "ทานที่ร้าน" : "กลับบ้าน";
+            lines.Add($"{Label(item.DisplayName)} · {fulfillment}");
+            lines.Add(FormattableString.Invariant($"  {item.Quantity} × {Amount(item.UnitPrice)} · รวม {Amount(item.GrossAmount)}"));
+            foreach (var option in item.Options)
+            {
+                lines.Add(FormattableString.Invariant($"  + {Label(option.DisplayName)} · {option.QuantityPerItem} × {Amount(option.UnitPrice)} ต่อชิ้น"));
+            }
+            if (!string.IsNullOrWhiteSpace(item.Comment)) { lines.Add("  หมายเหตุ " + Label(item.Comment)); }
+            if (item.Discount is not null) { lines.Add("  ส่วนลดรายการ " + Amount(item.Discount.AppliedAmount)); }
+            lines.Add("  สุทธิรายการ " + Amount(item.NetAmount));
+        }
+        lines.Add($"รวมสินค้า {Amount(totals.ItemGrossAmount)} · ส่วนลดรายการรวม {Amount(totals.LineDiscountAmount)}");
+        lines.Add("ส่วนลดท้ายบิล " + Amount(totals.BillDiscountAmount));
+        lines.Add("ค่าบริการ " + Amount(totals.ServiceChargeAmount));
+        lines.Add($"ฐานภาษี {Amount(totals.AmountBeforeVat)} · VAT {Amount(totals.VatInclusiveAmount)}");
+        lines.Add($"ก่อนปัด {Amount(totals.TotalBeforeRounding)} · ปรับเศษ {Amount(totals.RoundingAdjustment)}");
+        lines.Add("ยอดสุทธิ " + Amount(totals.AmountDue));
+        lines.Add($"เงินสด · ยอดชำระ {Amount(sale.AppliedAmount)} · รับ {Amount(sale.TenderedAmount)} · ทอน {Amount(sale.ChangeAmount)}");
+        var text = string.Join(Environment.NewLine, lines);
+        ValidateSimulationText(text);
+        return text;
     }
 
     internal async Task<bool> OpenTestCashCycleAsync(string branchId, string shiftId, string storeId, DateOnly businessDate, decimal openingCash, CancellationToken token)

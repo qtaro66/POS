@@ -61,6 +61,34 @@ fallback receipt or read current menu/configuration data. This storage has no
 captured result timestamp or content hash; neither is invented. It is recorded
 simulation evidence, not proof of physical printing success.
 
+### Itemized test cash receipts (D04.9 and D04.10)
+
+The first simulation and an unrecorded preview use the same saved sale,
+receipt job and bill snapshot as cash history. The receipt shows the test
+receipt number, business date, job capture time in UTC and the captured table
+code when it is not a UUID. Each item shows its fulfillment, quantity, unit
+price, recorded gross, per-item options, optional note, applied discount and
+recorded net. The summary includes item and bill discounts, service charge,
+tax base, VAT, total before rounding, adjustment, net, applied cash, tender
+and change. The renderer uses the original decimal values with at least two
+decimal places. It never prices items again or applies a new tax policy.
+
+Item and option labels and notes occupy one line each. New text must satisfy
+the same 128 KiB UTF-8 and control-character checks as recorded evidence.
+The server checks the original branch, job, session, amounts and receipt
+identity. If the stored result is invalid, or a new rendering requires a
+missing or inconsistent itemized bill, the test endpoints return a generic
+503 without recording a result or changing settlement. A valid recorded
+success takes precedence over rendering, including older layouts. A failed
+simulation still has no recorded text. A separate preview can show the bill
+without changing the failure or claiming that paper was printed.
+
+This is partial D04.10 coverage for the existing cash simulator. The sale
+does not freeze a merchant identity block, address, tax registration or a
+cashier display name. Do not substitute live configuration or internal
+identifiers. Physical receipts, other tenders, copies and printer layout
+remain outside this simulation.
+
 ## POS behavior and validation
 
 Each panel loads, refreshes and fails independently. Changes to reader, captured

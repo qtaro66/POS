@@ -24,6 +24,13 @@ internal sealed partial class SqliteTableSessionCommandTransaction
             captured = ReadCashHistoryItem(reader);
         }
 
+        var simulation = await ReadRecordedSimulationAsync(branchId, captured.ReceiptNumber, token);
+        return new(1, branchId, now, requestId, captured.TableSessionId, captured.ReceiptNumber,
+            captured.CapturedAt, captured.CapturedPrintStatus, simulation);
+    }
+
+    private async Task<CashHistoryReceiptSimulation?> ReadRecordedSimulationAsync(string branchId, string receiptNumber, CancellationToken token)
+    {
         CashHistoryReceiptSimulation? simulation = null;
         using var table = CreateCommand("SELECT type FROM sqlite_master WHERE name='test_receipt_simulation_results';");
         var objectType = await table.ExecuteScalarAsync(token) as string;
@@ -34,7 +41,7 @@ internal sealed partial class SqliteTableSessionCommandTransaction
                 SELECT status,content,typeof(status),typeof(content) FROM test_receipt_simulation_results
                 WHERE branch_id=$branch AND receipt_number=$receipt;
                 """);
-            read.Parameters.AddWithValue("$branch", branchId); read.Parameters.AddWithValue("$receipt", captured.ReceiptNumber);
+            read.Parameters.AddWithValue("$branch", branchId); read.Parameters.AddWithValue("$receipt", receiptNumber);
             await using var reader = await read.ExecuteReaderAsync(token);
             if (await reader.ReadAsync(token))
             {
@@ -42,17 +49,21 @@ internal sealed partial class SqliteTableSessionCommandTransaction
                 var status = reader.GetString(0); var text = reader.IsDBNull(1) ? null : reader.GetString(1);
                 if (status == "Simulated")
                 {
-                    if (string.IsNullOrWhiteSpace(text) || Encoding.UTF8.GetByteCount(text) > 128 * 1024 ||
-                        text.Any(character => char.IsControl(character) && character is not ('\r' or '\n' or '\t')))
-                    { throw InvalidReceiptEvidence(); }
+                    ValidateSimulationText(text);
                 }
                 else if (status != "Failed" || text is not null) { throw InvalidReceiptEvidence(); }
                 simulation = new(status, text);
                 if (await reader.ReadAsync(token)) { throw InvalidReceiptEvidence(); }
             }
         }
-        return new(1, branchId, now, requestId, captured.TableSessionId, captured.ReceiptNumber,
-            captured.CapturedAt, captured.CapturedPrintStatus, simulation);
+        return simulation;
+    }
+
+    private static void ValidateSimulationText(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text) || Encoding.UTF8.GetByteCount(text) > 128 * 1024 ||
+            text.Any(character => char.IsControl(character) && character is not ('\r' or '\n' or '\t')))
+        { throw InvalidReceiptEvidence(); }
     }
 
     private static InvalidDataException InvalidReceiptEvidence() => new("Saved receipt simulation evidence is unavailable.");

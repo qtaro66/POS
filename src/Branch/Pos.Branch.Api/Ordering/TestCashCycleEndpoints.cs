@@ -17,8 +17,12 @@ public static class TestCashCycleEndpoints
             return TypedResults.StatusCode(403);
         }
 
-        var result = await runtime.TableCommands.SimulateReceiptAsync(identity.BranchId, receiptNumber, request.Fail, token);
-        return result is null ? TypedResults.NotFound() : TypedResults.Ok(result);
+        try
+        {
+            var result = await runtime.TableCommands.SimulateReceiptAsync(identity.BranchId, receiptNumber, request.Fail, token);
+            return result is null ? TypedResults.NotFound() : TypedResults.Ok(result);
+        }
+        catch (InvalidDataException) { return TypedResults.StatusCode(503); }
     }
 
     public static async Task<IResult> ReceiptAsync(ClaimsPrincipal principal, string receiptNumber,
@@ -30,8 +34,12 @@ public static class TestCashCycleEndpoints
             return TypedResults.StatusCode(403);
         }
 
-        var text = await runtime.TableCommands.RenderTestReceiptAsync(identity.BranchId, receiptNumber, token);
-        return text is null ? TypedResults.NotFound() : TypedResults.Ok(new { Status = "Simulated", Text = text });
+        try
+        {
+            var text = await runtime.TableCommands.RenderTestReceiptAsync(identity.BranchId, receiptNumber, token);
+            return text is null ? TypedResults.NotFound() : TypedResults.Ok(new { Status = "Simulated", Text = text });
+        }
+        catch (InvalidDataException) { return TypedResults.StatusCode(503); }
     }
 
     public static async Task<IResult> StatusAsync(ClaimsPrincipal principal, string? shiftId,
