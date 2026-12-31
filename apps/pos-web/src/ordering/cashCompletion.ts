@@ -1,11 +1,20 @@
 import { parseCashSaleResult, type CashCommandArguments, type CashSaleResult } from '../api/cashSaleContracts.ts'
+import { parseCashHistoryReceiptEvidence, type CashHistoryReceiptSimulation } from '../api/cashHistoryContextContracts.ts'
+import { boundedRead } from '../shell/systemReadDeadline.ts'
 import type { OrderingReadClient } from './readController.ts'
 
 export type CashCompleted = (args: CashCommandArguments, body: unknown, tableId?: string) => void
 type PrintState = 'ready' | 'busy' | 'simulated' | 'failed' | 'unknown'
-type Issue = { receipt: string; status: 'failed' | 'unknown' }
+type Issue = {
+  receipt: string
+  requestId: string
+  tableSessionId: string
+  status: 'failed' | 'unknown'
+  lookup?: 'checking' | 'missing' | 'unavailable'
+}
 interface Completion {
   sale: CashSaleResult
+  requestId: string
   tableId?: string
   showingChange: boolean
   print: PrintState
@@ -13,6 +22,7 @@ interface Completion {
 }
 interface Snapshot {
   latest?: Completion
+  confirmedReceipt?: string
   issues: readonly Issue[]
 }
 
@@ -21,14 +31,14 @@ export function createCashCompletion(client: OrderingReadClient) {
   const listeners = new Set<() => void>()
   let snapshot: Snapshot = { issues: [] }
   let timer: ReturnType<typeof setTimeout> | undefined
-  let active = false
+  let owner: AbortController | undefined
   function update(value: Snapshot) {
     snapshot = value
     listeners.forEach(listener => listener())
   }
 
   function complete(args: CashCommandArguments, body: unknown, tableId?: string) {
-    if (!active) return
+    if (!owner) return
     if (!client.scope || !client.employeeId) throw new Error('Cash owner unavailable.')
     const sale = { ...parseCashSaleResult(body, args, { employeeId: client.employeeId, deviceId: client.scope.deviceId }) }
     if (snapshot.latest?.sale.receiptNumber === sale.receiptNumber) return
@@ -36,15 +46,16 @@ export function createCashCompletion(client: OrderingReadClient) {
     // The simulation DTO has no server commit timestamp. Start on verified acknowledgement.
     timer = setTimeout(() => {
       const current = snapshot.latest
-      if (active && current?.sale === sale) update({ ...snapshot, latest: { ...current, showingChange: false } })
+      if (owner && current?.sale === sale) update({ ...snapshot, latest: { ...current, showingChange: false } })
     }, 10000)
-    update({ ...snapshot, latest: { sale, tableId, showingChange: true, print: 'ready' } })
+    update({ issues: snapshot.issues, latest: { sale, requestId: args[3], tableId, showingChange: true, print: 'ready' } })
     return sale.tableSessionId
   }
 
   async function simulate(receipt: string, fail: boolean) {
     const current = snapshot.latest
-    if (!active || !client.simulateReceipt || current?.sale.receiptNumber !== receipt || current.print !== 'ready') return
+    const session = owner
+    if (!session || !client.simulateReceipt || current?.sale.receiptNumber !== receipt || current.print !== 'ready') return
     update({ ...snapshot, latest: { ...current, print: 'busy' } })
     let print: PrintState = 'unknown', text: string | undefined
     try {
@@ -57,21 +68,61 @@ export function createCashCompletion(client: OrderingReadClient) {
         } else if (body?.status === 'Failed' && body.text == null) print = 'failed'
       }
     } catch { /* An uncertain print is never retried automatically. */ }
-    if (!active) return
+    if (session.signal.aborted) return
     // A slow printer response can report a problem on an older receipt, never replace the next sale.
     const latest = snapshot.latest
     const issues: readonly Issue[] = print === 'failed' || print === 'unknown'
-      ? [...snapshot.issues, { receipt, status: print }] : snapshot.issues
-    update({ issues, latest: latest?.sale === current.sale ? { ...latest, print, text } : latest })
+      ? [...snapshot.issues, { receipt, status: print, requestId: current.requestId, tableSessionId: current.sale.tableSessionId }] : snapshot.issues
+    update({ ...snapshot, issues, latest: latest?.sale === current.sale ? { ...latest, print, text } : latest })
+  }
+
+  // Unknown only. Read the original cash request without repeating any command.
+  async function checkReceipt(requestId: string) {
+    const session = owner
+    const read = client.cashHistoryReceiptEvidence
+    const branch = client.scope?.branchId
+    const issue = snapshot.issues.find(item => item.requestId === requestId)
+    if (!session || !read || !branch || issue?.status !== 'unknown' || issue.lookup === 'checking') return
+    const checking: Issue = { ...issue, lookup: 'checking' }
+    update({ ...snapshot, issues: snapshot.issues.map(item => item === issue ? checking : item) })
+
+    let outcome: CashHistoryReceiptSimulation | null | undefined
+    try {
+      const result = await boundedRead(session.signal, signal => read(requestId, signal))
+      if (result.kind === 'ok') {
+        const evidence = parseCashHistoryReceiptEvidence(result.value, branch, requestId)
+        if (evidence.receiptNumber === issue.receipt && evidence.tableSessionId === issue.tableSessionId) {
+          outcome = evidence.simulation
+        }
+      }
+    } catch { /* Keep the original uncertainty on timeout, transport or protocol failure. */ }
+    if (session.signal.aborted || !snapshot.issues.includes(checking)) return
+    if (!outcome) {
+      const lookup = outcome === null ? 'missing' : 'unavailable'
+      update({ ...snapshot, issues: snapshot.issues.map(item => item === checking ? { ...issue, lookup } : item) })
+      return
+    }
+
+    const { latest, issues } = snapshot
+    const success = outcome.status === 'Simulated'
+    const matchesLatest = latest?.requestId === requestId && latest.sale.receiptNumber === issue.receipt
+    update({
+      latest: matchesLatest ? { ...latest, print: success ? 'simulated' : 'failed', text: outcome.text ?? undefined } : latest,
+      confirmedReceipt: success ? issue.receipt : snapshot.confirmedReceipt,
+      issues: success ? issues.filter(item => item !== checking)
+        : issues.map(item => item === checking ? { ...issue, status: 'failed', lookup: undefined } : item),
+    })
   }
 
   return {
     complete, simulate, canSimulate: !!client.simulateReceipt,
+    checkReceipt, canCheckReceipt: !!client.cashHistoryReceiptEvidence,
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } },
     getSnapshot: () => snapshot,
     connect() {
-      active = true
-      return () => { active = false; clearTimeout(timer) }
+      const session = new AbortController()
+      owner = session
+      return () => { owner = undefined; session.abort(); clearTimeout(timer) }
     },
   }
 }

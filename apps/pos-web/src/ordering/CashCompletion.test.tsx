@@ -4,6 +4,7 @@ import { createPreviewReadClient } from './preview.ts'
 import { SentOrdersWorkspace } from './SentOrdersWorkspace.tsx'
 import { strings as s } from './strings.ts'
 import type { OrderingReadClient } from './readController.ts'
+import type { CashHistoryReceiptEvidence } from '../api/cashHistoryContextContracts.ts'
 import { cashRecovery } from './cashRecovery.ts'
 
 const scope = { serviceOrigin: 'https://branch.example.test', branchId: 'TEST', deviceId: 'PC-1' }
@@ -30,9 +31,10 @@ function harness() {
   const read = createPreviewReadClient()
   const cashStep = vi.fn<NonNullable<OrderingReadClient['cashStep']>>().mockResolvedValue(accepted)
   const simulateReceipt = vi.fn<NonNullable<OrderingReadClient['simulateReceipt']>>().mockResolvedValue({ status: 200, body: { status: 'Failed', text: null } })
+  const cashHistoryReceiptEvidence = vi.fn<NonNullable<OrderingReadClient['cashHistoryReceiptEvidence']>>()
   const activeTables = vi.fn(read.activeTables)
-  const client = { ...read, scope, employeeId: 'EMP', cashStep, activeTables, simulateReceipt }
-  return { client, cashStep, activeTables, simulateReceipt }
+  const client = { ...read, scope, employeeId: 'EMP', cashStep, activeTables, simulateReceipt, cashHistoryReceiptEvidence }
+  return { client, cashStep, activeTables, simulateReceipt, cashHistoryReceiptEvidence }
 }
 const panel = (client: OrderingReadClient) => <SentOrdersWorkspace client={client} branchLabel="Test" preview={false} onLock={vi.fn()} />
 async function open(enter = false, amount = '600') {
@@ -253,5 +255,181 @@ describe('cash completion across visits', () => {
     expect(screen.getByText('RECEIPT EVIDENCE')).toBeDefined()
     expect(h.simulateReceipt).toHaveBeenCalledExactlyOnceWith('TEST-001', false)
     expect(h.cashStep).toHaveBeenCalledOnce()
+  })
+})
+
+const lookup = 'ตรวจผลจำลองใบเสร็จ TEST-001'
+const unknown = 'ยังยืนยันผลพิมพ์ใบเสร็จไม่ได้'
+const confirmed = 'สาขาบันทึกผลจำลองสำเร็จ · ใบเสร็จ TEST-001'
+function recorded(request: string, simulation: CashHistoryReceiptEvidence['simulation'] = { status: 'Simulated', text: 'ORIGINAL TEXT' }): CashHistoryReceiptEvidence {
+  return {
+    schemaVersion: 1, branchId: scope.branchId, cashRequestId: request, tableSessionId: sale.tableSessionId,
+    asOf: '2026-12-04T10:01:00Z', queuedAt: '2026-12-04T10:00:00Z', capturedPrintStatus: 'QueuedForSimulation',
+    receiptNumber: sale.receiptNumber, simulation,
+  }
+}
+async function uncertain() {
+  const h = await open()
+  h.simulateReceipt.mockRejectedValueOnce(new Error('lost'))
+  vi.useFakeTimers()
+  await click(settle)
+  await click(fail)
+  expect(h.cashHistoryReceiptEvidence).not.toHaveBeenCalled()
+  const request = h.cashStep.mock.calls[0][3]
+  return { ...h, request }
+}
+
+describe('read-only receipt outcome recovery', () => {
+  it('reads the same sale once on demand without restarting change or posting again', async () => {
+    const h = await uncertain()
+    expect(overlay()?.textContent).toContain(unknown)
+    expect(within(overlay()!).queryByRole('button')).toBeNull()
+    h.cashHistoryReceiptEvidence.mockResolvedValueOnce({ kind: 'ok', value: recorded(h.request) })
+    await tick(9999)
+    await click(lookup)
+    expect(h.cashHistoryReceiptEvidence).toHaveBeenCalledExactlyOnceWith(h.request, expect.any(AbortSignal))
+    expect(overlay()?.textContent).not.toContain(unknown)
+    expect(screen.getByText('ORIGINAL TEXT')).toBeDefined()
+    await tick(1)
+    expect(overlay()).toBeNull()
+    expect(screen.queryByText(unknown)).toBeNull()
+    expect(screen.queryByRole('button', { name: lookup })).toBeNull()
+    await click('สถานะระบบ')
+    expect(screen.getByText(confirmed)).toBeDefined()
+    expect(h.cashStep).toHaveBeenCalledOnce()
+    expect(h.simulateReceipt).toHaveBeenCalledOnce()
+  })
+
+  it('shows a recorded failure across pages and never offers another simulation', async () => {
+    const h = await uncertain()
+    await click('สถานะระบบ')
+    h.cashHistoryReceiptEvidence.mockResolvedValueOnce({ kind: 'ok', value: recorded(h.request, { status: 'Failed', text: null }) })
+    await click(lookup)
+    expect(screen.getByText(warning)).toBeDefined()
+    expect(screen.queryByRole('button', { name: lookup })).toBeNull()
+    await click('โต๊ะ')
+    expect(overlay()?.textContent).toContain(warning)
+    await tick(10000)
+    expect(screen.getByText(warning)).toBeDefined()
+    expect(screen.queryByRole('button', { name: fail })).toBeNull()
+    expect(h.simulateReceipt).toHaveBeenCalledOnce()
+    expect(h.cashStep).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    { branchId: 'OTHER' }, { cashRequestId: 'ANOTHER' }, { tableSessionId: 'OTHER' },
+    { receiptNumber: 'TEST-999' }, { schemaVersion: 2 }, { queuedAt: 'bad' },
+    { capturedPrintStatus: 'Printed' }, { simulation: { status: 'Failed', text: 'ORIGINAL TEXT' } },
+    { simulation: { status: 'Simulated', text: '' } },
+  ])('rejects mismatched or malformed evidence %j', async patch => {
+    const h = await uncertain()
+    h.cashHistoryReceiptEvidence.mockResolvedValueOnce({ kind: 'ok', value: { ...recorded(h.request), ...patch } as CashHistoryReceiptEvidence })
+    await click(lookup)
+    expect(screen.getByText('ยังอ่านผลจำลองที่ตรงกับใบเสร็จนี้ไม่ได้')).toBeDefined()
+    expect(screen.queryByText('ORIGINAL TEXT')).toBeNull()
+    expect(overlay()?.textContent).toContain(unknown)
+    expect(button(lookup).hasAttribute('disabled')).toBe(false)
+    expect(h.simulateReceipt).toHaveBeenCalledOnce()
+  })
+
+  it.each(['absent', 'notFound', 'offline'])('preserves uncertainty for %s and permits only another explicit read', async reason => {
+    const h = await uncertain()
+    await tick(10000)
+    if (reason === 'offline') h.cashHistoryReceiptEvidence.mockRejectedValueOnce(new Error('offline'))
+    else h.cashHistoryReceiptEvidence.mockResolvedValueOnce(reason === 'absent' ? { kind: 'ok', value: recorded(h.request, null) } : { kind: 'notFound' })
+    await click(lookup)
+    expect(screen.getByText(reason === 'absent' ? 'ยังไม่มีผลจำลองที่บันทึกไว้' : 'ยังอ่านผลจำลองที่ตรงกับใบเสร็จนี้ไม่ได้')).toBeDefined()
+    await tick(20000)
+    expect(screen.getByText(unknown)).toBeDefined()
+    expect(h.cashHistoryReceiptEvidence).toHaveBeenCalledOnce()
+    h.cashHistoryReceiptEvidence.mockResolvedValueOnce({ kind: 'ok', value: recorded(h.request) })
+    await click(lookup)
+    expect(screen.getByText('ORIGINAL TEXT')).toBeDefined()
+    expect(overlay()).toBeNull()
+    expect(h.simulateReceipt).toHaveBeenCalledOnce()
+    expect(h.cashStep).toHaveBeenCalledOnce()
+  })
+
+  it('bounds a stalled read, coalesces clicks across pages and ignores a late reply', async () => {
+    const h = await uncertain()
+    const late = deferred<{ kind: 'ok'; value: CashHistoryReceiptEvidence }>()
+    h.cashHistoryReceiptEvidence.mockReturnValueOnce(late.promise)
+    await click(lookup)
+    await click('สถานะระบบ')
+    expect(button(lookup).hasAttribute('disabled')).toBe(true)
+    await click(lookup)
+    expect(h.cashHistoryReceiptEvidence).toHaveBeenCalledOnce()
+    await tick(10000)
+    expect(h.cashHistoryReceiptEvidence.mock.calls[0][1]?.aborted).toBe(true)
+    h.cashHistoryReceiptEvidence.mockResolvedValueOnce({ kind: 'ok', value: recorded(h.request, { status: 'Failed', text: null }) })
+    await click(lookup)
+    await act(async () => late.resolve({ kind: 'ok', value: recorded(h.request) }))
+    expect(screen.getByText(warning)).toBeDefined()
+    expect(screen.queryByText(confirmed)).toBeNull()
+    expect(h.simulateReceipt).toHaveBeenCalledOnce()
+  })
+
+  it('aborts the evidence read when the owner changes', async () => {
+    const h = await uncertain()
+    const late = deferred<{ kind: 'ok'; value: CashHistoryReceiptEvidence }>()
+    h.cashHistoryReceiptEvidence.mockReturnValueOnce(late.promise)
+    await click(lookup)
+    const next = harness()
+    h.view.rerender(panel({ ...next.client, employeeId: 'OTHER' }))
+    expect(h.cashHistoryReceiptEvidence.mock.calls[0][1]?.aborted).toBe(true)
+    await act(async () => late.resolve({ kind: 'ok', value: recorded(h.request) }))
+    await click('สถานะระบบ')
+    expect(screen.queryByText(/TEST-001|ORIGINAL TEXT/)).toBeNull()
+    expect(next.cashHistoryReceiptEvidence).not.toHaveBeenCalled()
+  })
+
+  it('retires the confirmation and receipt text when a new sale completes', async () => {
+    const h = await uncertain()
+    h.cashHistoryReceiptEvidence.mockResolvedValueOnce({ kind: 'ok', value: recorded(h.request) })
+    await click(lookup)
+    expect(screen.getByText(confirmed)).toBeDefined()
+    h.cashStep.mockResolvedValueOnce({ status: 200, body: { ...sale, receiptNumber: 'TEST-002' } })
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: /B12/ })))
+    fireEvent.change(screen.getByLabelText('เงินสดที่รับ'), { target: { value: '600' } })
+    await click(settle)
+    expect(overlay()?.textContent).toContain('TEST-002')
+    expect(screen.queryByText(/TEST-001|ORIGINAL TEXT/)).toBeNull()
+    await click('สถานะระบบ')
+    expect(screen.queryByText(confirmed)).toBeNull()
+  })
+
+  it('retains the alert without a lookup when Branch evidence is unavailable on this client', async () => {
+    const h = harness()
+    h.simulateReceipt.mockRejectedValueOnce(new Error('lost'))
+    render(panel({ ...h.client, cashHistoryReceiptEvidence: undefined }))
+    fireEvent.click(await screen.findByRole('button', { name: /B12/ }))
+    fireEvent.change(await screen.findByLabelText('เงินสดที่รับ'), { target: { value: '600' } })
+    await click(settle)
+    await click(fail)
+    await click('สถานะระบบ')
+    expect(screen.getByText(unknown)).toBeDefined()
+    expect(screen.queryByRole('button', { name: lookup })).toBeNull()
+    expect(h.simulateReceipt).toHaveBeenCalledOnce()
+  })
+
+  it('resolves an older receipt independently while the next sale is active', async () => {
+    const h = await uncertain()
+    const older = deferred<{ kind: 'ok'; value: CashHistoryReceiptEvidence }>()
+    h.cashHistoryReceiptEvidence.mockReturnValueOnce(older.promise)
+    await click(lookup)
+    h.cashStep.mockResolvedValueOnce({ status: 200, body: { ...sale, receiptNumber: 'TEST-002' } })
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: /B12/ })))
+    fireEvent.change(screen.getByLabelText('เงินสดที่รับ'), { target: { value: '600' } })
+    await click(settle)
+    h.simulateReceipt.mockRejectedValueOnce(new Error('lost'))
+    await click(fail)
+    expect(button('ตรวจผลจำลองใบเสร็จ TEST-002').hasAttribute('disabled')).toBe(false)
+    await act(async () => older.resolve({ kind: 'ok', value: recorded(h.request) }))
+    expect(screen.getByText(confirmed)).toBeDefined()
+    expect(screen.queryByText('ORIGINAL TEXT')).toBeNull()
+    expect(overlay()?.textContent).toContain('TEST-002')
+    expect(overlay()?.textContent).toContain(unknown)
+    expect(h.simulateReceipt).toHaveBeenCalledTimes(2)
+    expect(h.cashStep).toHaveBeenCalledTimes(2)
   })
 })

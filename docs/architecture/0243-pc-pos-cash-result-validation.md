@@ -94,6 +94,27 @@ with the older receipt. The warning list lives in memory for this signed-in
 workspace. Replacing the client retires the timer and messages. A print
 failure never changes the sale. Branch remains the durable record.
 
+### Confirming an uncertain simulation (D04.9, D18.7, D18.10, D20.3)
+
+If a simulation reply is lost or unusable, Tables and System offer a
+receipt-specific check outside the change overlay when the client supports
+receipt history. Each explicit check uses the existing read-only receipt
+evidence endpoint for the original cash request. It never resends a sale,
+starts a simulation, prints a copy or opens the drawer. The original sale
+and its change deadline remain unchanged.
+
+The authenticated Branch, cash request, table session, receipt number and
+evidence contract must match. A recorded failure keeps the warning. A
+recorded simulation success clears only that warning and identifies the
+receipt in a confirmation until the next sale or successful check. Only the
+latest matching sale can display its recorded text. Simulation success
+does not establish physical output.
+
+No recorded result, unavailable or mismatched evidence and a ten-second
+local read timeout all preserve uncertainty. Only another explicit read is
+offered. The client allows one read per issue across pages, cancels reads
+on owner replacement and ignores late completions.
+
 This covers simulated single cash payments only. Receipt-job monitoring after
 a new login, live devices, non-cash and split settlement require separate
 evidence. The bottom-right layout is provisional pending physical display
