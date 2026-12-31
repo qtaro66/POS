@@ -55,6 +55,16 @@ drawer events may exist; responses must use no-store and the page must have no
 uncaught errors. Order HTTP commits are awaited explicitly rather than relying
 on a previous visible success message.
 
+The payment review checks A01, one active line and the 100.00 net total.
+Flow backs out once and verifies the original preview and absence of a
+cancellation binding. At settlement a transport barrier holds the cash POST
+while Edge verifies the disabled submit button and absence of cancellation.
+The receipt keeps the simulation action available. Uncertain cash responses
+must not expose cancellation. In the separate cash recovery runner, ReloadUnsent
+and EmployeeIsolationUnsent select the pending table after the original employee
+returns. The saved cash request blocks fresh tender and cancellation while the
+original recovery action remains available. No automatic cash POST is allowed.
+
 Recovery cases inspect the actual IndexedDB journal for original bytes and
 absence of credential fields. Reload sends no cancellation or status request
 automatically. Committed/lost-response cases recover by GET only; unsent cases

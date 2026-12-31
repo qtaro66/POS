@@ -770,6 +770,14 @@ async function run() {
         assert.equal(renewed.status(), 200)
         const freshSession = await renewed.json()
         await button(page, 'โต๊ะ').click()
+        if (unsent) {
+          await page.getByRole('button', { name: /A01.*รอชำระ/ }).click()
+          await page.getByText('ตรวจผลรับเงินสดเดิมก่อนยกเลิกคำขอชำระเงิน', { exact: true }).waitFor()
+          await page.getByRole('region', { name: 'จัดการคำขอชำระเงิน' }).and(page.locator('[aria-busy="false"]')).waitFor()
+          assert.equal(await button(page, 'ยกเลิกคำขอชำระเงิน').count(), 0)
+          assert.equal(await page.getByLabel('เงินสดที่รับ').count(), 0)
+          assert.equal(cashRequests, 1)
+        }
         const retry = page.waitForResponse(reply => reply.url().endsWith(cashPath))
         await button(page, 'กู้ผลรับเงินจากคำขอเดิม').click()
         const reply = await retry

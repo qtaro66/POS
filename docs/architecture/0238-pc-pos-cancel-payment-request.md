@@ -30,9 +30,30 @@ and payment change.
 
 ## Client behavior
 
-The new control asks for confirmation, hides competing payment controls while
-the cancellation is unresolved, and journals canonical original bytes before
-sending. It reuses the existing local database and credential exclusion rules.
+Before cancelling a payment request the operator reviews the physical table,
+the number of active lines (not units), and the observed net total. A missing
+total is labelled unavailable. Zero remains a valid displayed amount. The
+review explains that the order stays on the bill and no refund is issued.
+Backing out creates no command. A different location, line history, calculation
+or cancellation flag clears the review even at the same version. A change in
+observation time alone leaves it intact. Branch enforces the transition.
+
+A cash attempt on this form hides cancellation from dispatch through a receipt
+or uncertain result. The current form retains its cash retry or receipt controls.
+An insufficient tender has not started an attempt, and a validated cash
+rejection releases the local interlock. On reload, a stored cash request for
+this session or unreadable recovery storage blocks fresh tender and cancellation
+controls. Recovery uses the existing employee and device scoped session storage.
+A pending sale for another session does not block this cancellation. This local
+check cannot observe another tab or terminal.
+
+Recheck the stored cash request before starting a new cancellation or an
+explicit retry. If blocked, preserve any journalled cancellation and allow
+status lookup. A missing receipt during cash recovery grants no retry. After
+resolving the cash result, refresh the table and check the original command
+again. The control hides competing payment controls while cancellation is
+unresolved and journals canonical original bytes before sending. It reuses
+the existing local database and credential exclusion rules.
 Reload lists local entries only. Explicit status checks issue GET only; an
 unavailable status never authorizes a retry. Only a second explicit operator
 action after `NoDurableResult` may retry, and that action reads status again

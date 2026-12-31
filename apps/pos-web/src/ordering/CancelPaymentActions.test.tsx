@@ -8,6 +8,8 @@ import type { CommandResponse } from '../api/orderingContracts.ts'
 import { createCommandJournal } from './commandJournal.ts'
 import { createCommandRecovery } from './commandRecovery.ts'
 import { previewDetail } from './preview.ts'
+import type { SessionDetail } from '../api/orderingContracts.ts'
+import { CashSaleForm } from './CashSaleForm.tsx'
 import { CancelPaymentActions } from './CancelPaymentActions.tsx'
 
 const session = { serviceOrigin: 'https://branch.example.test', branchId: 'BRANCH-01', deviceId: 'DEVICE-01', employeeId: 'EMP-01', deviceCredential: 'v1.aaaa', employeeSessionToken: 'v1.bbbb' }
@@ -28,7 +30,7 @@ function harness(replies: (Response | Error)[] = [], factory = new IDBFactory(),
   })
   return { port: { client, factory }, calls }
 }
-const cash = <button>รับเงินสด</button>
+const cash = () => <button>รับเงินสด</button>
 
 describe('cancel payment request workspace', () => {
   it('fails closed before POST when local recovery storage is unavailable', async () => {
@@ -361,4 +363,171 @@ it('preserves a confirmed payment cancellation after the separate table refresh 
   missing(check); missing(retry); missing(cancel); missing('รับเงินสด')
   expect(await h.journal.list(h.client.scope)).toEqual([])
   expect(h.execute).not.toHaveBeenCalled()
+})
+
+describe('payment cancellation review', () => {
+  const region = 'ตรวจสอบก่อนยกเลิกคำขอชำระเงิน'
+  async function startReview(value: SessionDetail = detail) {
+    const h = harness(), refresh = vi.fn()
+    const panel = (current: SessionDetail) => <CancelPaymentActions port={h.port} detail={current} refresh={refresh}>{cash}</CancelPaymentActions>
+    const view = render(panel(value))
+    fireEvent.click(await screen.findByRole('button', { name: cancel }))
+    return { ...h, refresh, show: (next: SessionDetail) => view.rerender(panel(next)) }
+  }
+
+  it('shows the table, active rows and unrounded net amount and backs out without sending', async () => {
+    const h = await startReview({ ...detail, billPreviewTotals: { ...detail.billPreviewTotals!, netTotal: 1234.567 } })
+    const review = screen.getByRole('region', { name: region })
+    expect(review.textContent).toContain('โต๊ะ B12')
+    expect(review.textContent).toContain('รายการที่ยังอยู่ในบิล 2 รายการ')
+    expect(review.textContent).toContain('ยอดสุทธิ 1,234.567 บาท')
+    expect(review.textContent).toContain('กลับไปสั่งอาหารต่อ')
+    missing('รับเงินสด')
+    fireEvent.click(button('กลับ'))
+    expect(button('รับเงินสด')).toBeDefined()
+    missing(confirm)
+    expect(h.calls).toHaveLength(0)
+    expect(await createCommandJournal(h.port.factory).list(h.port.client.scope)).toEqual([])
+  })
+
+  it.each([null, 0])('distinguishes an unavailable total from zero (%s)', async netTotal => {
+    await startReview({ ...detail, billPreviewTotals: netTotal === null ? null : { ...detail.billPreviewTotals!, netTotal } })
+    const review = screen.getByRole('region', { name: region })
+    expect(review.textContent).toContain(netTotal === null ? 'ไม่มีข้อมูลยอดสุทธิ' : 'ยอดสุทธิ 0.00 บาท')
+    expect(button(confirm)).toBeDefined()
+  })
+
+  it.each(['location', 'line', 'calculation', 'total', 'missing total', 'cancellation'])('retires a same-version confirmation after a change to %s', async change => {
+    const h = await startReview()
+    const next = structuredClone(detail)
+    const selection = {
+      ...next,
+      session: change === 'location' ? { ...next.session, tableId: 'B15' } : next.session,
+      hasOpenCancellationRequest: change === 'cancellation',
+      batches: change === 'line' ? next.batches.slice(1) : next.batches,
+      billPreviewTotals: change === 'missing total' ? null : change === 'total' ? { ...next.billPreviewTotals!, netTotal: 600 }
+        : change === 'calculation' ? { ...next.billPreviewTotals!, calculationPolicyVersion: 'OTHER' } : next.billPreviewTotals,
+    }
+    h.show(selection)
+    missing(confirm)
+    h.show(detail)
+    missing(confirm)
+    await screen.findByRole('button', { name: cancel })
+    expect(h.calls).toEqual([])
+    expect(h.refresh).not.toHaveBeenCalled()
+  })
+
+  it('keeps an unchanged review across a newer observation', async () => {
+    const h = await startReview()
+    h.show({ ...structuredClone(detail), asOf: '2026-11-01T09:00:00Z' })
+    expect(button(confirm)).toBeDefined()
+    expect(h.calls).toEqual([])
+  })
+
+  it('hides cancellation while cash is in flight and keeps the receipt after completion', async () => {
+    const h = harness(), refresh = vi.fn()
+    const result = hold<{ status: number; body: { receiptNumber: string; changeAmount: number } }>()
+    const send = vi.fn(() => result.promise)
+    render(<CancelPaymentActions port={h.port} detail={detail} refresh={refresh}>
+      {lock => <CashSaleForm detail={detail} send={send} refresh={refresh} onCashLockChange={lock} />}
+    </CancelPaymentActions>)
+    const tender = await screen.findByLabelText('เงินสดที่รับ')
+    fireEvent.change(tender, { target: { value: '600' } })
+    fireEvent.click(button('ปิดบิลเงินสด (ทดสอบ)'))
+    expect(send).toHaveBeenCalledOnce()
+    missing(cancel)
+    await act(async () => result.resolve({ status: 200, body: { receiptNumber: 'TEST', changeAmount: 70 } }))
+    expect(screen.getByText('ใบเสร็จทดสอบ TEST · เงินทอน 70')).toBeDefined()
+    missing(cancel)
+    expect(h.calls).toEqual([])
+  })
+})
+
+describe('payment cancellation review with cash recovery', () => {
+  const saved = (id = 'SESSION-01') => ['complete-cash-sale', id, 2, 'CASH', '2026-12-04T05:00:00Z', 600] as const
+  const warning = 'ตรวจผลรับเงินสดเดิมก่อนยกเลิกคำขอชำระเงิน'
+
+  it.each(['pending', 'unreadable'])('protects a %s cash request on reload without hiding other sessions', async mode => {
+    const h = harness(), refresh = vi.fn()
+    const read = vi.fn(() => {
+      if (mode === 'unreadable') throw new Error('storage')
+      return saved()
+    })
+    const panel = () => <CancelPaymentActions port={h.port} detail={detail} readPendingCash={read} refresh={refresh}>{cash}</CancelPaymentActions>
+    const view = render(panel())
+    await screen.findByText(warning)
+    await waitFor(() => expect(screen.getByRole('region', { name: 'จัดการคำขอชำระเงิน' }).getAttribute('aria-busy')).toBe('false'))
+    missing(cancel); missing('รับเงินสด')
+    read.mockReturnValue(saved('OTHER'))
+    view.rerender(panel())
+    expect(button(cancel)).toBeDefined()
+    expect(button('รับเงินสด')).toBeDefined()
+    expect(h.calls).toEqual([])
+  })
+
+  it('checks session storage again at confirmation before reserving a new command', async () => {
+    const h = harness(), read = vi.fn<() => ReturnType<typeof saved> | undefined>()
+    render(<CancelPaymentActions port={h.port} detail={detail} readPendingCash={read} refresh={vi.fn()}>{cash}</CancelPaymentActions>)
+    fireEvent.click(await screen.findByRole('button', { name: cancel }))
+    read.mockReturnValue(saved())
+    fireEvent.click(button(confirm))
+    expect(screen.getByText(warning)).toBeDefined()
+    missing(cancel); missing(confirm)
+    expect(h.calls).toEqual([])
+    expect(await createCommandJournal(h.port.factory).list(h.port.client.scope)).toEqual([])
+  })
+
+  it('permits status checks during cash recovery without authorizing replay on absence', async () => {
+    const h = await pendingPayment()
+    h.lookup.mockResolvedValueOnce(absent).mockResolvedValueOnce(accepted)
+    render(<CancelPaymentActions port={h.port} detail={detail} readPendingCash={() => saved()} refresh={h.refresh}>{cash}</CancelPaymentActions>)
+    fireEvent.click(await screen.findByRole('button', { name: check }))
+    await waitFor(() => expect(h.lookup).toHaveBeenCalledOnce())
+    await waitFor(() => expect(button(check).hasAttribute('disabled')).toBe(false))
+    missing(retry)
+    expect(await h.journal.list(h.client.scope)).toEqual([{ command: h.saved, state: 'pending' }])
+    fireEvent.click(button(check))
+    await waitFor(() => expect(h.refresh).toHaveBeenCalledOnce())
+    expect(h.execute).not.toHaveBeenCalled()
+    expect(await h.journal.list(h.client.scope)).toEqual([])
+  })
+
+  it.each(['click', 'rerender'])('revokes explicit retry permission if cash appears before %s', async mode => {
+    const h = await pendingPayment(), read = vi.fn<() => ReturnType<typeof saved> | undefined>()
+    h.lookup.mockResolvedValueOnce(absent)
+    const panel = () => <CancelPaymentActions port={h.port} detail={detail} readPendingCash={read} refresh={h.refresh}>{cash}</CancelPaymentActions>
+    const view = render(panel())
+    fireEvent.click(await screen.findByRole('button', { name: check }))
+    const replay = await screen.findByRole('button', { name: retry })
+    read.mockReturnValue(saved())
+    if (mode === 'click') fireEvent.click(replay)
+    else view.rerender(panel())
+    expect(screen.getByText(warning)).toBeDefined()
+    missing(retry)
+    read.mockReturnValue(undefined)
+    view.rerender(panel())
+    missing(retry)
+    expect(button(check)).toBeDefined()
+    expect(h.lookup).toHaveBeenCalledOnce()
+    expect(h.execute).not.toHaveBeenCalled()
+    expect(await h.journal.list(h.client.scope)).toEqual([{ command: h.saved, state: 'pending' }])
+  })
+
+  it.each(['short', 'lost', 'malformed rejection', 'rejected'])('keeps cancellation available only before cash dispatch or after a verified rejection: %s', async mode => {
+    const h = harness(), refresh = vi.fn()
+    const send = vi.fn(async () => {
+      if (mode === 'lost') throw new Error('lost')
+      return { status: 409, body: mode === 'rejected' ? { schemaVersion: 1, errorCode: 'CashSaleUnavailable' } : {} }
+    })
+    render(<CancelPaymentActions port={h.port} detail={detail} refresh={refresh}>
+      {lock => <CashSaleForm detail={detail} send={send} refresh={refresh} onCashLockChange={lock} />}
+    </CancelPaymentActions>)
+    fireEvent.change(await screen.findByLabelText('เงินสดที่รับ'), { target: { value: mode === 'short' ? '50' : '600' } })
+    fireEvent.click(button('ปิดบิลเงินสด (ทดสอบ)'))
+    await screen.findByText(mode === 'short' ? 'เงินสดที่รับต่ำกว่ายอดชำระ' : 'ยังยืนยันผลไม่ได้ ตรวจสอบสถานะก่อนทำรายการใหม่')
+    expect(send).toHaveBeenCalledTimes(mode === 'short' ? 0 : 1)
+    if (mode === 'short' || mode === 'rejected') expect(button(cancel)).toBeDefined()
+    else missing(cancel)
+    expect(h.calls).toEqual([])
+  })
 })

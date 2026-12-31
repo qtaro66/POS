@@ -74,7 +74,7 @@ function harness(action: Action) {
     return action === 'open' ? <OpenRegisteredTable port={port} refreshVersion={version} onOpened={refresh} />
       : action === 'move' ? <ChangeTable port={port} detail={detail} refresh={refresh} refreshVersion={version} />
         : action === 'close' ? <CloseEmptyTable port={port} detail={detail} refresh={refresh} />
-          : <CancelPaymentActions port={port} detail={{ ...detail, session: { ...detail.session, status: 'PaymentPending' } }} refresh={refresh}><button>รับเงินสด</button></CancelPaymentActions>
+          : <CancelPaymentActions port={port} detail={{ ...detail, session: { ...detail.session, status: 'PaymentPending' } }} refresh={refresh}>{() => <button>รับเงินสด</button>}</CancelPaymentActions>
   }
   async function confirm() {
     if (action === 'open') return find('เปิดโต๊ะ A02')
