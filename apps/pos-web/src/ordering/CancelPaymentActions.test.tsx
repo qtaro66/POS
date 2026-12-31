@@ -524,7 +524,8 @@ describe('payment cancellation review with cash recovery', () => {
     </CancelPaymentActions>)
     fireEvent.change(await screen.findByLabelText('เงินสดที่รับ'), { target: { value: mode === 'short' ? '50' : '600' } })
     fireEvent.click(button('ปิดบิลเงินสด (ทดสอบ)'))
-    await screen.findByText(mode === 'short' ? 'เงินสดที่รับต่ำกว่ายอดชำระ' : 'ยังยืนยันผลไม่ได้ ตรวจสอบสถานะก่อนทำรายการใหม่')
+    await screen.findByText(mode === 'short' ? 'เงินสดที่รับต่ำกว่ายอดชำระ'
+      : mode === 'rejected' ? 'สาขาไม่รับคำขอรับเงินสด กรุณาตรวจสอบข้อมูลโต๊ะล่าสุด' : 'ยังยืนยันผลไม่ได้ ตรวจสอบสถานะก่อนทำรายการใหม่')
     expect(send).toHaveBeenCalledTimes(mode === 'short' ? 0 : 1)
     if (mode === 'short' || mode === 'rejected') expect(button(cancel)).toBeDefined()
     else missing(cancel)

@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createOrderingClient } from '../api/orderingClient.ts'
 import { parseCashSaleResult, validateCashCommandArguments } from '../api/cashSaleContracts.ts'
-import { cashRecovery } from './CashReloadRecovery.tsx'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { CashSaleForm } from './CashSaleForm.tsx'
+import { previewDetail } from './preview.ts'
+import { CashReloadRecovery } from './CashReloadRecovery.tsx'
+import { CashDispatchBlocked, cashRecovery } from './cashRecovery.ts'
 
 const session = { serviceOrigin: 'https://branch.example.test', branchId: 'BRANCH', deviceId: 'DEVICE', employeeId: 'EMPLOYEE', deviceCredential: 'v1.test', employeeSessionToken: 'v1.test-session' }
 const scope = [session.serviceOrigin, session.branchId, session.deviceId, session.employeeId]
@@ -156,5 +160,195 @@ describe('cash response identity, arithmetic and recovery', () => {
     const body = paymentReceipt(), changed = { ...body, result: { ...body.result, [field]: field === 'tableVersion' ? 4 : 'OTHER' } }
     const h = client(changed)
     expect(await h.client.cashStep('request-payment', args[1], args[2], args[3], args[4])).toEqual({ reason: 'protocol' })
+  })
+})
+
+describe('cash retry review', () => {
+  const retry = 'ลองส่งคำขอรับเงินสดเดิมอีกครั้ง'
+  const recover = 'กู้ผลรับเงินจากคำขอเดิม'
+  const settle = 'ปิดบิลเงินสด (ทดสอบ)'
+  const rejected = 'สาขาไม่รับคำขอรับเงินสด กรุณาตรวจสอบข้อมูลโต๊ะล่าสุด'
+  const button = (name: string) => screen.getByRole('button', { name })
+  const detail = { ...previewDetail('SESSION', 'B12'), session: { ...previewDetail('SESSION', 'B12').session, tableVersion: 2 },
+    billPreviewTotals: { ...previewDetail().billPreviewTotals!, netTotal: 100 } }
+  function tender(amount: string) {
+    fireEvent.change(screen.getByLabelText('เงินสดที่รับ'), { target: { value: amount } })
+    fireEvent.click(button(settle))
+  }
+  async function saved() {
+    const send = vi.fn(async () => ({ reason: 'network' as const }))
+    const recovery = cashRecovery(sessionStorage, scope, send)
+    await recovery.submit(...args)
+    send.mockClear()
+    return { recovery, send, key: sessionStorage.key(0)! }
+  }
+  it('pins the tender and sends only the original tuple after explicit retry', async () => {
+    const send = vi.fn<ReturnType<typeof client>['client']['cashStep']>().mockResolvedValue({ reason: 'network' })
+    render(<CashSaleForm detail={detail} send={send} refresh={vi.fn()} />)
+    tender('120')
+    await screen.findByText('ยังยืนยันผลไม่ได้ ตรวจสอบสถานะก่อนทำรายการใหม่')
+    expect(screen.queryByLabelText('เงินสดที่รับ')).toBeNull()
+    expect(screen.queryByRole('button', { name: settle })).toBeNull()
+    expect(screen.getByText('เงินสดตามคำขอเดิม 120.00 บาท')).toBeDefined()
+    expect(screen.getByText('คำขอ ' + send.mock.calls[0][3])).toBeDefined()
+    expect(send).toHaveBeenCalledOnce()
+    await act(async () => fireEvent.click(button(retry)))
+    expect(send.mock.calls[1]).toEqual(send.mock.calls[0])
+    expect(send).toHaveBeenCalledTimes(2)
+  })
+
+  it('releases a verified rejection and starts a new ID with the new tender only on a fresh submit', async () => {
+    const h = client({ schemaVersion: 1, errorCode: 'CashSaleUnavailable' }, 409)
+    const recovery = cashRecovery(sessionStorage, scope, h.client.cashStep)
+    render(<CashSaleForm detail={detail} send={recovery.submit} refresh={vi.fn()} />)
+    tender('120')
+    await screen.findByText(rejected)
+    expect(screen.queryByRole('button', { name: retry })).toBeNull()
+    expect(recovery.pending()).toBeUndefined()
+    expect((screen.getByLabelText('เงินสดที่รับ') as HTMLInputElement).value).toBe('')
+    tender('130')
+    await waitFor(() => expect(h.fetch).toHaveBeenCalledTimes(2))
+    const [first, second] = h.fetch.mock.calls.map(([, init]) => JSON.parse(String(init.body)))
+    expect(second.context.requestId).not.toBe(first.context.requestId)
+    expect(second.tenderedAmount).toBe(130)
+  })
+
+  it.each(['removed', 'replaced', 'amount', 'corrupt'])('never revives a %s saved request from a stale recovery button', async change => {
+    const { recovery, key, send } = await saved()
+    render(<CashReloadRecovery recovery={recovery} refresh={vi.fn()} />)
+    const original = button(recover)
+    if (change === 'removed') sessionStorage.removeItem(key)
+    else if (change === 'corrupt') sessionStorage.setItem(key, 'invalid')
+    else {
+      const other: unknown[] = [...args]
+      if (change === 'amount') other[5] = 150
+      else other[3] = 'NEW'
+      sessionStorage.setItem(key, JSON.stringify(other))
+    }
+    const before = sessionStorage.getItem(key)
+    await act(async () => fireEvent.click(original))
+    expect(send).not.toHaveBeenCalled()
+    expect(sessionStorage.getItem(key)).toEqual(before)
+  })
+})
+
+describe('cash retry review storage boundaries', () => {
+  const recover = 'กู้ผลรับเงินจากคำขอเดิม'
+  const button = () => screen.getByRole('button', { name: recover })
+  const lost = async () => ({ reason: 'network' as const })
+  const seed = () => cashRecovery(sessionStorage, scope, lost).submit(...args)
+
+  it('rejects a duplicate dispatch while a request is in flight and releases the lock after failure', async () => {
+    let finish!: (outcome: { reason: 'network' }) => void
+    const send = vi.fn<ReturnType<typeof client>['client']['cashStep']>()
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+      .mockResolvedValueOnce({ status: 200, body: good() })
+    const recovery = cashRecovery(sessionStorage, scope, send)
+    const first = recovery.submit(...args)
+    await expect(recovery.retry(...args)).rejects.toBeInstanceOf(CashDispatchBlocked)
+    await expect(recovery.submit(...args)).rejects.toBeInstanceOf(CashDispatchBlocked)
+    expect(send).toHaveBeenCalledOnce()
+    finish({ reason: 'network' })
+    await first
+    expect(await recovery.retry(...args)).toEqual({ status: 200, body: good() })
+    await expect(recovery.retry(...args)).rejects.toBeInstanceOf(CashDispatchBlocked)
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(recovery.pending()).toBeUndefined()
+  })
+
+  it.each([1, 2, 3, 4, 5])('binds explicit replay to saved field %i without rewriting the request', async field => {
+    await seed()
+    const send = vi.fn(lost), recovery = cashRecovery(sessionStorage, scope, send)
+    const changed = recovery.pending()!
+    const other = ['complete-cash-sale', 'S2', 3, 'NEW', '2026-12-04T05:00:01Z', 125]
+    Object.assign(changed, { [field]: other[field] })
+    const write = vi.spyOn(Storage.prototype, 'setItem')
+    try {
+      await expect(recovery.retry(...changed)).rejects.toBeInstanceOf(CashDispatchBlocked)
+      expect(send).not.toHaveBeenCalled()
+      await recovery.retry(...args)
+      expect(send).toHaveBeenCalledOnce()
+      expect(write).not.toHaveBeenCalled()
+      expect(recovery.pending()).toEqual(args)
+    } finally { write.mockRestore() }
+  })
+
+  it('checks the committed tuple before transport when storage silently loses the write', async () => {
+    const send = vi.fn(lost), recovery = cashRecovery(sessionStorage, scope, send)
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {})
+    try {
+      await expect(recovery.submit(...args)).rejects.toBeInstanceOf(CashDispatchBlocked)
+      expect(send).not.toHaveBeenCalled()
+      expect(recovery.pending()).toBeUndefined()
+    } finally { write.mockRestore() }
+  })
+
+  it('leaves an existing request for another bill intact and does not offer a phantom retry', async () => {
+    await seed()
+    const send = vi.fn(lost), recovery = cashRecovery(sessionStorage, scope, send)
+    const lock = vi.fn()
+    render(<CashSaleForm detail={previewDetail('OTHER', 'B12')} send={recovery.submit} retryCash={recovery.retry} refresh={vi.fn()} onCashLockChange={lock} />)
+    fireEvent.change(screen.getByLabelText('เงินสดที่รับ'), { target: { value: '600' } })
+    fireEvent.click(screen.getByRole('button', { name: 'ปิดบิลเงินสด (ทดสอบ)' }))
+    await screen.findByText('ยังไม่ได้ส่งคำขอ กรุณาตรวจคำขอรับเงินสดล่าสุด')
+    expect(screen.queryByRole('region', { name: 'ตรวจสอบคำขอรับเงินสดเดิม' })).toBeNull()
+    expect(lock).toHaveBeenLastCalledWith(false)
+    expect(send).not.toHaveBeenCalled()
+    expect(recovery.pending()).toEqual(args)
+  })
+
+  it.each(['unmount', 'owner'])('ignores late settlement UI and refresh after %s', async change => {
+    await seed()
+    let finish!: (result: { status: number; body: unknown }) => void
+    const recovery = cashRecovery(sessionStorage, scope, () => new Promise(resolve => { finish = resolve }))
+    const refresh = vi.fn()
+    const view = render(<CashReloadRecovery recovery={recovery} refresh={refresh} />)
+    fireEvent.click(button())
+    if (change === 'owner') {
+      const other = cashRecovery(sessionStorage, [...scope.slice(0, 3), 'OTHER'], lost)
+      view.rerender(<CashReloadRecovery recovery={other} refresh={refresh} />)
+    } else view.unmount()
+    await act(async () => finish({ status: 200, body: good() }))
+    expect(screen.queryByText(/TEST-001/)).toBeNull()
+    expect(refresh).not.toHaveBeenCalled()
+    expect(recovery.pending()).toBeUndefined()
+  })
+
+  it('keeps the previous receipt separate from a replacement request on the same client', async () => {
+    await seed()
+    const h = client(good()), recovery = cashRecovery(sessionStorage, scope, h.client.cashStep)
+    const refresh = vi.fn(), panel = () => <CashReloadRecovery recovery={recovery} refresh={refresh} />
+    const view = render(panel())
+    fireEvent.click(button())
+    await screen.findByText(/TEST-001/)
+    await cashRecovery(sessionStorage, scope, lost).submit(args[0], args[1], args[2], 'NEXT', args[4], 150)
+    view.rerender(panel())
+    expect(screen.getByText('คำขอ NEXT')).toBeDefined()
+    expect(screen.getByText('เงินสดตามคำขอเดิม 150.00 บาท')).toBeDefined()
+    expect(screen.queryByText(/TEST-001/)).toBeNull()
+    expect(h.fetch).toHaveBeenCalledOnce()
+  })
+
+  it.each([0, 0.29])('displays the original tender to two places for %s', async amount => {
+    const recovery = cashRecovery(sessionStorage, scope, lost)
+    await recovery.submit(args[0], args[1], args[2], args[3], args[4], amount)
+    render(<CashReloadRecovery recovery={recovery} refresh={vi.fn()} />)
+    expect(screen.getByText('เงินสดตามคำขอเดิม ' + amount.toFixed(2) + ' บาท')).toBeDefined()
+  })
+
+  it.each([200, 409])('preserves verified %i after a failed table refresh', async status => {
+    await seed()
+    const h = client(status === 200 ? good() : { schemaVersion: 1, errorCode: 'CashSaleUnavailable' }, status)
+    const recovery = cashRecovery(sessionStorage, scope, h.client.cashStep)
+    render(<CashReloadRecovery recovery={recovery} refresh={() => { throw new Error('refresh') }} />)
+    expect(screen.getByText('เงินสดตามคำขอเดิม 120.00 บาท')).toBeDefined()
+    expect(screen.getByText('บิล SESSION · รุ่น 2')).toBeDefined()
+    expect(screen.getByText('คำขอ REQUEST')).toBeDefined()
+    expect(h.fetch).not.toHaveBeenCalled()
+    fireEvent.click(button())
+    await screen.findByText('อ่านข้อมูลโต๊ะล่าสุดไม่ได้ กรุณารีเฟรชข้อมูล')
+    expect(screen.getByText(status === 200 ? /TEST-001/ : /สาขาไม่รับคำขอรับเงินสด/)).toBeDefined()
+    expect(screen.queryByRole('button', { name: recover })).toBeNull()
+    expect(recovery.pending()).toBeUndefined()
   })
 })

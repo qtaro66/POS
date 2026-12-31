@@ -1,4 +1,4 @@
-import { cashRecovery } from './ordering/CashReloadRecovery.tsx'
+import { cashRecovery } from './ordering/cashRecovery.ts'
 import { useEffect, useState, type FormEvent } from 'react'
 import App from './App.tsx'
 import { createOrderingClient } from './api/orderingClient.ts'

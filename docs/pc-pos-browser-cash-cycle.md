@@ -96,6 +96,13 @@ pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeCashRecovery.ps1
 drops the request before Branch receives it. The expected shift differences
 are 0, -10, and +10 respectively for Balanced, Short, and Over.
 
+LostResponse checks that the tender field is replaced by a review of
+the saved amount, session, version and request ID. Explicit retry sends the
+same original body while the second terminal attempts settlement. The losing
+terminal shows the confirmed rejection, no retry and a blank tender field.
+The reload cases verify the same review after sign-in and no additional cash
+POST before explicit recovery. A replacement employee sees no saved details.
+
 EmployeeIsolation and EmployeeIsolationUnsent verify that switching employees hides the pending cash recovery action and that the original employee can recover the original cash request after a dropped response or a request that never reached Branch.
 
 ### Cash-cycle acceptance coverage
