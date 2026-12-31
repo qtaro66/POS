@@ -73,7 +73,7 @@ public static partial class CashHistoryEndpoints
 
     private static CashHistoryQuery ReadQuery(IQueryCollection values)
     {
-        var allowed = new HashSet<string>(["businessDate", "receiptNumber", "tableSessionId", "paymentMethod", "status", "limit", "cursor", "tableId", "orderBatchId", "employeeId", "storeSessionId", "shiftId", "allDates"], StringComparer.Ordinal);
+        var allowed = new HashSet<string>(["businessDate", "receiptNumber", "tableSessionId", "paymentMethod", "status", "limit", "cursor", "tableId", "orderBatchId", "employeeId", "storeSessionId", "shiftId", "allDates", "receiptOutcome"], StringComparer.Ordinal);
         if (values.Any(pair => !allowed.Contains(pair.Key) || pair.Value.Count != 1 || string.IsNullOrEmpty(pair.Value[0])))
         {
             throw new ArgumentException("Invalid cash history query.");
@@ -93,12 +93,12 @@ public static partial class CashHistoryEndpoints
             (session is not null && !Identifier(session)) || (table is not null && !Identifier(table)) ||
             new[] { Optional("employeeId"), Optional("storeSessionId"), Optional("shiftId") }.Any(id => id is not null && !Identifier(id)) ||
             (batch is not null && !Identifier(batch)) || method is not ("All" or "Cash") ||
-            status is not ("All" or "Completed") ||
+            status is not ("All" or "Completed") || Optional("receiptOutcome") is not (null or "Failed" or "Simulated" or "Unrecorded") ||
             (Optional("limit") is { } text && (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out limit) || limit is < 1 or > 50)))
         {
             throw new ArgumentException("Invalid cash history query.");
         }
-        return new(date, receipt, session, method, status, limit, Optional("cursor"), table, batch, Optional("employeeId"), Optional("storeSessionId"), Optional("shiftId"), Optional("allDates") == "true");
+        return new(date, receipt, session, method, status, limit, Optional("cursor"), table, batch, Optional("employeeId"), Optional("storeSessionId"), Optional("shiftId"), Optional("allDates") == "true", Optional("receiptOutcome"));
     }
 
     private static CashHistoryEventQuery ReadEventQuery(IQueryCollection values)

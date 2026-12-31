@@ -9,7 +9,7 @@ import { CashHistoryProductionOrders } from './CashHistoryProductionOrders.tsx'
 import { CashHistoryEvents } from './CashHistoryEvents.tsx'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { OrderingReadClient } from '../ordering/readController.ts'
-import type { CashHistoryBill, CashHistoryDetail, CashHistoryDiscount, CashHistoryItem, CashHistoryPage, CashHistoryQuery } from '../api/cashHistoryContracts.ts'
+import type { CashHistoryBill, CashHistoryDetail, CashHistoryDiscount, CashHistoryItem, CashHistoryPage, CashHistoryQuery, ReceiptOutcome } from '../api/cashHistoryContracts.ts'
 import './CashHistoryWorkspace.css'
 
 type Port = Pick<OrderingReadClient, 'cancelledTransferPrint' | 'cancelledTransferPrintAttempts' | 'cancelledTransferCopies' | 'cancelledTransferCopyAttempts' | 'cancelledBillPrintEvidence' | 'cancelledBillPrintAttempts' | 'cancelledBillOrders' | 'cancelledBillOrderDetail' | 'tableChangeCopies' | 'tableChangeCopyAttempts' | 'tableChangePrint' | 'tableChangePrintAttempts' | 'tableChangeHistory' | 'cancelledBillTransfers' | 'cancelledBillDraftPrices' | 'cancelledBillAdjustments' | 'cancelledBillEvents' | 'cancelledBills' | 'cancelledBillDetail' | 'kitchenReprintScope' | 'kitchenReprint' | 'kitchenReprintStatus' | 'cashHistory' | 'cashHistoryDetail' | 'cashTransferCopies' | 'cashTransferCopyAttempts' | 'cashTransferPrint' | 'cashTransferPrintAttempts' | 'cashTransfers' | 'cashPriceHistory' | 'cashHistoryEvents' | 'cashHistoryProductionOrders' | 'cashHistoryProductionOrderDetail' | 'cashHistoryShiftContext' | 'cashHistoryReceiptEvidence' | 'cashHistoryReceiptPreview' | 'cashHistoryPrintEvidence' | 'cashHistoryPrintAttempts' | 'cashHistoryKitchenReprints' | 'cashHistoryKitchenReprintAttempts'>
@@ -81,6 +81,10 @@ function Detail({ item, read, tableChangeCopiesRead, tableChangeCopyAttemptsRead
     </>}
   </section>
 }
+const outcomes: Record<ReceiptOutcome, string> = {
+  Simulated: 'จำลองสำเร็จ', Failed: 'จำลองไม่สำเร็จ', Unrecorded: 'ยังไม่มีผลจำลอง',
+}
+
 function Results({ port, query }: { port: Port; query: CashHistoryQuery }) {
   const read = port.cashHistory
   const [snapshot, setSnapshot] = useState<{ owner: typeof read; page: CashHistoryPage | null } | null>(null)
@@ -116,6 +120,7 @@ function Results({ port, query }: { port: Port; query: CashHistoryQuery }) {
       <section aria-label="เงื่อนไขผลการค้นหาที่แสดง" data-testid="cash-history-applied-search">
         <h4>เงื่อนไขผลการค้นหาที่แสดง</h4>
         <p>{page.criteria ? 'สาขายืนยันเงื่อนไขการค้นหานี้แล้ว' : 'ยังไม่มีข้อมูลยืนยันเงื่อนไขการค้นหาจากสาขา'}</p>
+        {query.receiptOutcome && <p>ผลจำลองใบเสร็จเมื่อเริ่มค้นหา · {outcomes[query.receiptOutcome]} · เปิดรายละเอียดเพื่อดูผลล่าสุด การจำลองไม่ยืนยันการพิมพ์จริง</p>}
         {query.allDates && <p>ขอบเขตวันธุรกิจ: ทุกวันที่บันทึกในสาขา</p>}
         <p>{query.allDates ? 'วันอ้างอิงเริ่มอ่านจากสาขา' : 'วันธุรกิจ'} {page.businessDate} · {query.businessDate === undefined ? 'วันเริ่มค้นหาจากสาขา' : 'วันที่ระบุในการค้นหา'} · เริ่มอ่านเมื่อ <Time value={page.asOf} /></p>
         <p>{query.allDates ? 'หน้าถัดไปยังค้นทุกวันด้วยเงื่อนไขเดิม' : 'หน้าถัดไปใช้วันธุรกิจและเงื่อนไขเดิม'} แต่แต่ละหน้าอาจอ่านคนละเวลา</p>
@@ -148,13 +153,15 @@ function Workspace({ port }: { port: Port }) {
   const [day, setDay] = useState(''), [receipt, setReceipt] = useState(''), [table, setTable] = useState('')
   const [employee, setEmployee] = useState(''), [store, setStore] = useState(''), [shift, setShift] = useState('')
   const [recordedTable, setRecordedTable] = useState(''), [batch, setBatch] = useState('')
+  const [outcome, setOutcome] = useState<ReceiptOutcome | 'All'>('All')
   const [method, setMethod] = useState<'All' | 'Cash'>('All'), [status, setStatus] = useState<'All' | 'Completed'>('All')
   const [query, setQuery] = useState<CashHistoryQuery>({ limit: 20 }), [revision, setRevision] = useState(0)
   const draft: CashHistoryQuery = { limit: 20, paymentMethod: method, status,
+    ...(outcome === 'All' ? {} : { receiptOutcome: outcome }),
     ...(dateMode === 'All' ? { allDates: true } : dateMode === 'Date' ? { businessDate: day } : {}), ...(receipt.trim() ? { receiptNumber: receipt.trim() } : {}), ...(table.trim() ? { tableSessionId: table.trim() } : {}),
     ...(employee.trim() ? { employeeId: employee.trim() } : {}), ...(store.trim() ? { storeSessionId: store.trim() } : {}), ...(shift.trim() ? { shiftId: shift.trim() } : {}),
     ...(recordedTable.trim() ? { tableId: recordedTable.trim() } : {}), ...(batch.trim() ? { orderBatchId: batch.trim() } : {}) }
-  const dirty = (['allDates', 'businessDate', 'receiptNumber', 'tableSessionId', 'tableId', 'orderBatchId', 'employeeId', 'storeSessionId', 'shiftId', 'paymentMethod', 'status'] as const)
+  const dirty = (['allDates', 'businessDate', 'receiptNumber', 'tableSessionId', 'tableId', 'orderBatchId', 'employeeId', 'storeSessionId', 'shiftId', 'paymentMethod', 'status', 'receiptOutcome'] as const)
     .some(key => (draft[key] ?? (key === 'paymentMethod' || key === 'status' ? 'All' : '')) !==
       (query[key] ?? (key === 'paymentMethod' || key === 'status' ? 'All' : '')))
   function apply(event: FormEvent) {
@@ -176,7 +183,11 @@ function Workspace({ port }: { port: Port }) {
       <label>รหัสกะเดิม<input value={shift} maxLength={256} onChange={event => setShift(event.target.value)} /></label>
       <label>ช่องทางชำระ<select value={method} onChange={event => setMethod(event.target.value as 'All' | 'Cash')}><option value="All">ทั้งหมดที่รองรับ</option><option value="Cash">เงินสด</option></select></label>
       <label>สถานะธุรกรรม<select value={status} onChange={event => setStatus(event.target.value as 'All' | 'Completed')}><option value="All">ทั้งหมดที่รองรับ</option><option value="Completed">ชำระสำเร็จ</option></select></label>
-      <button type="submit">ค้นหาธุรกรรม</button><button type="button" onClick={() => { setDateMode('Today'); setEmployee(''); setStore(''); setShift(''); setDay(''); setReceipt(''); setTable(''); setRecordedTable(''); setBatch(''); setMethod('All'); setStatus('All'); setQuery({ limit: 20 }); setRevision(value => value + 1) }}>ล้างตัวกรองธุรกรรม</button>
+      <label>ผลจำลองใบเสร็จ<select value={outcome} onChange={event => setOutcome(event.target.value as ReceiptOutcome | 'All')}>
+        <option value="All">ทั้งหมด</option>
+        {Object.entries(outcomes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select></label>
+      <button type="submit">ค้นหาธุรกรรม</button><button type="button" onClick={() => { setDateMode('Today'); setEmployee(''); setStore(''); setShift(''); setDay(''); setReceipt(''); setTable(''); setRecordedTable(''); setBatch(''); setMethod('All'); setStatus('All'); setOutcome('All'); setQuery({ limit: 20 }); setRevision(value => value + 1) }}>ล้างตัวกรองธุรกรรม</button>
     </form>
     {dirty && <p role="status">ยังไม่ได้ใช้ตัวกรองที่แก้ไข กดค้นหาธุรกรรมเพื่อเปลี่ยนผลลัพธ์ การอ่านประวัติใหม่ยังใช้เงื่อนไขเดิม</p>}
     <Results key={JSON.stringify([source.revision, query, revision])} port={port} query={query} />

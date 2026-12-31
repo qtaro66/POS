@@ -2,7 +2,8 @@ import { isClosingReportDate } from './closingReportWorkspaceContracts.ts'
 import { isUtcTimestamp } from './printAttentionContracts.ts'
 import type { StoreBillTotals } from './storeLifecycleContracts.ts'
 
-export interface CashHistoryQuery { allDates?: true; employeeId?: string; storeSessionId?: string; shiftId?: string; businessDate?: string; receiptNumber?: string; tableSessionId?: string; tableId?: string; orderBatchId?: string; paymentMethod?: 'All' | 'Cash'; status?: 'All' | 'Completed'; limit?: number; cursor?: string }
+export type ReceiptOutcome = 'Simulated' | 'Failed' | 'Unrecorded'
+export interface CashHistoryQuery { receiptOutcome?: ReceiptOutcome; allDates?: true; employeeId?: string; storeSessionId?: string; shiftId?: string; businessDate?: string; receiptNumber?: string; tableSessionId?: string; tableId?: string; orderBatchId?: string; paymentMethod?: 'All' | 'Cash'; status?: 'All' | 'Completed'; limit?: number; cursor?: string }
 export interface CashHistoryItem {
   requestId: string; tableSessionId: string; receiptNumber: string; businessDate: string; storeSessionId: string; shiftId: string
   employeeId: string; deviceId: string; capturedAt: string; paymentMethod: 'Cash'; status: 'Completed'
@@ -11,6 +12,7 @@ export interface CashHistoryItem {
 }
 export interface CashHistoryCriteria {
   allDates?: true
+  receiptOutcome?: ReceiptOutcome
   employeeId?: string; storeSessionId?: string; shiftId?: string
   businessDate: string | null; receiptNumber: string | null; tableSessionId: string | null; tableId: string | null; orderBatchId: string | null
   paymentMethod: 'All' | 'Cash'; status: 'All' | 'Completed'; limit: number
@@ -30,7 +32,7 @@ const amount = (value: unknown): value is number => typeof value === 'number' &&
 const equalAmount = (left: number, right: number) => Math.abs(left - right) <= 0.0000001
 function invalid(): never { throw new Error('Invalid cash history response.') }
 export function validateCashHistoryQuery(query: CashHistoryQuery): void {
-  if (!object(query) || Object.keys(query).some(key => !['businessDate', 'receiptNumber', 'tableSessionId', 'tableId', 'orderBatchId', 'paymentMethod', 'status', 'limit', 'cursor', 'employeeId', 'storeSessionId', 'shiftId', 'allDates'].includes(key)) ||
+  if (!object(query) || Object.keys(query).some(key => !['businessDate', 'receiptNumber', 'tableSessionId', 'tableId', 'orderBatchId', 'paymentMethod', 'status', 'limit', 'cursor', 'employeeId', 'storeSessionId', 'shiftId', 'allDates', 'receiptOutcome'].includes(key)) ||
     (query.allDates !== undefined && query.allDates !== true) || (query.allDates === true && query.businessDate !== undefined) ||
     (query.businessDate !== undefined && !isClosingReportDate(query.businessDate)) ||
     (query.receiptNumber !== undefined && !text(query.receiptNumber, 128)) ||
@@ -38,6 +40,7 @@ export function validateCashHistoryQuery(query: CashHistoryQuery): void {
     (query.tableId !== undefined && !text(query.tableId)) || (query.orderBatchId !== undefined && !text(query.orderBatchId)) ||
     (['employeeId', 'storeSessionId', 'shiftId'] as const).some(key => query[key] !== undefined && !text(query[key])) ||
     (query.paymentMethod !== undefined && query.paymentMethod !== 'All' && query.paymentMethod !== 'Cash') ||
+    (query.receiptOutcome !== undefined && query.receiptOutcome !== 'Simulated' && query.receiptOutcome !== 'Failed' && query.receiptOutcome !== 'Unrecorded') ||
     (query.status !== undefined && query.status !== 'All' && query.status !== 'Completed') ||
     (query.limit !== undefined && (typeof query.limit !== 'number' || !Number.isSafeInteger(query.limit) || query.limit < 1 || query.limit > 50)) ||
     (query.cursor !== undefined && !cursor(query.cursor))) invalid()
@@ -72,16 +75,20 @@ export function parseCashHistoryPage(value: unknown, branchId: string, query: Ca
   const expected: CashHistoryCriteria = { businessDate: query.businessDate ?? null, receiptNumber: query.receiptNumber ?? null,
     tableSessionId: query.tableSessionId ?? null, tableId: query.tableId ?? null, orderBatchId: query.orderBatchId ?? null,
     paymentMethod: query.paymentMethod ?? 'All', status: query.status ?? 'All', limit: query.limit ?? 20, ...(query.allDates === true ? { allDates: true } : {}),
-    ...Object.fromEntries((['employeeId', 'storeSessionId', 'shiftId'] as const).filter(key => query[key] !== undefined).map(key => [key, query[key]])) }
+    ...Object.fromEntries((['employeeId', 'storeSessionId', 'shiftId', 'receiptOutcome'] as const).filter(key => query[key] !== undefined).map(key => [key, query[key]])) }
   const hasCriteria = Object.prototype.hasOwnProperty.call(value, 'criteria')
-  const filtered = expected.allDates === true || expected.businessDate !== null || expected.receiptNumber !== null || expected.tableSessionId !== null ||
+  const filtered = expected.receiptOutcome !== undefined || expected.allDates === true || expected.businessDate !== null || expected.receiptNumber !== null || expected.tableSessionId !== null ||
     expected.employeeId !== undefined || expected.storeSessionId !== undefined || expected.shiftId !== undefined || expected.tableId !== null || expected.orderBatchId !== null || expected.paymentMethod !== 'All' || expected.status !== 'All'
   if (hasCriteria) {
     const actual = value.criteria
     if (!object(actual) || Object.keys(actual).length !== Object.keys(expected).length ||
       (Object.keys(expected) as (keyof CashHistoryCriteria)[]).some(key => !Object.prototype.hasOwnProperty.call(actual, key) || actual[key] !== expected[key])) invalid()
   } else if (filtered) invalid()
-  const items = value.items.map(parseCashHistoryItem)
+  // The outcome belongs to this search snapshot. Detail identity remains the captured sale.
+  const items = value.items.map(row => {
+    if (!object(row) || row.receiptOutcome !== query.receiptOutcome) invalid()
+    return parseCashHistoryItem(row)
+  })
   if (new Set(items.map(item => item.requestId)).size !== items.length || items.some(item => (query.allDates !== true && item.businessDate !== value.businessDate) ||
     (query.employeeId !== undefined && item.employeeId !== query.employeeId) ||
     (query.storeSessionId !== undefined && item.storeSessionId !== query.storeSessionId) || (query.shiftId !== undefined && item.shiftId !== query.shiftId) ||
