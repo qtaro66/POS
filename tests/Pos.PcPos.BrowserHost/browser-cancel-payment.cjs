@@ -447,17 +447,33 @@ async function run(dist, scenario) {
       const recovered = page.waitForResponse(value => value.url().endsWith('/tables/complete-cash-sale'))
       await button('กู้ผลรับเงินจากคำขอเดิม').click()
       response = await recovered
-      await page.getByText(/ใบเสร็จทดสอบ .*เงินทอน 50/).waitFor()
       check(cashPosts.length, 2); check(cashPosts[1], cashPosts[0])
-      check(await page.evaluate(() => Object.keys(sessionStorage).some(key => key.startsWith('pos-pending-cash:'))), false)
     }
     check(response.status(), 200)
-    if (!cashFaultCase) {
-      await page.getByText(/ใบเสร็จทดสอบ .*เงินทอน 50/).waitFor()
-      check(await button('ยกเลิกคำขอชำระเงิน').count(), 0)
-      check(await button('จำลองพิมพ์สำเร็จ').count(), 1)
-    }
     const sale = await response.json()
+    result.Phase = 'cash-completion'
+    const overlay = page.getByRole('status', { name: 'เงินทอนจากการรับเงินสด' })
+    await overlay.getByText('50.00 บาท', { exact: true }).waitFor()
+    check(await overlay.getByText('ใบเสร็จ ' + sale.receiptNumber, { exact: true }).count(), 1)
+    // Response headers can arrive before the validated receipt retires the saved command.
+    if (cashFaultCase) check(await page.evaluate(() => Object.keys(sessionStorage).some(key => key.startsWith('pos-pending-cash:'))), false)
+    check(await overlay.getByText(cashFaultCase ? /กู้ผลรับเงินสด/ : /โต๊ะ A01/).count(), 1)
+    check(await overlay.getByRole('button').count(), 0)
+    check(await overlay.evaluate(el => getComputedStyle(el).pointerEvents), 'none')
+    check(await button('ยกเลิกคำขอชำระเงิน').count(), 0)
+    check(await button('จำลองพิมพ์สำเร็จ').count(), 1)
+    await button('เปิดโต๊ะ Browser table A01').waitFor()
+    if (scenario === 'Flow') {
+      await overlay.waitFor({ state: 'detached' })
+      await button('จำลองพิมพ์ล้มเหลว').click()
+      await page.getByText('พิมพ์ใบเสร็จไม่สำเร็จ', { exact: true }).waitFor()
+      await button('สถานะระบบ').click()
+      const issues = page.getByRole('region', { name: 'ใบเสร็จที่ต้องตรวจสอบ' })
+      check((await issues.innerText()).includes(sale.receiptNumber), true)
+      await button('โต๊ะ').click()
+      await page.getByText('พิมพ์ใบเสร็จไม่สำเร็จ', { exact: true }).waitFor()
+      check(cashPosts.length, 1)
+    }
     check(sale.appliedAmount, 200); check(sale.changeAmount, 50)
     check(rows('bill_preview_snapshots').length, expectedPreviews)
     check(rows('cash_sales').length, 1)

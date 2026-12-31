@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { isCashSaleRejection, type CashCommandArguments } from '../api/cashSaleContracts.ts'
+import type { CashCompleted } from './cashCompletion.ts'
 import { CashDispatchBlocked, type cashRecovery } from './cashRecovery.ts'
 
 const money = new Intl.NumberFormat('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -12,7 +13,7 @@ export function CashRequestSummary({ args }: { args: CashCommandArguments }) {
   </section>
 }
 
-type Props = { recovery: ReturnType<typeof cashRecovery>; refresh: () => void }
+type Props = { recovery: ReturnType<typeof cashRecovery>; refresh: () => void; onCompleted?: CashCompleted }
 
 export function CashReloadRecovery(props: Props) {
   const [owner, setOwner] = useState({ recovery: props.recovery, revision: 0 })
@@ -20,7 +21,7 @@ export function CashReloadRecovery(props: Props) {
   return <RecoveryPanel key={owner.revision} {...props} />
 }
 
-function RecoveryPanel({ recovery, refresh }: Props) {
+function RecoveryPanel({ recovery, refresh, onCompleted }: Props) {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [attempt, setAttempt] = useState<CashCommandArguments>()
@@ -48,6 +49,7 @@ function RecoveryPanel({ recovery, refresh }: Props) {
       const result = await recovery.retry(...args)
       if (!active.current) return
       if ('status' in result && result.status === 200) {
+        if (onCompleted) { onCompleted(args, result.body); return }
         const receipt = result.body as { receiptNumber: string; changeAmount: number }
         setMessage('ใบเสร็จทดสอบ ' + receipt.receiptNumber + ' · เงินทอน ' + receipt.changeAmount)
       } else if ('status' in result && result.status === 409 && isCashSaleRejection(result.body)) {

@@ -68,3 +68,33 @@ The local tests cover storage races, failed persistence, stale UI, owner
 replacement and receipt retention. See the [cash cycle](../pc-pos-browser-cash-cycle.md)
 for the Edge evidence. This change does not alter the Branch API, financial
 calculations, authorizations or hardware integration. D21.3 Payment applies.
+
+## D18.7 floor return and change for the single cash simulation
+
+Both the table form and explicit cash recovery report a verified cash result
+to the authenticated workspace. Revalidate the command, owner, version, amounts
+and receipt before leaving payment. Clear the paid selection before awaiting
+the floor reload. A late acknowledgement cannot displace a different selected
+table. A failed floor read cannot erase the receipt or reopen payment.
+
+Display the committed change, including zero, in a non-modal floor overlay.
+Use the result directly. The original table is shown on direct completion.
+Recovery uses the original receipt reference because the saved tuple has
+no physical table label. The read-only overlay has no countdown or action,
+does not take focus and ignores pointer events. The simulation DTO has no
+server commit timestamp. The ten-second window starts at local verification
+of the successful acknowledgement, including an explicitly recovered result.
+Changing pages or receiving a print response does not restart it.
+
+The receipt simulation controls belong to the latest receipt on the floor.
+There is no automatic print request or retry. A failed or unknown result
+updates a visible matching overlay and leaves a receipt-specific warning on
+the floor after expiry and in System. Older late failures remain associated
+with the older receipt. The warning list lives in memory for this signed-in
+workspace. Replacing the client retires the timer and messages. A print
+failure never changes the sale. Branch remains the durable record.
+
+This covers simulated single cash payments only. Receipt-job monitoring after
+a new login, live devices, non-cash and split settlement require separate
+evidence. The bottom-right layout is provisional pending physical display
+acceptance. See [browser evidence](../pc-pos-browser-cash-cycle.md).

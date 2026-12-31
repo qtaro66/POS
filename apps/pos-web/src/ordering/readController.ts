@@ -60,6 +60,7 @@ export function createOrderingReadController(client: OrderingReadClient) {
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } },
     refresh() { active = true; return loadTables(state.selectedSessionId) },
     refreshAfterAction() { return loadTables(state.selectedSessionId) },
+    returnToFloor() { return loadTables(null) },
     openSession(sessionId: string) { return loadTables(sessionId) },
     isActive: () => active, selectSession,
     cancel() { active = false; tablesEpoch++; tablesAbort?.abort(); cancelDetail() },
