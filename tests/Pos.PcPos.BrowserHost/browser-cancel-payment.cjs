@@ -448,13 +448,15 @@ async function run(dist, scenario) {
       await button('กู้ผลรับเงินจากคำขอเดิม').click()
       response = await recovered
       check(cashPosts.length, 2); check(cashPosts[1], cashPosts[0])
-      check(await page.evaluate(() => Object.keys(sessionStorage).some(key => key.startsWith('pos-pending-cash:'))), false)
     }
     check(response.status(), 200)
     const sale = await response.json()
+    result.Phase = 'cash-completion'
     const overlay = page.getByRole('status', { name: 'เงินทอนจากการรับเงินสด' })
     await overlay.getByText('50.00 บาท', { exact: true }).waitFor()
     check(await overlay.getByText('ใบเสร็จ ' + sale.receiptNumber, { exact: true }).count(), 1)
+    // Response headers can arrive before the validated receipt retires the saved command.
+    if (cashFaultCase) check(await page.evaluate(() => Object.keys(sessionStorage).some(key => key.startsWith('pos-pending-cash:'))), false)
     check(await overlay.getByText(cashFaultCase ? /กู้ผลรับเงินสด/ : /โต๊ะ A01/).count(), 1)
     check(await overlay.getByRole('button').count(), 0)
     check(await overlay.evaluate(el => getComputedStyle(el).pointerEvents), 'none')
