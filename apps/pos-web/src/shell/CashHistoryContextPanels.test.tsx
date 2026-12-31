@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { CashHistoryContextPanels } from './CashHistoryContextPanels.tsx'
 import { CashHistoryWorkspace } from './CashHistoryWorkspace.tsx'
-import { parseCashHistoryShiftContext, parseCashHistoryReceiptEvidence, type CashHistoryShiftContext, type CashHistoryReceiptEvidence } from '../api/cashHistoryContextContracts.ts'
+import { parseCashHistoryShiftContext, parseCashHistoryReceiptEvidence, parseCashHistoryReceiptPreview, type CashHistoryReceiptPreview, type CashHistoryShiftContext, type CashHistoryReceiptEvidence } from '../api/cashHistoryContextContracts.ts'
 import { cashItem, cashPage, cashDetail } from '../api/cashHistoryTestFixtures.ts'
 import type { QueryResult } from '../api/orderingClient.ts'
 
@@ -135,4 +135,128 @@ it('rejects mismatched evidence before display and represents client HTTP failur
   expect(await client.cashHistoryReceiptEvidence(item.requestId)).toEqual({ kind: 'notFound' })
   expect(await client.cashHistoryShiftContext(item.requestId)).toEqual({ kind: 'unavailable', reason: 'http', httpStatus: 403 })
   expect(await client.cashHistoryShiftContext(item.requestId)).toEqual({ kind: 'unavailable', reason: 'protocol' })
+})
+
+const preview = (): CashHistoryReceiptPreview => ({
+  ...subject, receiptNumber: item.receiptNumber, queuedAt: item.capturedAt, capturedPrintStatus: 'QueuedForSimulation',
+  source: 'CapturedBill', text: '  <b>Example</b>\r\n100.00 บาท',
+})
+const previewReader = () => vi.fn(async (_id: string, _signal?: AbortSignal): Promise<QueryResult<CashHistoryReceiptPreview>> => ok(preview()))
+const previewButton = () => screen.getByRole('button', { name: 'ดูตัวอย่างใบเสร็จ' })
+const openPreview = async () => fireEvent.click(await screen.findByRole('button', { name: 'ดูตัวอย่างใบเสร็จ' }))
+const previewText = 'ข้อความตัวอย่างใบเสร็จ'
+const previewError = 'ยังอ่านตัวอย่างใบเสร็จไม่ได้ ผลจำลองยังคงเดิม'
+
+it.each(['absent', 'failed'])('loads only on demand and preserves the %s outcome when closed', async state => {
+  const lookup = previewReader()
+  const read = receiptReader().mockResolvedValue(ok({ ...receipt(), simulation: state === 'failed' ? { status: 'Failed', text: null } : null }))
+  render(<CashHistoryContextPanels {...panels} shiftRead={undefined} receiptRead={read} previewRead={lookup} />)
+  const outcome = state === 'failed' ? 'ผลจำลองที่บันทึก: จำลองไม่สำเร็จ' : 'ยังไม่มีผลจำลองใบเสร็จที่บันทึกไว้'
+  await screen.findByText(outcome)
+  expect(lookup).not.toHaveBeenCalled()
+  await openPreview()
+  const text = await screen.findByLabelText(previewText)
+  expect(text.textContent).toBe(preview().text)
+  expect(text.childElementCount).toBe(0)
+  expect(lookup).toHaveBeenCalledExactlyOnceWith(item.requestId, expect.any(AbortSignal))
+  expect(screen.getByText(outcome)).toBeDefined()
+  fireEvent.click(screen.getByRole('button', { name: 'ปิดตัวอย่างใบเสร็จ' }))
+  expect(screen.queryByLabelText(previewText)).toBeNull()
+  expect(screen.getByText(outcome)).toBeDefined()
+  expect(read).toHaveBeenCalledOnce()
+})
+
+it('does not offer another preview for recorded success or invalid receipt evidence', async () => {
+  const read = receiptReader().mockResolvedValueOnce(ok({ ...receipt(), simulation: { status: 'Simulated', text: 'RECORDED' } }))
+    .mockResolvedValueOnce(ok({ ...receipt(), receiptNumber: 'OTHER' }))
+  const lookup = previewReader()
+  render(<CashHistoryContextPanels {...panels} shiftRead={undefined} receiptRead={read} previewRead={lookup} />)
+  await screen.findByText('RECORDED')
+  expect(screen.queryByText('ดูตัวอย่างใบเสร็จ')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'อ่านหลักฐานใบเสร็จใหม่' }))
+  await screen.findByText(/ยังอ่านหลักฐานใบเสร็จไม่ได้/)
+  expect(screen.queryByText('ดูตัวอย่างใบเสร็จ')).toBeNull()
+  expect(lookup).not.toHaveBeenCalled()
+})
+
+it.each([
+  { branchId: 'OTHER' }, { cashRequestId: 'OTHER' }, { tableSessionId: 'OTHER' }, { receiptNumber: 'OTHER' },
+  { queuedAt: '2001-01-02T03:04:05Z' }, { capturedPrintStatus: 'Printed' }, { source: 'Printed' }, { simulation: null },
+  { text: '' }, { text: 'unsafe\u001b' }, { text: 'ก'.repeat(43691) },
+])('rejects an unsafe or unrelated preview %#', patch => {
+  expect(() => parseCashHistoryReceiptPreview({ ...preview(), ...patch }, 'branch', item.requestId, item)).toThrow()
+})
+
+it('allows explicit retry after receipt mismatch and labels the stored source', async () => {
+  const lookup = previewReader().mockResolvedValueOnce(ok({ ...preview(), receiptNumber: 'OTHER', text: 'FOREIGN' }))
+    .mockResolvedValueOnce(ok({ ...preview(), source: 'RecordedSimulation' }))
+  render(<CashHistoryContextPanels {...panels} shiftRead={undefined} receiptRead={receiptReader()} previewRead={lookup} />)
+  await openPreview()
+  await screen.findByText(previewError)
+  expect(screen.queryByText('FOREIGN')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'อ่านตัวอย่างใบเสร็จใหม่' }))
+  await screen.findByText('จากข้อความจำลองที่สาขาบันทึกไว้')
+  expect(screen.getByLabelText(previewText).textContent).toBe(preview().text)
+  expect(lookup).toHaveBeenCalledTimes(2)
+})
+
+it.each(['close', 'refresh', 'switch', 'lock'])('discards a late preview on %s', async action => {
+  let finish!: (v: QueryResult<CashHistoryReceiptPreview>) => void
+  const lookup = previewReader().mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+  const props = { ...panels, shiftRead: undefined, receiptRead: receiptReader(), previewRead: lookup }
+  const view = render(<CashHistoryContextPanels {...props} />)
+  await openPreview()
+  await screen.findByText('กำลังอ่านตัวอย่างใบเสร็จ')
+  if (action === 'lock') view.unmount()
+  else if (action === 'switch') view.rerender(<CashHistoryContextPanels {...props} item={{ ...item, requestId: 'OTHER' }} />)
+  else fireEvent.click(screen.getByRole('button', { name: action === 'close' ? 'ปิดตัวอย่างใบเสร็จ' : 'อ่านหลักฐานใบเสร็จใหม่' }))
+  expect(lookup.mock.calls[0][1]?.aborted).toBe(true)
+  await act(async () => finish(ok(preview())))
+  expect(screen.queryByLabelText(previewText)).toBeNull()
+  expect(lookup).toHaveBeenCalledOnce()
+})
+
+it('bounds a stalled preview and keeps the receipt alert available', async () => {
+  const lookup = previewReader().mockImplementationOnce(() => new Promise(() => {}))
+  render(<CashHistoryContextPanels {...panels} shiftRead={undefined} receiptRead={receiptReader()} previewRead={lookup} />)
+  await screen.findByText('ยังไม่มีผลจำลองใบเสร็จที่บันทึกไว้')
+  vi.useFakeTimers()
+  try {
+    fireEvent.click(previewButton())
+    await act(async () => vi.advanceTimersByTimeAsync(10000))
+    expect(lookup.mock.calls[0][1]?.aborted).toBe(true)
+    expect(screen.getByText(previewError)).toBeDefined()
+    expect(screen.getByText('ยังไม่มีผลจำลองใบเสร็จที่บันทึกไว้')).toBeDefined()
+    expect(lookup).toHaveBeenCalledOnce()
+  } finally { vi.useRealTimers() }
+})
+
+it('uses a scoped no-store GET and rejects invalid identifiers and unrelated preview responses', async () => {
+  const { createOrderingClient } = await import('../api/orderingClient.ts')
+  const requests: Array<{ url: string; init: RequestInit }> = [], id = 'CASH /:1'
+  const client = createOrderingClient({ serviceOrigin: 'https://branch.example.test', branchId: 'branch', deviceId: 'test-device', employeeId: 'test-employee', deviceCredential: 'v1.test', employeeSessionToken: 'v1.test' }, { fetch: async (url, init) => {
+    requests.push({ url: String(url), init })
+    return new Response(JSON.stringify({ ...preview(), cashRequestId: requests.length === 1 ? id : 'OTHER' }), { status: 200, headers: { 'content-type': 'application/json' } })
+  } })
+  expect((await client.cashHistoryReceiptPreview(id)).kind).toBe('ok')
+  expect(requests[0].url).toBe('https://branch.example.test/api/v1/ordering/transaction-history/cash-sales/CASH%20%2F%3A1/receipt-preview')
+  expect(requests[0].init).toMatchObject({ method: 'GET', cache: 'no-store', redirect: 'error' })
+  expect(requests[0].init.body).toBeUndefined()
+  expect(await client.cashHistoryReceiptPreview(id)).toEqual({ kind: 'unavailable', reason: 'protocol' })
+  expect(await client.cashHistoryReceiptPreview(' bad')).toEqual({ kind: 'unavailable', reason: 'protocol' })
+  expect(requests).toHaveLength(2)
+})
+
+it.each(['missing', 'unavailable', 'offline'])('keeps a %s preview failure local to the open preview', async reason => {
+  const lookup = previewReader()
+  if (reason === 'offline') lookup.mockRejectedValueOnce(new Error('offline'))
+  else lookup.mockResolvedValueOnce(reason === 'missing' ? { kind: 'notFound' } : { kind: 'unavailable', reason: 'http', httpStatus: 503 })
+  const read = receiptReader().mockResolvedValue(ok({ ...receipt(), simulation: { status: 'Failed', text: null } }))
+  render(<CashHistoryContextPanels {...panels} shiftRead={undefined} receiptRead={read} previewRead={lookup} />)
+  await openPreview()
+  await screen.findByText(previewError)
+  expect(screen.getByText('ผลจำลองที่บันทึก: จำลองไม่สำเร็จ')).toBeDefined()
+  expect(screen.queryByLabelText(previewText)).toBeNull()
+  expect(lookup).toHaveBeenCalledOnce()
+  expect(read).toHaveBeenCalledOnce()
 })

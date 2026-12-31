@@ -89,6 +89,23 @@ cashier display name. Do not substitute live configuration or internal
 identifiers. Physical receipts, other tenders, copies and printer layout
 remain outside this simulation.
 
+### On-demand receipt preview in transaction history (D18.8)
+
+The PC shows the saved text directly after a successful simulation. For an
+absent or failed simulation it offers an explicit preview beside the original
+outcome. The preview uses the separate read-only cash history route, which is
+available even when test cash commands are disabled. It labels the source
+returned by Branch and keeps the last receipt observation visible. Refresh
+the evidence to check for a newer observation.
+
+The client binds the response to the authenticated branch, cash request,
+table session, receipt number, original queue time and captured print status.
+A failed or mismatched read affects only the preview and can be retried by
+hand. The ten-second read deadline, closing the preview, refreshing receipt
+evidence, changing selection and locking the workspace retire pending reads.
+The UI renders plain text. It offers no simulation, copy or print command
+through this view.
+
 ## POS behavior and validation
 
 Each panel loads, refreshes and fails independently. Changes to reader, captured

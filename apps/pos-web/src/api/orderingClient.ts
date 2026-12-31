@@ -36,7 +36,7 @@ import { parseTransferHistory, validateTransferHistoryQuery, type TransferHistor
 import { parseTransferItemDetails, validateTransferDetailsEntry } from './transferItemDetailsContracts.ts'
 import type { TransferHistoryEntry } from './transferItemsHistoryContracts.ts'
 import { validateCashHistoryPrintQuery, parseCashHistoryPrintEvidence, parseCashHistoryPrintAttempts, type CashHistoryPrintQuery, type CashHistoryPrintEvidence, type CashHistoryPrintAttemptsPage } from './cashHistoryPrintContracts.ts'
-import { parseCashHistoryShiftContext, parseCashHistoryReceiptEvidence, type CashHistoryShiftContext, type CashHistoryReceiptEvidence } from './cashHistoryContextContracts.ts'
+import { parseCashHistoryShiftContext, parseCashHistoryReceiptEvidence, parseCashHistoryReceiptPreview, type CashHistoryReceiptPreview, type CashHistoryShiftContext, type CashHistoryReceiptEvidence } from './cashHistoryContextContracts.ts'
 import { captureCashHistoryProductionQuery, isProductionSnapshotId, parseCashHistoryProductionPage, parseCashHistoryProductionDetail, type CashHistoryProductionQuery, type CashHistoryProductionPage, type CashHistoryProductionDetail } from './cashHistoryProductionContracts.ts'
 import { validateCashHistoryEventQuery, parseCashHistoryEventPage, type CashHistoryEventQuery, type CashHistoryEventPage } from './cashHistoryEventContracts.ts'
 import { isCashHistoryId, validateCashHistoryQuery, parseCashHistoryPage, parseCashHistoryDetail, type CashHistoryQuery, type CashHistoryPage, type CashHistoryDetail } from './cashHistoryContracts.ts'
@@ -963,6 +963,15 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
       if (result.status === 404) return { kind: 'notFound' }
       if (result.status !== 200) return { kind: 'unavailable', reason: 'http', httpStatus: result.status }
       try { return { kind: 'ok', value: parseCashHistoryReceiptEvidence(result.body, session.branchId, requestId) } }
+      catch { return { kind: 'unavailable', reason: 'protocol' } }
+    },
+    async cashHistoryReceiptPreview(requestId: string, signal?: AbortSignal): Promise<QueryResult<CashHistoryReceiptPreview>> {
+      if (!isCashHistoryId(requestId)) return { kind: 'unavailable', reason: 'protocol' }
+      const result = await request('/transaction-history/cash-sales/' + encodeURIComponent(requestId) + '/receipt-preview', 'GET', undefined, signal)
+      if ('reason' in result) return { kind: 'unavailable', reason: result.reason }
+      if (result.status === 404) return { kind: 'notFound' }
+      if (result.status !== 200) return { kind: 'unavailable', reason: 'http', httpStatus: result.status }
+      try { return { kind: 'ok', value: parseCashHistoryReceiptPreview(result.body, session.branchId, requestId) } }
       catch { return { kind: 'unavailable', reason: 'protocol' } }
     },
     async cashHistoryProductionOrders(requestId: string, query: CashHistoryProductionQuery = {}, signal?: AbortSignal): Promise<QueryResult<CashHistoryProductionPage>> {

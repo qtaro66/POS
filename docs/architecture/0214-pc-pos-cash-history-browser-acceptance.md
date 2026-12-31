@@ -30,6 +30,18 @@ changes. A successful simulated receipt and a failed result remain distinct from
 original kitchen print evidence. More than twenty attempts exercise actual
 continuation instead of fabricating a future multi-job source.
 
+## Receipt preview checks
+
+Flow opens and closes the preview on the failed receipt. It compares the
+displayed text with the authenticated GET response and checks the captured
+item and total. The successful receipt already displays recorded text.
+Reload and BranchRestart repeat the preview check. SourceFailure substitutes
+a mismatched cash request, verifies isolation and retries the read before
+refreshing the evidence. StaleRead releases a delayed preview after selecting
+another receipt. The database fingerprint includes the original simulation
+rows and the runner rejects ordering writes, external requests and missing
+no-store headers.
+
 ## Browser case matrix
 
 | Case | Boundary exercised |
