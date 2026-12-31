@@ -142,10 +142,10 @@ export function SentOrdersWorkspace({ client, branchLabel, preview, onLock, reco
       {!preview && ordering && <CancelPaymentActions key={reportScope + ':' + detail.session.tableSessionId}
         port={ordering} detail={detail} readPendingCash={client.cashRecovery?.pending} refresh={() => { void controller.refresh(); void freshness.refresh() }}>
         {onCashLockChange => client.cashStep && detail.billPreviewTotals && <CashSaleForm key={detail.session.tableSessionId} onCashLockChange={onCashLockChange}
-          detail={detail} send={client.cashRecovery?.submit ?? client.cashStep} simulateReceipt={client.simulateReceipt} refresh={() => { void controller.refresh(); void freshness.refresh() }} />}
+          detail={detail} send={client.cashRecovery?.submit ?? client.cashStep} retryCash={client.cashRecovery?.retry} simulateReceipt={client.simulateReceipt} refresh={() => { void controller.refresh(); void freshness.refresh() }} />}
       </CancelPaymentActions>}
       {!preview && !ordering && client.cashStep && detail.billPreviewTotals && <CashSaleForm key={detail.session.tableSessionId}
-        detail={detail} send={client.cashRecovery?.submit ?? client.cashStep} simulateReceipt={client.simulateReceipt} refresh={() => { void controller.refresh(); void freshness.refresh() }} />}
+        detail={detail} send={client.cashRecovery?.submit ?? client.cashStep} retryCash={client.cashRecovery?.retry} simulateReceipt={client.simulateReceipt} refresh={() => { void controller.refresh(); void freshness.refresh() }} />}
       <Totals detail={detail} compact={inSession} /></>}
   </section>
   return <PcPosShell leaveTables={leaveTables} reportScopeKey={reportScope} branchLabel={branchLabel} preview={preview} onLock={onLock}

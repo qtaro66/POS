@@ -36,3 +36,35 @@ Node database access remains read-only; response injection never writes SQLite.
 
 No schema, backend wire contract, permission, dependencies or physical transport
 changes. D21.3 requires explicit approval before merge for payment/security.
+
+## Cash retry review on PC POS
+
+D04.1, D04.5 and D18.2 preserve the current authenticated operator and
+distinguish cash tendered from the amount applied and the change. A lost
+response can mean the sale has already committed. The original tender is
+shown as request evidence, never as a confirmed sale. The same form used to
+allow editing the amount even though retry sent the previous amount.
+
+The form now replaces the editable tender with the original amount, bill
+session, version and request ID. Explicit replay keeps the original timestamp
+and all other arguments. Reload shows the same evidence for the signed-in
+owner. No automatic POST is triggered. RequestPayment keeps its existing
+contract and handling.
+
+The recovery client checks the initial write before sending, serializes cash
+attempts within that client and compares the displayed command with the full
+saved tuple immediately before a retry. A stale action cannot recreate a
+removed request or overwrite a replacement. The existing storage key and
+six fields are unchanged. Separate tabs and terminals still rely on Branch
+idempotence and payment state checks.
+
+Only a validated receipt or the exact CashSaleUnavailable rejection retires
+the matching record. An uncertain response retains the request. A known
+rejection clears the tender for a fresh manual submission with a new ID.
+A failed table refresh does not change an observed recovery result. A retired
+recovery view cannot show its result or refresh the next operator's table.
+
+The local tests cover storage races, failed persistence, stale UI, owner
+replacement and receipt retention. See the [cash cycle](../pc-pos-browser-cash-cycle.md)
+for the Edge evidence. This change does not alter the Branch API, financial
+calculations, authorizations or hardware integration. D21.3 Payment applies.

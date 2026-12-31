@@ -1,16 +1,19 @@
 import { useRef, useState, type FormEvent } from 'react'
-import { isCashSaleRejection } from '../api/cashSaleContracts.ts'
+import { CashDispatchBlocked } from './cashRecovery.ts'
+import { isCashSaleRejection, validateCashCommandArguments } from '../api/cashSaleContracts.ts'
+import { CashRequestSummary } from './CashReloadRecovery.tsx'
 import type { SessionDetail } from '../api/orderingContracts.ts'
 import type { OrderingReadClient } from './readController.ts'
 
-export function CashSaleForm({ detail, send, refresh, simulateReceipt, onCashLockChange }: {
+export function CashSaleForm({ detail, send, retryCash, refresh, simulateReceipt, onCashLockChange }: {
   detail: SessionDetail
   send: NonNullable<OrderingReadClient['cashStep']>
+  retryCash?: NonNullable<OrderingReadClient['cashStep']>
   refresh: () => void
   onCashLockChange?: (locked: boolean) => void
   simulateReceipt?: OrderingReadClient['simulateReceipt']
 }) {
-  const pending = useRef<Parameters<typeof send> | undefined>(undefined)
+  const [pending, setPending] = useState<Parameters<typeof send>>()
   const lock = useRef(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
@@ -21,25 +24,35 @@ export function CashSaleForm({ detail, send, refresh, simulateReceipt, onCashLoc
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (lock.current) return
+    if (lock.current || receiptNumber) return
     lock.current = true
     setBusy(true)
     try {
-      const tendered = payment ? Number(new FormData(event.currentTarget).get('cash')) : undefined
+      const tendered = payment && !pending ? Number(new FormData(event.currentTarget).get('cash')) : undefined
       const due = detail.billPreviewTotals?.netTotal
-      if (!pending.current && tendered !== undefined && due !== undefined && tendered < due) {
+      if (tendered !== undefined && due !== undefined && tendered < due) {
         setMessage('เงินสดที่รับต่ำกว่ายอดชำระ')
         return
       }
-      const args = pending.current ?? [payment ? 'complete-cash-sale' : 'request-payment',
+      const args: Parameters<typeof send> = pending ?? [payment ? 'complete-cash-sale' : 'request-payment',
         detail.session.tableSessionId, detail.session.tableVersion, crypto.randomUUID(), new Date().toISOString(), tendered]
-      pending.current = args
+      if (payment && !pending) {
+        try { validateCashCommandArguments(args) }
+        catch { setMessage('กรุณาตรวจสอบจำนวนเงินสดที่รับ'); return }
+      }
+      setPending(args)
+      setMessage('')
       if (payment) onCashLockChange?.(true)
-      const result = await send(...args)
-      // Keep the receipt or unresolved attempt visible. Only a verified rejection releases this visit.
-      if (payment && 'status' in result && result.status === 409 && isCashSaleRejection(result.body)) onCashLockChange?.(false)
+      const dispatch = payment && pending ? retryCash ?? send : send
+      const result = await dispatch(...args)
+      if (payment && 'status' in result && result.status === 409 && isCashSaleRejection(result.body)) {
+        setPending(undefined)
+        onCashLockChange?.(false)
+        setMessage('สาขาไม่รับคำขอรับเงินสด กรุณาตรวจสอบข้อมูลโต๊ะล่าสุด')
+        return
+      }
       if ('status' in result && result.status === 200) {
-        pending.current = undefined
+        setPending(undefined)
         if (payment) {
           const receipt = result.body as { receiptNumber?: string; changeAmount?: number }
           setReceiptNumber(receipt.receiptNumber)
@@ -48,8 +61,14 @@ export function CashSaleForm({ detail, send, refresh, simulateReceipt, onCashLoc
       } else {
         setMessage('ยังยืนยันผลไม่ได้ ตรวจสอบสถานะก่อนทำรายการใหม่')
       }
-    } catch {
-      setMessage('ยังยืนยันผลไม่ได้ ตรวจสอบสถานะก่อนทำรายการใหม่')
+    } catch (error) {
+      if (error instanceof CashDispatchBlocked) {
+        if (!pending) {
+          setPending(undefined)
+          onCashLockChange?.(false)
+        }
+        setMessage('ยังไม่ได้ส่งคำขอ กรุณาตรวจคำขอรับเงินสดล่าสุด')
+      } else setMessage('ยังยืนยันผลไม่ได้ ตรวจสอบสถานะก่อนทำรายการใหม่')
     } finally {
       lock.current = false
       setBusy(false)
@@ -70,8 +89,9 @@ export function CashSaleForm({ detail, send, refresh, simulateReceipt, onCashLoc
   }
 
   return <form onSubmit={event => { void submit(event) }}>
-    {payment && !receiptNumber && <label>เงินสดที่รับ<input name="cash" type="number" min={0} step="0.01" required disabled={busy} /></label>}
-    {!receiptNumber && <button type="submit" disabled={busy}>{payment ? 'ปิดบิลเงินสด (ทดสอบ)' : 'ขอชำระเงิน'}</button>}
+    {payment && pending && !busy && <CashRequestSummary args={pending} />}
+    {payment && !pending && !receiptNumber && <label>เงินสดที่รับ<input name="cash" type="number" min={0} step="0.01" required disabled={busy} /></label>}
+    {!receiptNumber && <button type="submit" disabled={busy}>{payment && pending && !busy ? 'ลองส่งคำขอรับเงินสดเดิมอีกครั้ง' : payment ? 'ปิดบิลเงินสด (ทดสอบ)' : 'ขอชำระเงิน'}</button>}
     {receiptNumber && simulateReceipt && !printResult && <>
       <button type="button" disabled={busy} onClick={() => { void simulate(false) }}>จำลองพิมพ์สำเร็จ</button>
       <button type="button" disabled={busy} onClick={() => { void simulate(true) }}>จำลองพิมพ์ล้มเหลว</button>

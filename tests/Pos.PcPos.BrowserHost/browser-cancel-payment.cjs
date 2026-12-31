@@ -432,9 +432,17 @@ async function run(dist, scenario) {
       const originalArgs = JSON.parse(saved), originalBody = JSON.parse(cashPosts[0])
       check(originalArgs.slice(1, 5), [originalBody.context.tableSessionId, originalBody.expectedVersion, originalBody.context.requestId, originalBody.context.clientCreatedAt])
       check(originalArgs[5], 250)
+      const review = page.getByRole('region', { name: 'ตรวจสอบคำขอรับเงินสดเดิม', exact: true })
+      const checkSavedTender = async () => {
+        check(await review.getByText('เงินสดตามคำขอเดิม 250.00 บาท', { exact: true }).count(), 1)
+        check(await review.getByText('คำขอ ' + originalArgs[3], { exact: true }).count(), 1)
+        check(await page.getByLabel('เงินสดที่รับ').count(), 0)
+      }
+      await checkSavedTender()
       await page.unroute('**/tables/complete-cash-sale')
       await page.reload(); await signIn(fixture.pin)
       await button('กู้ผลรับเงินจากคำขอเดิม').waitFor()
+      await checkSavedTender()
       check(cashPosts.length, 1)
       const recovered = page.waitForResponse(value => value.url().endsWith('/tables/complete-cash-sale'))
       await button('กู้ผลรับเงินจากคำขอเดิม').click()

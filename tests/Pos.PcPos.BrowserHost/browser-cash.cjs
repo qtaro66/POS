@@ -742,6 +742,19 @@ async function run() {
       await button(page, 'ปิดบิลเงินสด (ทดสอบ)').click()
       await page.getByText('ยังยืนยันผลไม่ได้ ตรวจสอบสถานะก่อนทำรายการใหม่', { exact: true }).waitFor()
       assert.equal(lostResponse?.status, unsent ? undefined : 200)
+      const retryLabel = 'ลองส่งคำขอรับเงินสดเดิมอีกครั้ง'
+      const review = page.getByRole('region', { name: 'ตรวจสอบคำขอรับเงินสดเดิม', exact: true })
+      async function verifyTender() {
+        const original = lostResponse.request
+        await review.getByText('เงินสดตามคำขอเดิม ' + tender.toFixed(2) + ' บาท', { exact: true }).waitFor()
+        assert.equal(await review.getByText('คำขอ ' + original.context.requestId, { exact: true }).count(), 1)
+        assert.equal(await review.getByText('บิล ' + original.context.tableSessionId + ' · รุ่น ' + original.expectedVersion, { exact: true }).count(), 1)
+        assert.equal(await page.getByLabel('เงินสดที่รับ').count(), 0)
+        assert.equal(await button(page, 'ปิดบิลเงินสด (ทดสอบ)').count(), 0)
+        assert.equal(cashRequests, 1)
+      }
+      await verifyTender()
+      assert.equal(await button(page, retryLabel).count(), 1)
       await page.unroute('**' + cashPath, drop)
       if (recoveryMode !== 'LostResponse') {
         host.kill()
@@ -760,6 +773,7 @@ async function run() {
           if (unsent) await page.getByRole('button', { name: /A01.*รอชำระ/ }).waitFor()
           else await page.getByText('ไม่มีโต๊ะที่เปิดอยู่', { exact: true }).waitFor()
           assert.equal(await button(page, 'กู้ผลรับเงินจากคำขอเดิม').count(), 0)
+          assert.equal(await review.count(), 0)
           assert.equal(cashRequests, 1)
           await page.reload()
           await page.getByLabel('PIN', { exact: true }).fill(pin)
@@ -778,6 +792,7 @@ async function run() {
           assert.equal(await page.getByLabel('เงินสดที่รับ').count(), 0)
           assert.equal(cashRequests, 1)
         }
+        await verifyTender()
         const retry = page.waitForResponse(reply => reply.url().endsWith(cashPath))
         await button(page, 'กู้ผลรับเงินจากคำขอเดิม').click()
         const reply = await retry
@@ -801,10 +816,9 @@ async function run() {
         console.log('PC POS Edge cash acceptance (' + recoveryMode + '): PASS')
         return
       }
-      await page.getByLabel('เงินสดที่รับ').fill(String(tender + 1))
       replies = await Promise.all(racers.map(async devicePage => {
         const response = devicePage.waitForResponse(reply => reply.url().endsWith(cashPath))
-        await button(devicePage, 'ปิดบิลเงินสด (ทดสอบ)').click()
+        await button(devicePage, devicePage === page ? retryLabel : 'ปิดบิลเงินสด (ทดสอบ)').click()
         return response
       }))
       assert.deepEqual(replies.map(reply => reply.status()), [200, 409])
@@ -836,7 +850,9 @@ async function run() {
     const originalSale = await winningReply.json()
     const cashier = racers[winningIndex]
     const rejected = racers[1 - winningIndex]
-    await rejected.getByText('ยังยืนยันผลไม่ได้ ตรวจสอบสถานะก่อนทำรายการใหม่', { exact: true }).waitFor()
+    await rejected.getByText('สาขาไม่รับคำขอรับเงินสด กรุณาตรวจสอบข้อมูลโต๊ะล่าสุด', { exact: true }).waitFor()
+    assert.equal(await button(rejected, 'ลองส่งคำขอรับเงินสดเดิมอีกครั้ง').count(), 0)
+    assert.equal(await rejected.getByLabel('เงินสดที่รับ').inputValue(), '')
     await cashier.getByText(new RegExp('ใบเสร็จทดสอบ .*เงินทอน ' + (tender - 200) + '$')).waitFor()
     if (scenario === 'Short') {
       await button(cashier, 'จำลองพิมพ์ล้มเหลว').click()

@@ -1,5 +1,5 @@
 import { systemRead } from '../shell/systemReadDeadline.ts'
-import type { cashRecovery } from './CashReloadRecovery.tsx'
+import type { cashRecovery } from './cashRecovery.ts'
 import type { createOrderingClient } from '../api/orderingClient.ts'
 import type { ActiveTables, SessionDetail } from '../api/orderingContracts.ts'
 
