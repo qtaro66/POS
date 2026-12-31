@@ -6,9 +6,9 @@ const money = new Intl.NumberFormat('th-TH', { minimumFractionDigits: 2, maximum
 const failure = { failed: 'พิมพ์ใบเสร็จไม่สำเร็จ', unknown: 'ยังยืนยันผลพิมพ์ใบเสร็จไม่ได้' }
 
 export function CashCompletionView({ source, system = false }: { source: ReturnType<typeof createCashCompletion>; system?: boolean }) {
-  const { latest, issues } = useSyncExternalStore(source.subscribe, source.getSnapshot)
+  const { latest, issues, confirmedReceipt } = useSyncExternalStore(source.subscribe, source.getSnapshot)
   const sale = latest?.sale
-  const visibleIssues = issues.filter(issue => system || !latest?.showingChange || issue.receipt !== sale?.receiptNumber)
+  const visibleIssues = issues.filter(issue => system || (issue.status === 'unknown' && source.canCheckReceipt) || !latest?.showingChange || issue.receipt !== sale?.receiptNumber)
   const problem = latest?.print === 'failed' || latest?.print === 'unknown' ? failure[latest.print] : undefined
   return <>
     {!system && latest && sale && <>
@@ -32,8 +32,17 @@ export function CashCompletionView({ source, system = false }: { source: ReturnT
         {latest.print === 'failed' && <span>จำลองพิมพ์ล้มเหลว · บิลปิดแล้ว</span>}
       </section>
     </>}
+    {confirmedReceipt && <p className="cash-read-confirmation" role="status">สาขาบันทึกผลจำลองสำเร็จ · ใบเสร็จ {confirmedReceipt}</p>}
     {visibleIssues.length > 0 && <section className="cash-print-issues" aria-label="ใบเสร็จที่ต้องตรวจสอบ">
-      {visibleIssues.map(issue => <p role="alert" key={issue.receipt}><strong>{failure[issue.status]}</strong> · ใบเสร็จ {issue.receipt} · บิลปิดแล้ว</p>)}
+      {visibleIssues.map(issue => <div className="cash-print-issue" key={issue.requestId}>
+        <p role="alert"><strong>{failure[issue.status]}</strong> · ใบเสร็จ {issue.receipt} · บิลปิดแล้ว</p>
+        {issue.status === 'unknown' && source.canCheckReceipt && <>
+          <button type="button" disabled={issue.lookup === 'checking'} aria-label={'ตรวจผลจำลองใบเสร็จ ' + issue.receipt}
+            onClick={() => { void source.checkReceipt(issue.requestId) }}>ตรวจผลจำลองใบเสร็จ</button>
+          {issue.lookup && <span role="status">{issue.lookup === 'checking' ? 'กำลังตรวจผลจำลอง'
+            : issue.lookup === 'missing' ? 'ยังไม่มีผลจำลองที่บันทึกไว้' : 'ยังอ่านผลจำลองที่ตรงกับใบเสร็จนี้ไม่ได้'}</span>}
+        </>}
+      </div>)}
     </section>}
   </>
 }

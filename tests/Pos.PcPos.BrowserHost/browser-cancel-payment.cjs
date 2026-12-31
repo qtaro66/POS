@@ -474,6 +474,61 @@ async function run(dist, scenario) {
       await page.getByText('พิมพ์ใบเสร็จไม่สำเร็จ', { exact: true }).waitFor()
       check(cashPosts.length, 1)
     }
+    if (scenario === 'CashMalformed200' || scenario === 'CashMalformed409') {
+      result.Phase = 'receipt-outcome-recovery'
+      const failPrint = scenario === 'CashMalformed409'
+      const requestId = JSON.parse(cashPosts[0]).context.requestId
+      const evidencePath = '/transaction-history/cash-sales/' + encodeURIComponent(requestId) + '/receipt-evidence'
+      const commands = [], reads = []
+      page.on('request', request => {
+        if (request.method() === 'POST' && request.url().startsWith(origin + '/api/v1/ordering/')) commands.push(new URL(request.url()).pathname)
+        if (request.url().endsWith('/receipt-evidence')) reads.push([request.method(), new URL(request.url()).pathname])
+      })
+      // Lose the reply only after Branch has persisted the simulation.
+      await page.route('**/receipts/*/simulate', async route => {
+        const original = await route.fetch()
+        check(original.status(), 200)
+        await route.abort()
+      })
+      await button(failPrint ? 'จำลองพิมพ์ล้มเหลว' : 'จำลองพิมพ์สำเร็จ').click()
+      const review = button('ตรวจผลจำลองใบเสร็จ ' + sale.receiptNumber)
+      await review.waitFor()
+      const before = rows('test_receipt_simulation_results')
+      check(before.length, 1)
+      check(before[0].receipt_number, sale.receiptNumber)
+      check(before[0].status, failPrint ? 'Failed' : 'Simulated')
+      check(reads.length, 0)
+      if (failPrint) await button('สถานะระบบ').click()
+      const evidence = '**/cash-sales/*/receipt-evidence'
+      await page.route(evidence, async route => {
+        const original = await route.fetch()
+        await route.fulfill({ response: original, json: { ...await original.json(), receiptNumber: 'WRONG' } })
+      }, { times: 1 })
+      await review.click()
+      await page.getByText('ยังอ่านผลจำลองที่ตรงกับใบเสร็จนี้ไม่ได้', { exact: true }).waitFor()
+      check(await review.isEnabled(), true)
+      await review.click()
+      const confirmed = page.getByText('สาขาบันทึกผลจำลองสำเร็จ · ใบเสร็จ ' + sale.receiptNumber, { exact: true })
+      if (failPrint) {
+        await page.getByText('พิมพ์ใบเสร็จไม่สำเร็จ', { exact: true }).waitFor()
+        await button('โต๊ะ').click()
+        await page.getByText('จำลองพิมพ์ล้มเหลว · บิลปิดแล้ว', { exact: true }).waitFor()
+      } else {
+        await confirmed.waitFor()
+        check(await page.locator('.cash-completed pre').textContent(), before[0].content)
+        await button('สถานะระบบ').click()
+        await confirmed.waitFor()
+        await button('โต๊ะ').click()
+      }
+      check(await review.count(), 0)
+      check(await button('จำลองพิมพ์สำเร็จ').count(), 0)
+      check(await button('จำลองพิมพ์ล้มเหลว').count(), 0)
+      const read = ['GET', '/api/v1/ordering' + evidencePath]
+      check(reads, [read, read])
+      check(commands, ['/api/v1/ordering/test-cash-cycle/receipts/' + encodeURIComponent(sale.receiptNumber) + '/simulate'])
+      check(rows('test_receipt_simulation_results'), before)
+      check(cashPosts.length, 2)
+    }
     check(sale.appliedAmount, 200); check(sale.changeAmount, 50)
     check(rows('bill_preview_snapshots').length, expectedPreviews)
     check(rows('cash_sales').length, 1)

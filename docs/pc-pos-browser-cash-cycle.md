@@ -117,6 +117,24 @@ MultiSale case checks each new receipt and amount. The UI suite additionally
 checks the 10-second boundary, operator isolation, rapid subsequent sales,
 stale results, uncertain print responses and floor refresh failure.
 
+### Checking a lost receipt simulation reply
+
+Run the two focused cases from the repository root in PowerShell.
+
+```powershell
+& ./tests/Pos.PcPos.BrowserHost/Test-EdgeCancelPayment.ps1 -Cases CashMalformed200,CashMalformed409
+```
+
+Both cases recover the original cash sale, then lose the simulation reply
+after Branch records it. The first manual evidence read returns a different
+receipt number and must leave the warning actionable. The next read confirms
+the original simulated text from Tables (CashMalformed200) or a recorded
+failure from System (CashMalformed409). Check the result across both pages,
+the two GET paths, one simulation POST, unchanged Branch record, no further
+cash submission, no print attempt and no drawer event. UI tests cover absent
+evidence, timeout, employee replacement and an older read completing after
+a new sale.
+
 ### Cash-cycle acceptance coverage
 
 The runner covers seven single-shift modes across three closing cash outcomes and all nine pairs of ShiftHandoff outcomes.
