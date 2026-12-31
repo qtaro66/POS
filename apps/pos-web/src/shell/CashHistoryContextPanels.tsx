@@ -2,7 +2,7 @@ import { historyRead } from './historyRead.ts'
 import { useEffect, useState } from 'react'
 import type { QueryResult } from '../api/orderingClient.ts'
 import type { CashHistoryItem } from '../api/cashHistoryContracts.ts'
-import { parseCashHistoryShiftContext, parseCashHistoryReceiptEvidence } from '../api/cashHistoryContextContracts.ts'
+import { parseCashHistoryShiftContext, parseCashHistoryReceiptEvidence, parseCashHistoryReceiptPreview } from '../api/cashHistoryContextContracts.ts'
 import type { OrderingReadClient } from '../ordering/readController.ts'
 
 const dates = new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok' })
@@ -38,18 +38,44 @@ function Shift({ read, branchId, item }: { read: OrderingReadClient['cashHistory
     </>}
   </section>
 }
-function Receipt({ read, branchId, item }: { read: OrderingReadClient['cashHistoryReceiptEvidence']; branchId: string; item: CashHistoryItem }) {
+type PreviewProps = { read: NonNullable<OrderingReadClient['cashHistoryReceiptPreview']>; branchId: string; item: CashHistoryItem }
+function PreviewText({ read, branchId, item }: PreviewProps) {
+  const { current, refresh } = useEvidence(read, branchId, item, parseCashHistoryReceiptPreview)
+  if (!current) return <p role="status">กำลังอ่านตัวอย่างใบเสร็จ</p>
+  if (!current.value) return <>
+    <p role="alert">ยังอ่านตัวอย่างใบเสร็จไม่ได้ ผลจำลองยังคงเดิม</p>
+    <button type="button" onClick={refresh}>อ่านตัวอย่างใบเสร็จใหม่</button>
+  </>
+  const preview = current.value
+  return <section aria-label="ตัวอย่างใบเสร็จเงินสด">
+    <h5>ตัวอย่างใบเสร็จ {preview.receiptNumber}</h5>
+    <p>{preview.source === 'CapturedBill' ? 'จากข้อมูลบิลที่บันทึกตอนขาย' : 'จากข้อความจำลองที่สาขาบันทึกไว้'}</p>
+    <pre className="cash-history-recorded-text" aria-label="ข้อความตัวอย่างใบเสร็จ">{preview.text}</pre>
+  </section>
+}
+function ReceiptPreview(props: PreviewProps) {
+  const [opened, setOpened] = useState<PreviewProps>()
+  const visible = opened?.read === props.read && opened.branchId === props.branchId && opened.item === props.item
+  return <>
+    <button type="button" aria-expanded={visible} onClick={() => setOpened(visible ? undefined : props)}>
+      {visible ? 'ปิดตัวอย่างใบเสร็จ' : 'ดูตัวอย่างใบเสร็จ'}
+    </button>
+    {visible && <PreviewText {...props} />}
+  </>
+}
+function Receipt({ read, previewRead, branchId, item }: { read: OrderingReadClient['cashHistoryReceiptEvidence']; previewRead?: OrderingReadClient['cashHistoryReceiptPreview']; branchId: string; item: CashHistoryItem }) {
   const { current, refresh } = useEvidence(read, branchId, item, parseCashHistoryReceiptEvidence)
   return <section aria-label="หลักฐานผลจำลองใบเสร็จ"><h4>ผลจำลองใบเสร็จที่บันทึกไว้</h4>
     {!read ? <p>ยังไม่เชื่อมต่อหลักฐานใบเสร็จจากบริการสาขารุ่นนี้</p> : <><button type="button" onClick={refresh}>อ่านหลักฐานใบเสร็จใหม่</button>
       {!current ? <p role="status">กำลังอ่านหลักฐานใบเสร็จ</p> : !current.value ? <p role="alert">ยังอ่านหลักฐานใบเสร็จไม่ได้ ยอดชำระที่บันทึกยังคงเดิม</p> : <>
         <p>ใบเสร็จ {current.value.receiptNumber} · บันทึกรอจำลองเมื่อ <Time value={current.value.queuedAt} /></p>
         {current.value.simulation === null ? <p>ยังไม่มีผลจำลองใบเสร็จที่บันทึกไว้</p> : current.value.simulation.status === 'Failed' ? <p>ผลจำลองที่บันทึก: จำลองไม่สำเร็จ</p> : <><p>ผลจำลองที่บันทึก: จำลองสำเร็จ</p><pre className="cash-history-recorded-text" aria-label="ข้อความใบเสร็จจำลองเดิม">{current.value.simulation.text}</pre></>}
+        {previewRead && current.value.simulation?.status !== 'Simulated' && <ReceiptPreview read={previewRead} branchId={branchId} item={item} />}
       </>}
       <p>ผลจำลองไม่ใช่หลักฐานว่าพิมพ์จริงสำเร็จ การเปิดดูไม่สร้างหรือส่งงานพิมพ์และไม่เปิดลิ้นชักเงิน</p>
     </>}
   </section>
 }
-export function CashHistoryContextPanels({ shiftRead, receiptRead, branchId, item }: { shiftRead: OrderingReadClient['cashHistoryShiftContext']; receiptRead: OrderingReadClient['cashHistoryReceiptEvidence']; branchId: string; item: CashHistoryItem }) {
-  return <><Shift read={shiftRead} branchId={branchId} item={item} /><Receipt read={receiptRead} branchId={branchId} item={item} /></>
+export function CashHistoryContextPanels({ shiftRead, receiptRead, previewRead, branchId, item }: { previewRead?: OrderingReadClient['cashHistoryReceiptPreview']; shiftRead: OrderingReadClient['cashHistoryShiftContext']; receiptRead: OrderingReadClient['cashHistoryReceiptEvidence']; branchId: string; item: CashHistoryItem }) {
+  return <><Shift read={shiftRead} branchId={branchId} item={item} /><Receipt read={receiptRead} previewRead={previewRead} branchId={branchId} item={item} /></>
 }

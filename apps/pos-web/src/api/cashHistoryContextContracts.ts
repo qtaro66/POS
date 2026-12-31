@@ -35,14 +35,31 @@ export function parseCashHistoryShiftContext(v: unknown, branch: string, request
   if (new Set(entries.map(entry => entry.requestId)).size !== entries.length || entries.length === 2 && (!(entries[0].action === 'OpenStore' || entries[0].action === 'OpenShift') || !(entries[1].action === 'CloseShift' || entries[1].action === 'CloseStore'))) invalid()
   return { ...s, storeSessionId: v.storeSessionId, shiftId: v.shiftId, businessDate: v.businessDate, entries }
 }
-export function parseCashHistoryReceiptEvidence(v: unknown, branch: string, request: string, captured?: CashHistoryItem): CashHistoryReceiptEvidence {
+export interface CashHistoryReceiptPreview extends Omit<CashHistoryReceiptEvidence, 'simulation'> {
+  source: 'CapturedBill' | 'RecordedSimulation'
+  text: string
+}
+function receiptSubject(v: unknown, branch: string, request: string, captured?: CashHistoryItem): Omit<CashHistoryReceiptEvidence, 'simulation'> {
   const s = subject(v, branch, request)
   if (!object(v) || !isCashHistoryId(v.receiptNumber) || !isUtcTimestamp(v.queuedAt) || v.capturedPrintStatus !== 'QueuedForSimulation' || captured && (s.tableSessionId !== captured.tableSessionId || v.receiptNumber !== captured.receiptNumber || utcInstant(v.queuedAt) !== utcInstant(captured.capturedAt) || v.capturedPrintStatus !== captured.capturedPrintStatus)) invalid()
+  return { ...s, receiptNumber: v.receiptNumber, queuedAt: v.queuedAt, capturedPrintStatus: 'QueuedForSimulation' }
+}
+function validReceiptText(text: unknown): text is string {
+  return !(typeof text !== 'string' || text.trim().length === 0 || new TextEncoder().encode(text).length > 128 * 1024 || Array.from(text).some(c => { const n = c.charCodeAt(0); return (n < 32 || n >= 127 && n <= 159) && !['\r', '\n', '\t'].includes(c) }))
+}
+export function parseCashHistoryReceiptPreview(v: unknown, branch: string, request: string, captured?: CashHistoryItem): CashHistoryReceiptPreview {
+  const s = receiptSubject(v, branch, request, captured)
+  if (!object(v) || (v.source !== 'CapturedBill' && v.source !== 'RecordedSimulation') || !validReceiptText(v.text) || 'simulation' in v) invalid()
+  return { ...s, source: v.source, text: v.text }
+}
+export function parseCashHistoryReceiptEvidence(v: unknown, branch: string, request: string, captured?: CashHistoryItem): CashHistoryReceiptEvidence {
+  const s = receiptSubject(v, branch, request, captured)
+  if (!object(v)) invalid()
   let simulation: CashHistoryReceiptSimulation | null = null
   if (v.simulation !== null) {
     const raw = v.simulation
-    if (!object(raw) || !['Simulated', 'Failed'].includes(raw.status as string) || raw.status === 'Failed' && raw.text !== null || raw.status === 'Simulated' && (typeof raw.text !== 'string' || raw.text.trim().length === 0 || new TextEncoder().encode(raw.text).length > 128 * 1024 || Array.from(raw.text).some(c => { const n = c.charCodeAt(0); return (n < 32 || n >= 127 && n <= 159) && !['\r', '\n', '\t'].includes(c) }))) invalid()
+    if (!object(raw) || !['Simulated', 'Failed'].includes(raw.status as string) || raw.status === 'Failed' && raw.text !== null || raw.status === 'Simulated' && !validReceiptText(raw.text)) invalid()
     simulation = { status: raw.status as 'Simulated' | 'Failed', text: raw.text as string | null }
   }
-  return { ...s, receiptNumber: v.receiptNumber, queuedAt: v.queuedAt, capturedPrintStatus: 'QueuedForSimulation', simulation }
+  return { ...s, simulation }
 }

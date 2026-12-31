@@ -4,12 +4,14 @@ GET /api/v1/ordering/transaction-history/cash-sales/{requestId}/shift-context
 
 GET /api/v1/ordering/transaction-history/cash-sales/{requestId}/receipt-evidence
 
+GET /api/v1/ordering/transaction-history/cash-sales/{requestId}/receipt-preview
+
 Require complete authenticated provisioned PcPos identity and the authenticated
 Branch. Accept no body or query parameters, return Cache-Control: no-store, and
 remain available independently of cash-test write feature flags. URL-encode the
 canonical parent identifier (at most 256 characters, not GUID-only).
 
-Both responses contain schemaVersion=1, branchId, asOf, cashRequestId and
+All three responses contain schemaVersion=1, branchId, asOf, cashRequestId and
 tableSessionId. Missing/foreign parent is 404 CashHistoryNotFound. Incomplete
 identity and other roles receive 403. Invalid parent is 400
 InvalidCashHistoryIdentity; any query key is 400 InvalidCashHistoryContextQuery.
@@ -48,4 +50,23 @@ timestamp, content hash or physical-printer status is inferred.
 
 Opening this evidence never renders or simulates a receipt, creates a print job,
 retries printing or opens a drawer. Recorded simulation success does not prove
-physical printing success. Both contracts require D21.3 approval before merge.
+physical printing success.
+
+## Read-only receipt preview
+
+Use the original cash request ID. A preview adds receiptNumber, queuedAt,
+capturedPrintStatus (QueuedForSimulation), source and text to the common
+fields. The reader checks the same authenticated branch, sale and receipt job
+as the evidence route. It accepts no caller-supplied receipt number.
+
+- RecordedSimulation returns the exact previously stored successful text.
+- CapturedBill renders the saved itemized bill when no result exists or the
+  recorded simulation failed. It leaves that result unchanged.
+
+The same plain-text and UTF-8 size limits apply. Invalid stored results do
+not fall back to rendering. Missing or inconsistent bill data required for a
+fresh rendering returns a generic 503. No preview creates a simulation result
+table, records a print attempt, creates a copy, opens a drawer or writes an
+audit entry. It cannot certify physical output.
+
+These contracts require D21.3 approval before merge.
