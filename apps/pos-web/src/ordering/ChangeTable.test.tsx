@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { IDBFactory } from 'fake-indexeddb'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -6,6 +6,7 @@ import { createOrderingClient, validateCommandSnapshot } from '../api/orderingCl
 import { createCommandJournal } from './commandJournal.ts'
 import { createBasketStore } from './basketStore.ts'
 import { previewDetail } from './preview.ts'
+import type { SessionDetail } from '../api/orderingContracts.ts'
 import { ChangeTable } from './ChangeTable.tsx'
 
 const identity = { serviceOrigin: 'https://branch.example.test', branchId: 'BRANCH', deviceId: 'DEVICE', employeeId: 'EMPLOYEE', deviceCredential: 'v1.test', employeeSessionToken: 'v1.session' }
@@ -188,5 +189,113 @@ describe('change table with preserved session and global command recovery', () =
     for (const fields of [{ destinationTableId: '' }, { expectedVersion: 0 }, { reason: ' reason ' }]) {
       expect(() => validateCommandSnapshot({ ...saved, body: JSON.stringify({ ...JSON.parse(saved.body), ...fields }) })).toThrow()
     }
+  })
+})
+
+describe('whole-table move review', () => {
+  beforeEach(() => sessionStorage.clear())
+  const reason = () => screen.getByLabelText('เหตุผลย้ายโต๊ะ') as HTMLInputElement
+  const destination = () => screen.getByLabelText('โต๊ะปลายทาง') as HTMLSelectElement
+  const quantity = () => screen.getByLabelText('จำนวนแจ้งรายการ 1') as HTMLInputElement
+  const confirm = () => screen.queryByRole('button', { name: 'ยืนยันย้ายโต๊ะ' })
+  const review = () => screen.getByRole('region', { name: 'ตรวจสอบรายการย้ายโต๊ะ' })
+  const start = () => fireEvent.click(screen.getByRole('button', { name: 'ย้ายโต๊ะ' }))
+  function open(current: typeof detail = detail) {
+    const h = harness([json(receipt())]), refresh = vi.fn()
+    const panel = (value: SessionDetail | null, version = 0) => <ChangeTable port={h.port} detail={value} refresh={refresh} refreshVersion={version} />
+    const view = render(panel(current))
+    return { ...h, refresh, show: (value: SessionDetail | null, version = 0) => view.rerender(panel(value, version)) }
+  }
+
+  it('shows the reason, fulfillment, per-unit options, notes and actual notice choices before sending exactly the reviewed quantities', async () => {
+    const first = detail.batches[0].lines[0]
+    const sameName = { ...detail.batches[0].lines[1], displayName: first.displayName }
+    const { calls, refresh } = open({ ...detail, batches: [{ ...detail.batches[0], lines: [first, sameName] }, detail.batches[1]] })
+    const user = userEvent.setup()
+    await screen.findByRole('checkbox', { name: 'แจ้ง KITCHEN' })
+    const groups = screen.getAllByRole('group')
+    expect(groups[0].textContent).toContain('ทานที่ร้าน')
+    expect(groups[1].textContent).toContain('กลับบ้าน')
+    fireEvent.change(quantity(), { target: { value: '1' } })
+    await user.click(screen.getByRole('checkbox', { name: 'แจ้ง BAR' }))
+    await choose(user)
+    const summary = review()
+    expect(summary.textContent).toContain('เหตุผล: Guest moved')
+    const rows = within(summary).getAllByRole('listitem')
+    expect(rows).toHaveLength(2)
+    for (const value of ['รายการ 1', 'ทานที่ร้าน', 'ไข่ดาว ×1 ต่อหน่วย', 'ไม่ใส่ต้นหอม', 'แจ้ง KITCHEN 1 จาก 2']) expect(rows[0].textContent).toContain(value)
+    for (const value of ['รายการ 2', 'กลับบ้าน', 'หวานน้อย', 'ไม่แจ้ง BAR', 'พนักงานเช็คอาหารดำเนินการ']) expect(rows[1].textContent).toContain(value)
+    expect(rows[1].textContent).not.toContain('ไข่ดาว')
+    expect(calls).toHaveLength(0)
+    await user.click(confirm()!)
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce())
+    expect(calls).toHaveLength(1)
+    expect(JSON.parse(calls[0].init.body as string)).toMatchObject({ reason: 'Guest moved', destinationTableId: 'A02',
+      notificationSelections: [{ orderLineId: 'SESSION:L1', quantity: 1 }, { orderLineId: 'SESSION:L2', quantity: 0 }] })
+  })
+
+  it('keeps a stationless row visible but omits it from the station selection payload', async () => {
+    const batch = detail.batches[0], user = userEvent.setup()
+    const { calls } = open({ ...detail, batches: [{ ...batch, lines: [batch.lines[0], { ...batch.lines[1], productionStationId: null }] }] })
+    await choose(user)
+    expect(review().textContent).toContain('แจ้ง KITCHEN 2 จาก 2')
+    expect(review().textContent).toContain('ไม่มีสถานี')
+    expect(review().textContent).toContain('พนักงานเช็คอาหารดำเนินการ')
+    await user.click(confirm()!)
+    await screen.findByText('ย้ายโต๊ะแล้ว')
+    expect(JSON.parse(calls[0].init.body as string).notificationSelections).toEqual([{ orderLineId: 'SESSION:L1', quantity: 2 }])
+  })
+
+  it('still offers an explicit empty move with no station jobs selected', async () => {
+    const { calls } = open({ ...detail, batches: [] }), user = userEvent.setup()
+    await choose(user)
+    expect(review().textContent).toContain('ไม่มีรายการที่ต้องย้าย')
+    expect(within(review()).queryByRole('list')).toBeNull()
+    await user.click(confirm()!)
+    await screen.findByText('ย้ายโต๊ะแล้ว')
+    expect(JSON.parse(calls[0].init.body as string).notificationSelections).toEqual([])
+  })
+
+  it.each(['session', 'table', 'fulfillment', 'note', 'station', 'version', 'locked', 'missing'])('retires move choices across a changed %s and return to the previous source', async change => {
+    const { show, calls } = open()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('checkbox', { name: 'แจ้ง KITCHEN' }))
+    await choose(user)
+    expect(confirm()).not.toBeNull()
+    const replacement = { ...detail, session: { ...detail.session } }
+    if (change === 'session') replacement.session.tableSessionId = 'SECOND'
+    if (change === 'table') replacement.session.tableId = 'A04'
+    if (change === 'version') replacement.session.tableVersion++
+    if (['fulfillment', 'note', 'station'].includes(change)) {
+      const patch = change === 'note' ? { comment: 'New note' } : change === 'station' ? { productionStationId: 'NEW' } : { fulfillmentType: 'Takeaway' as const }
+      replacement.batches = detail.batches.map(batch => ({ ...batch, lines: batch.lines.map(line => ({ ...line, ...patch })) }))
+    }
+    show(change === 'missing' ? null : change === 'locked' ? { ...replacement, session: { ...replacement.session, status: 'PaymentPending' } } : replacement)
+    expect(confirm()).toBeNull()
+    if (!['missing', 'locked'].includes(change)) expect(reason().value).toBe('')
+    show(detail)
+    await screen.findByRole('option', { name: 'A02' })
+    expect(confirm()).toBeNull()
+    expect(destination().value).toBe('')
+    expect(reason().value).toBe('')
+    expect(quantity().value).toBe('2')
+    expect(calls).toHaveLength(0)
+  })
+
+  it('keeps a draft on an availability-only refresh and requires a new destination and review', async () => {
+    const { show, calls } = open(), user = userEvent.setup()
+    await user.click(await screen.findByRole('checkbox', { name: 'แจ้ง KITCHEN' }))
+    await choose(user)
+    show(detail, 1)
+    await screen.findByRole('option', { name: 'A02' })
+    expect(reason().value).toBe('Guest moved')
+    expect(quantity().value).toBe('0')
+    expect(destination().value).toBe('')
+    expect(confirm()).toBeNull()
+    await user.selectOptions(destination(), 'A03')
+    start()
+    expect(review().textContent).toContain('ไม่แจ้ง KITCHEN')
+    expect(review().textContent).toContain('A03')
+    expect(calls).toHaveLength(0)
   })
 })
