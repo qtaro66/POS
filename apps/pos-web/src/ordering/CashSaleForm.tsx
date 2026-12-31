@@ -1,11 +1,13 @@
 import { useRef, useState, type FormEvent } from 'react'
+import { isCashSaleRejection } from '../api/cashSaleContracts.ts'
 import type { SessionDetail } from '../api/orderingContracts.ts'
 import type { OrderingReadClient } from './readController.ts'
 
-export function CashSaleForm({ detail, send, refresh, simulateReceipt }: {
+export function CashSaleForm({ detail, send, refresh, simulateReceipt, onCashLockChange }: {
   detail: SessionDetail
   send: NonNullable<OrderingReadClient['cashStep']>
   refresh: () => void
+  onCashLockChange?: (locked: boolean) => void
   simulateReceipt?: OrderingReadClient['simulateReceipt']
 }) {
   const pending = useRef<Parameters<typeof send> | undefined>(undefined)
@@ -32,7 +34,10 @@ export function CashSaleForm({ detail, send, refresh, simulateReceipt }: {
       const args = pending.current ?? [payment ? 'complete-cash-sale' : 'request-payment',
         detail.session.tableSessionId, detail.session.tableVersion, crypto.randomUUID(), new Date().toISOString(), tendered]
       pending.current = args
+      if (payment) onCashLockChange?.(true)
       const result = await send(...args)
+      // Keep the receipt or unresolved attempt visible. Only a verified rejection releases this visit.
+      if (payment && 'status' in result && result.status === 409 && isCashSaleRejection(result.body)) onCashLockChange?.(false)
       if ('status' in result && result.status === 200) {
         pending.current = undefined
         if (payment) {

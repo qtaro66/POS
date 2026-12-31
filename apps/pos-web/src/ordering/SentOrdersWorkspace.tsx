@@ -140,8 +140,8 @@ export function SentOrdersWorkspace({ client, branchLabel, preview, onLock, reco
       {detail.hasOpenCancellationRequest && <p className="cancellation-notice" role="status">{s.cancellationPending}</p>}
       <div className="batch-list" role="region" aria-label={s.batches} tabIndex={0}>{detail.batches.length === 0 ? <p className="empty-state">{s.noOrders}</p> : detail.batches.map((batch, index) => <Batch key={batch.orderBatchId} batch={batch} index={index} />)}</div>
       {!preview && ordering && <CancelPaymentActions key={reportScope + ':' + detail.session.tableSessionId}
-        port={ordering} detail={detail} refresh={() => { void controller.refresh(); void freshness.refresh() }}>
-        {client.cashStep && detail.billPreviewTotals && <CashSaleForm key={detail.session.tableSessionId}
+        port={ordering} detail={detail} readPendingCash={client.cashRecovery?.pending} refresh={() => { void controller.refresh(); void freshness.refresh() }}>
+        {onCashLockChange => client.cashStep && detail.billPreviewTotals && <CashSaleForm key={detail.session.tableSessionId} onCashLockChange={onCashLockChange}
           detail={detail} send={client.cashRecovery?.submit ?? client.cashStep} simulateReceipt={client.simulateReceipt} refresh={() => { void controller.refresh(); void freshness.refresh() }} />}
       </CancelPaymentActions>}
       {!preview && !ordering && client.cashStep && detail.billPreviewTotals && <CashSaleForm key={detail.session.tableSessionId}

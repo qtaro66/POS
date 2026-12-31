@@ -69,6 +69,16 @@ async function run(dist, scenario) {
     await button('โต๊ะ').click()
   }
   async function select() { await page.getByRole('button', { name: /^A01 / }).click() }
+  async function reviewCancellation(tab) {
+    const cancel = tab.getByRole('button', { name: 'ยกเลิกคำขอชำระเงิน', exact: true })
+    await cancel.click()
+    const review = tab.getByRole('region', { name: 'ตรวจสอบก่อนยกเลิกคำขอชำระเงิน', exact: true })
+    await review.waitFor()
+    check(await review.getByText(/โต๊ะ A01 · ยกเลิกคำขอชำระเงิน/).count(), 1)
+    check(await review.getByText('รายการที่ยังอยู่ในบิล 1 รายการ', { exact: true }).count(), 1)
+    check(await review.getByText('ยอดสุทธิ 100.00 บาท', { exact: true }).count(), 1)
+    check(await tab.getByLabel('เงินสดที่รับ').count(), 0)
+  }
   async function order() {
     await button('เปิดหน้ารายการ').click()
     await page.getByRole('button', { name: /Browser test item/ }).first().click()
@@ -206,7 +216,7 @@ async function run(dist, scenario) {
       await otherButton('ยกเลิกคำขอชำระเงิน').waitFor()
       async function cancelOn(tab) {
         const b = name => tab.getByRole('button', { name, exact: true })
-        await b('ยกเลิกคำขอชำระเงิน').click()
+        await reviewCancellation(tab)
         const response = tab.waitForResponse(value => value.url().endsWith('/tables/cancel-payment-request'))
         await b('ยืนยันยกเลิกคำขอชำระเงิน').click()
         const value = await response
@@ -290,9 +300,15 @@ async function run(dist, scenario) {
       await route.abort()
     })
     if (!terminalHandled) {
-      await button('ยกเลิกคำขอชำระเงิน').click()
+      await reviewCancellation(page)
+      if (scenario === 'Flow') {
+        await button('กลับ').click()
+        await page.getByLabel('เงินสดที่รับ').waitFor()
+        check(rows('cancel_payment_requests').length, 0)
+        check(JSON.stringify(rows('bill_preview_snapshots')), preview)
+        await reviewCancellation(page)
+      }
       check(posts.length, 0)
-      check(await page.getByLabel('เงินสดที่รับ').count(), 0)
       await button('ยืนยันยกเลิกคำขอชำระเงิน').click()
     }
     if (recoveryCase) {
@@ -392,13 +408,25 @@ async function run(dist, scenario) {
       await route.fulfill({ response: original, status: scenario === 'CashMalformed409' ? 409 : 200, json: changed })
     })
     const paid = page.waitForResponse(response => response.url().endsWith('/tables/complete-cash-sale'))
-    await button('ปิดบิลเงินสด (ทดสอบ)').click()
+    if (scenario === 'Flow') {
+      let release
+      const barrier = new Promise(done => { release = done })
+      await page.route('**/tables/complete-cash-sale', async route => { await barrier; await route.continue() })
+      const started = page.waitForRequest(request => request.url().endsWith('/tables/complete-cash-sale'))
+      try {
+        await button('ปิดบิลเงินสด (ทดสอบ)').click()
+        await started
+        check(await button('ปิดบิลเงินสด (ทดสอบ)').isDisabled(), true)
+        check(await button('ยกเลิกคำขอชำระเงิน').count(), 0)
+      } finally { release() }
+    } else await button('ปิดบิลเงินสด (ทดสอบ)').click()
     let response = await paid
     if (cashFaultCase) {
       result.Phase = 'cash-response-recovery'
       check(response.status(), scenario === 'CashMalformed409' ? 409 : 200)
       await page.getByText('ยังยืนยันผลไม่ได้ ตรวจสอบสถานะก่อนทำรายการใหม่', { exact: true }).waitFor()
       check(await page.getByText(/ใบเสร็จทดสอบ/).count(), 0)
+      check(await button('ยกเลิกคำขอชำระเงิน').count(), 0)
       const saved = await page.evaluate(() => Object.entries(sessionStorage).find(([key]) => key.startsWith('pos-pending-cash:'))?.[1])
       check(typeof saved, 'string')
       const originalArgs = JSON.parse(saved), originalBody = JSON.parse(cashPosts[0])
@@ -416,6 +444,11 @@ async function run(dist, scenario) {
       check(await page.evaluate(() => Object.keys(sessionStorage).some(key => key.startsWith('pos-pending-cash:'))), false)
     }
     check(response.status(), 200)
+    if (!cashFaultCase) {
+      await page.getByText(/ใบเสร็จทดสอบ .*เงินทอน 50/).waitFor()
+      check(await button('ยกเลิกคำขอชำระเงิน').count(), 0)
+      check(await button('จำลองพิมพ์สำเร็จ').count(), 1)
+    }
     const sale = await response.json()
     check(sale.appliedAmount, 200); check(sale.changeAmount, 50)
     check(rows('bill_preview_snapshots').length, expectedPreviews)
