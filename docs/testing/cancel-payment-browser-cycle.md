@@ -127,7 +127,7 @@ belong to the first group of 43.
 | CloseWinsOrder | Hold order transport until close commits | Reject order for terminal session state, create no order batch/line/print job, and preserve the new session when the old close is replayed. |
 | CloseRequestConflict | Change the reason on a committed request ID | Return a non-receipt RequestIdConflict without replacing the binding; explicit original status recovery still succeeds. |
 | CloseWrongReceipt | Commit real closure, then deliver a receipt for a different session | Show no confirmed success, retain original bytes, and finalize only after an explicit GET returns the correctly bound result. |
-| CloseUnsentRestart | Abort before Branch receives close, restart Branch, then reload | Status reports no durable result; explicit retry checks again and sends the original body unchanged. |
+| CloseUnsentRestart | Abort before Branch receives close, restart Branch, reload and add a draft after the first missing result | Retry checks again and preserves the draft and request without sending. Remove the draft manually, recheck and explicitly retry the identical body once. |
 
 Both race directions use transport barriers and await real HTTP commit responses;
 they do not depend on sleeps or a guessed winning terminal. The order-wins case

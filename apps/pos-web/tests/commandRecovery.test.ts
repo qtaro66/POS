@@ -4,6 +4,7 @@ import { IDBFactory } from 'fake-indexeddb'
 import { createOrderingClient, validateCommandSnapshot, type PreparedCommand } from '../src/api/orderingClient.ts'
 import { createRecoveryController } from '../src/ordering/recoveryController.ts'
 import { createCommandJournal, readJournalEntry } from '../src/ordering/commandJournal.ts'
+import { createBasketStore } from '../src/ordering/basketStore.ts'
 import { createCommandRecovery } from '../src/ordering/commandRecovery.ts'
 
 const session = { serviceOrigin: 'https://branch.example.test', branchId: 'BRANCH-01', deviceId: 'DEVICE-01', employeeId: 'EMP-01', deviceCredential: 'v1.aaaa', employeeSessionToken: 'v1.bbbb' }
@@ -412,3 +413,84 @@ test('a damaged command wrapper never authorizes a new table command', () => {
     assert.throws(() => readJournalEntry(row))
   }
 })
+
+function closeFixture(replies: Response[]) {
+  const h = harness(replies), factory = new IDBFactory()
+  const journal = createCommandJournal(factory), baskets = createBasketStore(factory)
+  const scope = { ...h.client.scope, employeeId: session.employeeId, tableSessionId: 'SESSION-01' }
+  const command = h.client.prepareCloseTable(scope.tableSessionId, 1, 'Empty')
+  const original = h.client.snapshot(command)
+  return { ...h, journal, baskets, scope, command, original, draft: { ...scope, sessionMasterDataVersion: 'MENU', lines: [line] } }
+}
+
+test('close dispatch blocks a new draft arriving between the initial basket check and command reservation', async () => {
+  const h = closeFixture([])
+  const recovery = createCommandRecovery(h.client, { ...h.journal, async add(command) {
+    const added = await h.journal.add(command)
+    await h.baskets.save(h.draft, null)
+    return added
+  } })
+  await assert.rejects(recovery.send(h.command), /basket/i)
+  assert.deepEqual(h.calls, [])
+  assert.equal((await h.baskets.load(h.scope))?.lines.length, 1)
+  assert.deepEqual(await h.journal.list(h.client.scope), [{ command: h.original, state: 'pending' }])
+})
+
+test('close dispatch checks the original basket after the retry GET and retains the exact request for later', async () => {
+  const h = closeFixture([missing(), missing(), missing(), new Response(null, { status: 503 })])
+  await h.journal.add(h.original)
+  const recovery = createCommandRecovery(h.client, h.journal)
+  assert.equal((await recovery.recover(h.original)).result.kind, 'noDurableResult')
+  const duringLookup = createCommandRecovery({ ...h.client, async commandStatus(id, signal) {
+    const reply = await h.client.commandStatus(id, signal)
+    await h.baskets.save(h.draft, null)
+    return reply
+  } }, h.journal)
+  await assert.rejects(duringLookup.retry(h.original), /basket/i)
+  assert.deepEqual(h.calls.map(call => call.init.method), ['GET', 'GET'])
+  assert.deepEqual(await h.journal.list(h.client.scope), [{ command: h.original, state: 'pending' }])
+  const saved = await h.baskets.load(h.scope)
+  assert.ok(saved)
+  await h.baskets.remove(h.scope, saved)
+  await recovery.retry(h.original)
+  assert.deepEqual(h.calls.map(call => call.init.method), ['GET', 'GET', 'GET', 'POST'])
+  assert.equal(h.calls[3].init.body, h.original.body)
+})
+
+test('close dispatch can recover an accepted receipt by GET even with a later local draft', async () => {
+  const closed = response()
+  Object.assign(closed.result, { tableVersion: 2, tableSessionStatus: 'Closed', branchSequence: null })
+  const h = closeFixture([json(closed)])
+  await h.journal.add(h.original)
+  const draft = await h.baskets.save(h.draft, null)
+  const result = await createCommandRecovery(h.client, h.journal).retry(h.original)
+  assert.equal(result.result.kind, 'durable')
+  assert.deepEqual(h.calls.map(call => call.init.method), ['GET'])
+  assert.deepEqual(await h.baskets.load(h.scope), draft)
+})
+
+test('close dispatch fails closed when the journal cannot confirm the basket snapshot', async () => {
+  const h = closeFixture([missing()])
+  await h.journal.add(h.original)
+  const recovery = createCommandRecovery(h.client, { ...h.journal, load: (scope, id) => h.journal.load(scope, id) })
+  await assert.rejects(recovery.retry(h.original), /basket was not checked/i)
+  assert.deepEqual(h.calls.map(call => call.init.method), ['GET'])
+  assert.deepEqual(await h.journal.list(h.client.scope), [{ command: h.original, state: 'pending' }])
+})
+
+for (const difference of ['employee', 'session', 'device', 'empty']) {
+  test('close dispatch isolates a basket for a different owner or session or an empty draft: ' + difference, async () => {
+    const h = closeFixture([missing(), new Response(null, { status: 503 })])
+    const draft = { ...h.draft }
+    if (difference === 'employee') draft.employeeId = 'OTHER'
+    if (difference === 'session') draft.tableSessionId = 'SESSION-02'
+    if (difference === 'device') draft.deviceId = 'DEVICE-02'
+    if (difference === 'empty') draft.lines = []
+    await h.journal.add(h.original)
+    const saved = await h.baskets.save(draft, null)
+    await createCommandRecovery(h.client, h.journal).retry(h.original)
+    assert.deepEqual(h.calls.map(call => call.init.method), ['GET', 'POST'])
+    assert.equal(h.calls[1].init.body, h.original.body)
+    assert.deepEqual(await h.baskets.load(draft), saved)
+  })
+}
