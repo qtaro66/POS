@@ -146,6 +146,15 @@ VACUUM or schema maintenance invalidates existing cursors with 400; start a new
 first-page query. Manual deletion, database replacement or restore also requires
 a fresh traversal because this source uses existing rowids and is append-only
 through normal application operations.
+A non-null nextCursor promises at least one additional captured sale in this
+append-only search. The PC client accepts an empty initial result, but rejects
+an empty continuation. Across the search, request IDs and receipt numbers must
+each be unique within the Branch. A continuation must preserve the presence
+or absence of criteria evidence and must never return a cursor already used
+in that search. The first observation time and criteria stay visible throughout.
+A rejected page appends no rows and leaves the cursor available for explicit
+retry. Refresh or a new search starts a new sequence.
+
 New continuations use version 2 and bind both original-table and batch filters.
 Old version-1 cursors require a fresh first-page query. Database schema versions
 and stored captures do not change.
