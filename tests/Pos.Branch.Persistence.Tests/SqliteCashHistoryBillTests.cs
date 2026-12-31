@@ -235,6 +235,96 @@ public sealed class SqliteCashHistoryBillTests : IDisposable
         await Seed(json: bill.ToJsonString()); var store = await Store(); var before = await Fingerprint();
         await Assert.ThrowsAsync<InvalidDataException>(() => store.ReadCashHistoryDetailAsync("branch", "cash", Now));
         await Assert.ThrowsAsync<InvalidDataException>(() => store.ReadCashHistoryPageAsync("branch", Now, new()));
+        await Assert.ThrowsAsync<InvalidDataException>(() => store.RenderTestReceiptAsync("branch", "TEST-cash", default));
+        Assert.Equal(before, await Fingerprint());
+    }
+
+    [Fact]
+    public async Task Receipt_renders_captured_cash_items_and_financials_without_repricing_or_writing()
+    {
+        var bill = Bill();
+        bill["items"]![0]!["unitPrice"] = 50.125m;
+        await Seed(json: bill.ToJsonString());
+        var store = await Store();
+        var before = await Fingerprint();
+        var text = await store.RenderTestReceiptAsync("branch", "TEST-cash", default);
+        Assert.NotNull(text);
+        Assert.Contains("ใบเสร็จทดสอบ TEST-cash", text);
+        Assert.Contains("วันธุรกิจ 2026-11-26", text);
+        Assert.Contains("2026-11-26 03:00:00 UTC", text);
+        Assert.Contains("โต๊ะ A01", text);
+        Assert.Contains("Original food · กลับบ้าน", text);
+        Assert.Contains("2 × 50.125 · รวม 120.00", text);
+        Assert.Contains("Original topping · 1 × 10.00 ต่อชิ้น", text);
+        Assert.Contains("หมายเหตุ Keep original comment", text);
+        Assert.Contains("ส่วนลดรายการ 10.00", text);
+        Assert.Contains("สุทธิรายการ 110.00", text);
+        Assert.Contains("ส่วนลดท้ายบิล 5.00", text);
+        Assert.Contains("ค่าบริการ 5.90", text);
+        Assert.Contains("ฐานภาษี 103.64 · VAT 7.26", text);
+        Assert.Contains("ก่อนปัด 110.90 · ปรับเศษ -0.90", text);
+        Assert.Contains("ยอดสุทธิ 110.00", text);
+        Assert.Contains("เงินสด · ยอดชำระ 110.00 · รับ 120.00 · ทอน 10.00", text);
+        foreach (var hidden in new[] { "CURRENT-TABLE", "session-cash", "employee", "device", "shift", "ORDER-1", "line-1", "original-master", "payment-cash" })
+        {
+            Assert.DoesNotContain(hidden, text);
+        }
+        Assert.Equal(before, await Fingerprint());
+        Assert.Null(await store.RenderTestReceiptAsync("other", "TEST-cash", default));
+        var recorded = await store.SimulateReceiptAsync("branch", "TEST-cash", false, default);
+        Assert.Equal(text, recorded?.Text);
+        Assert.Equal(before, await Fingerprint());
+    }
+
+    [Fact]
+    public async Task Receipt_omits_internal_table_uuid_and_keeps_each_label_on_one_line()
+    {
+        var bill = Bill(table: "7b47128d-41f0-4494-b4db-9c64e1067a43");
+        bill["items"]![0]!["displayName"] = "Rice\r\nBowl";
+        bill["items"]![0]!["comment"] = "Small\u2028size";
+        bill["items"]![0]!["options"]![0]!["displayName"] = "Extra\titem";
+        await Seed(json: bill.ToJsonString());
+        var text = await (await Store()).RenderTestReceiptAsync("branch", "TEST-cash", default);
+        Assert.NotNull(text);
+        Assert.DoesNotContain("7b47128d", text);
+        Assert.Contains("Rice Bowl", text);
+        Assert.Contains("Small size", text);
+        Assert.Contains("Extra item", text);
+    }
+
+    [Fact]
+    public async Task Oversized_render_cannot_create_an_unreadable_simulation_result()
+    {
+        var bill = Bill();
+        var options = bill["items"]![0]!["options"]!.AsArray();
+        for (var index = 0; index < 90; index++)
+        {
+            options.Add(new JsonObject { ["optionId"] = $"option-{index}", ["displayName"] = new string('ก', 500), ["quantityPerItem"] = 1, ["unitPrice"] = 0 });
+        }
+        await Seed(json: bill.ToJsonString());
+        var store = await Store();
+        Assert.NotNull((await store.ReadCashHistoryDetailAsync("branch", "cash", Now))!.Bill);
+        await Assert.ThrowsAsync<InvalidDataException>(() => store.SimulateReceiptAsync("branch", "TEST-cash", false, default));
+        Assert.Null((await store.ReadCashHistoryReceiptEvidenceAsync("branch", "cash", Now))!.Simulation);
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("payment")]
+    [InlineData("job")]
+    public async Task Receipt_rejects_unbound_or_incomplete_source_before_recording(string fault)
+    {
+        await Seed();
+        await Sql(fault switch
+        {
+            "missing" => "UPDATE cash_sales SET bill_snapshot_json='{}';",
+            "payment" => "UPDATE cash_sales SET result_json=json_set(result_json,'$.ChangeAmount',0);",
+            _ => "UPDATE cash_sales SET result_json=json_set(result_json,'$.ReceiptNumber','OTHER');"
+        });
+        var store = await Store();
+        var before = await Fingerprint();
+        await Assert.ThrowsAsync<InvalidDataException>(() => store.RenderTestReceiptAsync("branch", "TEST-cash", default));
+        await Assert.ThrowsAsync<InvalidDataException>(() => store.SimulateReceiptAsync("branch", "TEST-cash", true, default));
         Assert.Equal(before, await Fingerprint());
     }
 

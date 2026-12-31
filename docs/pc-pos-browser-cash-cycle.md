@@ -135,6 +135,22 @@ cash submission, no print attempt and no drawer event. UI tests cover absent
 evidence, timeout, employee replacement and an older read completing after
 a new sale.
 
+### Itemized cash receipt checks
+
+Run the following from the repository root with the hardware-free Edge host.
+
+```powershell
+& ./tests/Pos.PcPos.BrowserHost/Test-EdgeCashRecovery.ps1 -Modes Concurrent,MultiSale,ShiftHandoff -Scenarios Balanced,Short -NextShiftScenarios Balanced,Short
+```
+
+The eight combinations cover concurrent cashiers, multiple sales and shift
+handoff. Compare the successful on-screen receipt with the Branch preview and
+replayed simulation. A failed outcome must keep null text on replay even
+when a preview is available. After Branch restart the cross-shift cases
+check the table, item count, tax base, VAT, rounding and cash amounts for
+each receipt against its saved bill and sale. These checks use synthetic
+data and do not access hardware.
+
 ### Cash-cycle acceptance coverage
 
 The runner covers seven single-shift modes across three closing cash outcomes and all nine pairs of ShiftHandoff outcomes.

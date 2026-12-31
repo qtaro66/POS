@@ -155,7 +155,28 @@ public sealed partial class BranchOrderingHttpApiTests
             Assert.Equal(beforeMissing, await ContextFingerprint(fixture));
             var receipt = initial.Body.GetProperty("receiptNumber").GetString()!;
             var store = new SqliteTableSessionCommandStore(fixture.Path);
+            await fixture.Execute("""
+                UPDATE master_data_sellable_items SET display_name='PRIVATE-NEW',resolved_price='999';
+                UPDATE order_lines SET display_name='PRIVATE-LINE',unit_price='777',comment='PRIVATE-COMMENT';
+                UPDATE order_line_options SET display_name='PRIVATE-OPTION',unit_price='888';
+                UPDATE table_sessions SET table_id='PRIVATE-TABLE';
+                UPDATE table_session_billing_policy SET vat_rate='99',service_charge_rate='99';
+                """);
             var original = (await store.SimulateReceiptAsync("BRANCH-01", receipt, fail, default))!;
+            if (!fail)
+            {
+                Assert.Contains("โต๊ะ A01", original.Text);
+                Assert.Contains("Test item · ทานที่ร้าน", original.Text);
+                Assert.Contains("Test item · กลับบ้าน", original.Text);
+                Assert.Contains("Test option · 1 × 10.00 ต่อชิ้น", original.Text);
+                Assert.Contains("หมายเหตุ test", original.Text);
+                Assert.Contains("ส่วนลดรายการ 11.00", original.Text);
+                Assert.Contains("ส่วนลดท้ายบิล 5.00", original.Text);
+                Assert.Contains("ค่าบริการ 10.20", original.Text);
+                Assert.DoesNotContain("SESSION-1", original.Text);
+                Assert.DoesNotContain("ITEM-1", original.Text);
+                Assert.DoesNotContain("PAY-ITEMS", original.Text);
+            }
             await fixture.Execute("UPDATE master_data_sellable_items SET display_name='PRIVATE-CURRENT'; UPDATE order_lines SET display_name='PRIVATE-CURRENT';");
             var before = await ContextFingerprint(fixture);
             var response = await fixture.Call(HistoryReceipt, routeValue: "CASH-ITEMS", principal: LifecyclePrincipal());
@@ -171,6 +192,23 @@ public sealed partial class BranchOrderingHttpApiTests
             Assert.Equal(JsonValueKind.Null, otherResponse.Body.GetProperty("simulation").ValueKind);
             var legacy = await fixture.Call(HistoryShift, routeValue: "CASH-ITEMS", principal: LifecyclePrincipal());
             Assert.Equal(200, legacy.Status); Assert.Empty(legacy.Body.GetProperty("entries").EnumerateArray());
+        }
+
+        [Fact]
+        public async Task Cash_receipt_preview_and_simulation_report_unavailable_without_recording_an_invalid_bill()
+        {
+            await using var fixture = await Fixture.CreateAsync();
+            await CapturedItemHistory(fixture);
+            var receipt = (await fixture.Scalar("SELECT receipt_number FROM simulated_cash_receipt_jobs LIMIT 1;"))!;
+            var runtime = new BranchOrderingRuntime(fixture.Path, TimeProvider.System);
+            await fixture.Execute("UPDATE cash_sales SET bill_snapshot_json=json_set(bill_snapshot_json,'$.tableSessionId','OTHER');");
+            var before = await ContextFingerprint(fixture);
+            var preview = await TestCashCycleEndpoints.ReceiptAsync(LifecyclePrincipal(), receipt, runtime, default);
+            var simulation = await TestCashCycleEndpoints.SimulateReceiptAsync(LifecyclePrincipal(), receipt, new(false), runtime, default);
+            Assert.Equal(503, Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.StatusCodeHttpResult>(preview).StatusCode);
+            Assert.Equal(503, Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.StatusCodeHttpResult>(simulation).StatusCode);
+            Assert.Null((await runtime.TableCommands.ReadCashHistoryReceiptEvidenceAsync("BRANCH-01", "CASH-ITEMS", DateTimeOffset.UtcNow))!.Simulation);
+            Assert.Equal(before, await ContextFingerprint(fixture));
         }
 
         [Fact]
