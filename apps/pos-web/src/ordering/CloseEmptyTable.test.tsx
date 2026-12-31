@@ -8,6 +8,7 @@ import { createCommandJournal } from './commandJournal.ts'
 import { createCommandRecovery } from './commandRecovery.ts'
 import { createBasketStore } from './basketStore.ts'
 import { previewDetail } from './preview.ts'
+import type { SessionDetail } from '../api/orderingContracts.ts'
 import { CloseEmptyTable } from './CloseEmptyTable.tsx'
 
 const identity = { serviceOrigin: 'https://branch.example.test', branchId: 'BRANCH', deviceId: 'DEVICE', employeeId: 'EMPLOYEE', deviceCredential: 'v1.test', employeeSessionToken: 'v1.session' }
@@ -154,7 +155,7 @@ describe('close empty table and global recovery', () => {
   })
 })
 
-it.each(['deadline', 'replacement'])('does not close from a stalled basket guard after %s', async mode => {
+it.each(['deadline', 'replacement', 'same-version move'])('does not close from a stalled basket guard after %s', async mode => {
   const h = harness([json(receipt())]), refresh = vi.fn()
   const view = render(<CloseEmptyTable port={h.port} detail={empty} refresh={refresh} />)
   fireEvent.change(await screen.findByLabelText('เหตุผลปิดโต๊ะ'), { target: { value: 'Empty' } })
@@ -181,7 +182,8 @@ it.each(['deadline', 'replacement'])('does not close from a stalled basket guard
       expect(screen.getByText('อ่านตะกร้าไม่ได้ ยังไม่ได้ส่งคำขอปิดโต๊ะ')).toBeDefined()
       expect(screen.getByRole('button', { name: 'ปิดโต๊ะว่าง' }).hasAttribute('disabled')).toBe(false)
     } else {
-      view.rerender(<CloseEmptyTable port={h.port} detail={null} refresh={refresh} />)
+      const next = mode === 'replacement' ? null : { ...empty, session: { ...empty.session, tableId: 'MOVED' } }
+      view.rerender(<CloseEmptyTable port={h.port} detail={next} refresh={refresh} />)
       await act(() => vi.advanceTimersByTimeAsync(0))
       expect(vi.getTimerCount()).toBe(0)
     }
@@ -199,4 +201,88 @@ it.each(['deadline', 'replacement'])('does not close from a stalled basket guard
     await waitFor(() => expect(refresh).toHaveBeenCalledOnce())
     expect(h.calls).toHaveLength(1)
   }
+})
+
+describe('empty close review', () => {
+  const transferred = () => {
+    const batch = previewDetail().batches[0], line = batch.lines[0]
+    return { ...batch, activeGrossAmount: 0, activeLineDiscountAmount: 0, activeItemNetAmount: 0,
+      lines: [{ ...line, activeQuantity: 0, transferredQuantity: line.originalQuantity, activeGrossAmount: 0, activeDiscountAmount: 0, activeNetAmount: 0 }] }
+  }
+  const confirmButton = () => screen.queryByRole('button', { name: 'ยืนยันปิดโต๊ะว่าง' })
+  async function review(detail: SessionDetail = empty) {
+    const h = harness(), refresh = vi.fn()
+    const panel = (value: SessionDetail | null) => <CloseEmptyTable port={h.port} detail={value} refresh={refresh} />
+    const view = render(panel(detail))
+    fireEvent.change(await screen.findByLabelText('เหตุผลปิดโต๊ะ'), { target: { value: '  Wrong table  ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'ปิดโต๊ะว่าง' }))
+    expect(confirmButton()).not.toBeNull()
+    return { ...h, show: (next: SessionDetail | null) => view.rerender(panel(next)) }
+  }
+
+  it.each(['table', 'session', 'version', 'missing', 'lock', 'debt', 'cancellation', 'history'])('requires a new reason and confirmation after a change to %s', async change => {
+    const { calls, show } = await review()
+    let next: SessionDetail | null = empty
+    if (change === 'table') next = { ...empty, session: { ...empty.session, tableId: 'A03' } }
+    if (change === 'session') next = { ...empty, session: { ...empty.session, tableSessionId: 'OTHER' } }
+    if (change === 'version') next = { ...empty, session: { ...empty.session, tableVersion: 2 } }
+    if (change === 'missing') next = null
+    if (change === 'lock') next = { ...empty, session: { ...empty.session, status: 'PaymentPending' } }
+    if (change === 'debt') next = { ...empty, billPreviewTotals: previewDetail().billPreviewTotals }
+    if (change === 'cancellation') next = { ...empty, hasOpenCancellationRequest: true }
+    if (change === 'history') next = { ...empty, batches: [transferred()] }
+    show(next)
+    expect(confirmButton()).toBeNull()
+    show(empty)
+    expect((screen.getByLabelText('เหตุผลปิดโต๊ะ') as HTMLInputElement).value).toBe('')
+    expect(screen.getByRole('button', { name: 'ปิดโต๊ะว่าง' }).hasAttribute('disabled')).toBe(true)
+    expect(calls).toHaveLength(0)
+  })
+
+  it('reviews the trimmed reason, table and zero balance without allocating a request', async () => {
+    const { calls, port } = await review()
+    const text = screen.getByRole('region', { name: 'ตรวจสอบก่อนปิดโต๊ะ' }).textContent
+    expect(text).toContain('A01')
+    expect(text).toContain('เหตุผล: Wrong table')
+    expect(text).toContain('ไม่มียอดค้างชำระ')
+    expect(text).toContain('ไม่มีประวัติรายการ')
+    fireEvent.click(screen.getByRole('button', { name: 'กลับ' }))
+    expect(confirmButton()).toBeNull()
+    expect(calls).toHaveLength(0)
+    expect(await createCommandJournal(port.factory).list(port.client.scope)).toEqual([])
+  })
+
+  it('identifies cancelled and transferred history without treating it as active food', async () => {
+    await review({ ...empty, batches: [transferred(), previewDetail().batches[1]] })
+    const text = screen.getByRole('region', { name: 'ตรวจสอบก่อนปิดโต๊ะ' }).textContent
+    expect(text).toContain('ย้ายออก 1 รายการ')
+    expect(text).toContain('ยกเลิก 1 รายการ')
+  })
+
+  it('blocks replay for the original basket even while viewing another table, then recovers the saved bytes after explicit removal', async () => {
+    const absent = () => json(receipt('NoDurableResult'), 404)
+    const h = harness([absent(), absent(), absent(), absent(), json(receipt())])
+    const { client, factory } = h.port, journal = createCommandJournal(factory), baskets = createBasketStore(factory)
+    const original = client.snapshot(client.prepareCloseTable('SESSION', 1, 'Wrong table'))
+    await journal.add(original)
+    render(<CloseEmptyTable port={h.port} detail={previewDetail('OTHER', 'A02')} refresh={vi.fn()} />)
+    const check = () => screen.findByRole('button', { name: 'ตรวจผลปิดโต๊ะ CLOSE-1' })
+    const retry = () => screen.findByRole('button', { name: 'ยืนยันส่งคำขอปิดโต๊ะเดิมซ้ำ' })
+    fireEvent.click(await check())
+    const button = await retry()
+    const scope = { ...client.scope, employeeId: client.employeeId, tableSessionId: 'SESSION' }
+    const saved = await baskets.save({ ...scope, sessionMasterDataVersion: 'MENU', lines: [{ sellableItemId: 'ITEM', quantity: 1, fulfillmentType: 'DineIn' }] }, null)
+    fireEvent.click(button)
+    await screen.findByText('ยังมีตะกร้าหรือคำขอส่งรายการค้างในเครื่อง กรุณาจัดการก่อนปิดโต๊ะ')
+    expect(h.calls.map(c => c.init.method)).toEqual(['GET', 'GET'])
+    expect(await baskets.load(scope)).toEqual(saved)
+    expect(await journal.list(client.scope)).toEqual([{ command: original, state: 'pending' }])
+    await baskets.remove(scope, saved)
+    fireEvent.click(await check())
+    fireEvent.click(await retry())
+    await screen.findByText('ปิดโต๊ะว่างแล้ว')
+    expect(h.calls.map(c => c.init.method)).toEqual(['GET', 'GET', 'GET', 'GET', 'POST'])
+    expect(h.calls[4].init.body).toBe(original.body)
+    expect(await journal.list(client.scope)).toEqual([])
+  })
 })

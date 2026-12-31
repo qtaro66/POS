@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CommandSnapshot, PreparedCommand } from '../api/orderingClient.ts'
 import { boundedRead } from '../shell/systemReadDeadline.ts'
 import { createCommandJournal, sameCommand, type JournalEntry } from './commandJournal.ts'
-import { createCommandRecovery, SavedCommandMismatch } from './commandRecovery.ts'
+import { CloseBasketBlocked, createCommandRecovery, SavedCommandMismatch } from './commandRecovery.ts'
 import type { OrderingEntryPort } from './OrderEntryWorkspace.tsx'
 
 type TableCommand = Exclude<PreparedCommand['action'], 'SubmitOrder'>
@@ -52,7 +52,11 @@ export function useTableCommands({ client, factory }: OrderingEntryPort, action:
   async function send(command: PreparedCommand, start = signal) {
     const original = remember(command)
     try { return { original, outcome: await recovery.send(command, undefined, start) } }
-    catch (error) { block(original); throw error }
+    catch (error) {
+      // A basket conflict was observed alongside the exact pending row. Keep status lookup available.
+      if (!(error instanceof CloseBasketBlocked)) block(original)
+      throw error
+    }
   }
   async function check(original: CommandSnapshot, retry: boolean) {
     try {

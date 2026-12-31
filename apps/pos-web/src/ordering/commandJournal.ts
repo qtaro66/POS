@@ -2,9 +2,10 @@ import { validateCommandSnapshot, type CommandScope, type CommandSnapshot } from
 import { basketsStore, commandsStore, createOrderingDatabase } from './orderingDatabase.ts'
 
 export interface JournalEntry { readonly command: CommandSnapshot; readonly state: 'pending' | 'resolved' }
+type LoadedEntry = JournalEntry & { readonly closeBasket?: unknown }
 export interface CommandJournal {
   add(command: CommandSnapshot): Promise<boolean>
-  load(scope: CommandScope, requestId: string): Promise<JournalEntry | null>
+  load(scope: CommandScope, requestId: string, withCloseBasket?: boolean): Promise<LoadedEntry | null>
   list(scope: CommandScope): Promise<readonly JournalEntry[]>
   resolve(command: CommandSnapshot): Promise<void>
   finalize(command: CommandSnapshot): Promise<void>
@@ -62,14 +63,20 @@ export function createCommandJournal(factory?: IDBFactory): CommandJournal {
         }
       })
     },
-    async load(scope, requestId) {
-      return transaction<JournalEntry | null>('readonly', (store, result) => {
+    async load(scope, requestId, withCloseBasket = false) {
+      return transaction<LoadedEntry | null>('readonly', (store, result) => {
         const request = store.get(key({ ...scope, requestId }))
         request.onsuccess = () => {
-          try { result(request.result === undefined ? null : readJournalEntry(request.result)) }
-          catch { store.transaction.abort() }
+          try {
+            const entry = request.result === undefined ? null : readJournalEntry(request.result)
+            if (!withCloseBasket || entry?.command.action !== 'CloseTable') { result(entry); return }
+            // Check the reservation and its owner's basket in a single read-only snapshot.
+            const { employeeId, tableSessionId } = entry.command
+            const basket = store.transaction.objectStore(basketsStore).get([...scopeKey(scope), employeeId, tableSessionId])
+            basket.onsuccess = () => result({ ...entry, closeBasket: basket.result })
+          } catch { store.transaction.abort() }
         }
-      })
+      }, withCloseBasket)
     },
     async list(scope) {
       return transaction<JournalEntry[]>('readonly', (store, result) => {

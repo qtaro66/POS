@@ -31,6 +31,11 @@ async function run({ scenario, page, browser, fixture, origin, check, rows, repl
   async function confirm(tab) {
     await tab.getByLabel('เหตุผลปิดโต๊ะ').fill(reason)
     await b(tab, 'ปิดโต๊ะว่าง').click()
+    const review = tab.getByRole('region', { name: 'ตรวจสอบก่อนปิดโต๊ะ', exact: true })
+    for (const text of ['ยืนยันปิดโต๊ะ A01 และคืนเป็นโต๊ะว่าง?', 'เหตุผล: ' + reason,
+      'ไม่มีรายการคงเหลือ · ไม่มียอดค้างชำระ', 'ไม่มีประวัติรายการ']) {
+      await review.getByText(text, { exact: true }).waitFor()
+    }
   }
   async function close(tab) {
     await confirm(tab)
@@ -218,13 +223,30 @@ async function run({ scenario, page, browser, fixture, origin, check, rows, repl
   }
   const checked = page.waitForResponse(value => value.url().endsWith('/commands/' + requestId))
   await checking().click(); check((await checked).status(), unsent ? 404 : 200)
+  if (scenario === 'CloseUnsentRestart') {
+    await page.getByRole('button', { name: /^A01 / }).click()
+    await prepareOrder(page)
+    const draft = await readLocal(page, 'baskets')
+    check(draft.length, 1); check(draft[0].lines.length, 1)
+    await b(page, 'กลับผังโต๊ะ').click()
+    await b(page, 'ยืนยันส่งคำขอปิดโต๊ะเดิมซ้ำ').click()
+    await page.getByText('ยังมีตะกร้าหรือคำขอส่งรายการค้างในเครื่อง กรุณาจัดการก่อนปิดโต๊ะ', { exact: true }).waitFor()
+    check(sent.length, 1); check(await readLocal(page, 'baskets'), draft)
+    check(await readLocal(page, 'commands'), saved); await invariant(false, 0, 0)
+    await prepareOrder(page, false)
+    await b(page, 'ลบรายการ Browser test item').click()
+    await b(page, 'ส่งออเดอร์ 0 รายการ').waitFor()
+    await b(page, 'กลับผังโต๊ะ').click()
+    await checking().click()
+  }
   if (unsent) {
     const retried = page.waitForResponse(value => value.url() === url)
     await b(page, 'ยืนยันส่งคำขอปิดโต๊ะเดิมซ้ำ').click(); check((await retried).status(), 200)
     check(sent.map(value => value.postData()), [original.postData(), original.postData()])
   } else check(sent.length, 1)
   await b(page, 'เปิดโต๊ะ Browser table A01').waitFor()
-  check(trace, unsent ? ['POST', 'GET', 'GET', 'POST'] : scenario === 'CloseStatusFailure' ? ['POST', 'GET', 'GET'] : ['POST', 'GET'])
+  check(trace, scenario === 'CloseUnsentRestart' ? ['POST', 'GET', 'GET', 'GET', 'GET', 'POST']
+    : unsent ? ['POST', 'GET', 'GET', 'POST'] : scenario === 'CloseStatusFailure' ? ['POST', 'GET', 'GET'] : ['POST', 'GET'])
   check((await readLocal(page, 'commands')).filter(row => row.command.action === 'CloseTable').length, 0)
   await invariant(true, 1, 0); await reopenAndReplay(original)
 }

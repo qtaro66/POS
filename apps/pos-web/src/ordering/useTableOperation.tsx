@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { CommandSnapshot, PreparedCommand } from '../api/orderingClient.ts'
 import type { JournalEntry } from './commandJournal.ts'
 import type { OrderingEntryPort } from './OrderEntryWorkspace.tsx'
+import { CloseBasketBlocked } from './commandRecovery.ts'
 import { useTableCommands } from './useTableCommands.ts'
 
 interface Verified {
@@ -18,6 +19,7 @@ interface Options {
   rejected: string
   uncertain: string
   absent?: string
+  basketBlocked?: string
   refreshError?: string
   confirmed?(receipt: Verified): void
   refresh(receipt: Verified): void | Promise<void>
@@ -99,8 +101,8 @@ export function useTableOperation(port: OrderingEntryPort, options: Options) {
         setRetry(original)
         setMessage(options.absent)
       } else setMessage(options.uncertain)
-    } catch {
-      if (!signal.aborted) setMessage(options.uncertain)
+    } catch (error) {
+      if (!signal.aborted) setMessage(error instanceof CloseBasketBlocked && options.basketBlocked ? options.basketBlocked : options.uncertain)
     } finally {
       locked.current = false
       if (!signal.aborted) setBusyVersion(undefined)

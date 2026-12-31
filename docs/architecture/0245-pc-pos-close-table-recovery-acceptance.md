@@ -33,6 +33,14 @@ never sends automatically, and another employee cannot take over a pending
 close. An explicit unsent retry preserves the exact original request bytes and
 performs another status read before sending.
 
+The close confirmation helper verifies the table, reason, zero remaining
+items and balance, and empty history before submission. CloseUnsentRestart
+adds a local draft after the first missing result. On retry the second lookup
+still finds no receipt, but the draft blocks the POST. Both local records
+remain intact and Branch records no close. After the cashier removes that
+draft, a new status check and explicit retry produce two further reads and
+one POST with the original bytes. The reopened session remains unaffected.
+
 See [the test matrix](../testing/cancel-payment-browser-cycle.md) for canonical
 case names, expected outcomes and invocation. Handoff evidence must bind the
 report to the clean final local commit and include the full verification gate.
