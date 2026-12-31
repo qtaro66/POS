@@ -40,11 +40,19 @@ Native Edge from repository root:
 pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeCancelledHistoryDate.ps1 -ReportPath .handoff/<task>/edge-date.json
 ~~~
 
-Thirteen canonical cases cover Today/Date/All, combined filters, clear,21-record
-pages, response-time midnight simulation, Branch restart, changed staff, malformed/
+The Paging case seeds 31 same-day cancellations plus one on either side of the
+day boundary. It compares a normal 20 + 11 traversal with pages of ten. On
+the third page a test-only browser response points back to the first cursor.
+The UI must reject that entire page, keep the 20 accepted rows and selected
+bill, and stop until refresh. Refresh must recover the original 31 IDs in
+order over four pages without sending an edited table filter.
+
+Thirteen canonical cases cover Today/Date/All, combined filters, clear, paging,
+response-time midnight simulation, Branch restart, changed staff, malformed/
 unavailable date sources and obsolete first/continuation responses after query
 replacement. Native midnight changes only a continuation's observedAt to simulate
-a later Branch observation; the store test independently advances supplied Branch
+a later Branch observation. The list retains its initial observation time across
+all 21 receipts. The store test independently advances supplied Branch
 time across midnight. Isolated Branch fixtures create real synthetic receipts on
 previous/current/next Branch calendar days. Node SQLite fingerprints are read-only;
 no renderer/adapter/hardware. Reports bind commit/clean/canonical cases/assertions/

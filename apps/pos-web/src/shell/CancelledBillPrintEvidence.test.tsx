@@ -22,6 +22,7 @@ function harness() {
     if (url.pathname.endsWith('/print-evidence')) return json(state.mode === 'null' ? { ...evidence(), job: null } : state.mode === 'foreign' ? { ...evidence(), branchId: 'OTHER' } : evidence())
     const v = page(); if (state.mode === 'badAttempts') v.items[0].automaticRetryAllowed = true
     if (state.pages) { v.job = { ...job(), attemptCount: 21 }; v.items = url.searchParams.has('cursor') ? [attempt(state.mode === 'duplicate' ? 1 : 21)] : Array.from({ length: 20 }, (_, i) => attempt(i + 1)); v.nextCursor = url.searchParams.has('cursor') ? null : 'NEXT' }
+    if (state.mode === 'empty' && url.searchParams.has('cursor')) v.items = []
     return json(v)
   } }); return { client, state, calls }
 }
@@ -51,8 +52,8 @@ it.each(['503', 'foreign'])('fails closed for %s and explicitly refreshes', asyn
 it('keeps original job visible when the attempt source is malformed', async () => {
   const { client, state } = harness(); state.mode = 'badAttempts'; render(<CancelledBillPrintEvidence port={client} subject={subject()} order={order()} />); expect((await screen.findByRole('alert')).textContent).toContain('ยังอ่านประวัติการส่งงานนี้ไม่ได้'); expect(screen.getByText('งานต้นฉบับ JOB:1 · สถานีเดิม KITCHEN')).toBeTruthy(); expect(screen.queryByText('ครั้งที่ 1 · ไม่ทราบผล (Unknown)')).toBeNull()
 })
-it('rejects duplicate continuation and retains the first page until refresh', async () => {
-  const { client, state } = harness(); state.pages = true; const { container } = render(<CancelledBillPrintEvidence port={client} subject={subject()} order={order()} />); await screen.findByRole('button', { name: 'อ่านประวัติการส่งเพิ่มเติม' }); state.mode = 'duplicate'; fireEvent.click(screen.getByRole('button', { name: 'อ่านประวัติการส่งเพิ่มเติม' })); await screen.findByRole('alert'); expect(container.querySelectorAll('.cancelled-print-attempts > li')).toHaveLength(20); state.mode = 'ok'; fireEvent.click(screen.getByRole('button', { name: 'อ่านหลักฐานงานพิมพ์เดิมใหม่' })); await screen.findByRole('button', { name: 'อ่านประวัติการส่งเพิ่มเติม' }); fireEvent.click(screen.getByRole('button', { name: 'อ่านประวัติการส่งเพิ่มเติม' })); await waitFor(() => expect(container.querySelectorAll('.cancelled-print-attempts > li')).toHaveLength(21))
+it.each(['duplicate', 'empty'])('rejects %s continuation and retains the first page until refresh', async mode => {
+  const { client, state } = harness(); state.pages = true; const { container } = render(<CancelledBillPrintEvidence port={client} subject={subject()} order={order()} />); await screen.findByRole('button', { name: 'อ่านประวัติการส่งเพิ่มเติม' }); state.mode = mode; fireEvent.click(screen.getByRole('button', { name: 'อ่านประวัติการส่งเพิ่มเติม' })); await screen.findByRole('alert'); expect(container.querySelectorAll('.cancelled-print-attempts > li')).toHaveLength(20); state.mode = 'ok'; fireEvent.click(screen.getByRole('button', { name: 'อ่านหลักฐานงานพิมพ์เดิมใหม่' })); await screen.findByRole('button', { name: 'อ่านประวัติการส่งเพิ่มเติม' }); fireEvent.click(screen.getByRole('button', { name: 'อ่านประวัติการส่งเพิ่มเติม' })); await waitFor(() => expect(container.querySelectorAll('.cancelled-print-attempts > li')).toHaveLength(21))
 })
 it('ignores a late attempt source after explicit refresh', async () => {
   const { client } = harness(); let release!: () => void; const hold = new Promise<void>(resolve => { release = resolve }), selected = subject(), original = order(); let first = true

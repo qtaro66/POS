@@ -19,6 +19,7 @@ function harness() {
     const url = new URL(String(input)); calls.push({ url, init: init! }); if (state.mode === '503') return json({}, 503)
     const source = url.searchParams.get('source') as AdjustmentSource, v = page(source); if (state.mode === 'foreign') v.branchId = 'OTHER'
     if (state.pages) { v.items = url.searchParams.has('cursor') ? [item(source, state.mode === 'duplicate' ? 1 : 11)] : Array.from({ length: 10 }, (_, i) => item(source, i + 1)); v.nextCursor = url.searchParams.has('cursor') ? null : 'NEXT' }
+    if (state.mode === 'empty' && url.searchParams.has('cursor')) v.items = []
     return json(v)
   } }); return { client, state, calls }
 }
@@ -46,8 +47,8 @@ it('shows separate recorded sources, approver, zero price and no mutation or PIN
 it.each(['503', 'foreign'])('fails closed for %s and refreshes explicitly', async mode => {
   const { client, state } = harness(); state.mode = mode; render(<CancelledBillAdjustments read={client.cancelledBillAdjustments} subject={subject()} />); expect((await screen.findByRole('alert')).textContent).toContain('ยังอ่านหลักฐานส่วนลดหรือราคาไม่ได้'); state.mode = 'ok'; fireEvent.click(screen.getByRole('button', { name: 'อ่านหลักฐานส่วนลดและราคาใหม่' })); await screen.findByText(/หลังเปลี่ยน: จำนวนเงิน 20/)
 })
-it('rejects duplicate source continuation and retains prior rows until refresh', async () => {
-  const { client, state } = harness(); state.pages = true; const { container } = render(<CancelledBillAdjustments read={client.cancelledBillAdjustments} subject={subject()} />); await screen.findByRole('button', { name: 'อ่านหลักฐานส่วนลดหรือราคาเพิ่มเติม' }); state.mode = 'duplicate'; fireEvent.click(screen.getByRole('button', { name: 'อ่านหลักฐานส่วนลดหรือราคาเพิ่มเติม' })); await screen.findByRole('alert'); expect(container.querySelectorAll('.cancelled-adjustments-list > li')).toHaveLength(10); state.mode = 'ok'; fireEvent.click(screen.getByRole('button', { name: 'อ่านหลักฐานส่วนลดและราคาใหม่' })); await screen.findByRole('button', { name: 'อ่านหลักฐานส่วนลดหรือราคาเพิ่มเติม' }); fireEvent.click(screen.getByRole('button', { name: 'อ่านหลักฐานส่วนลดหรือราคาเพิ่มเติม' })); await waitFor(() => expect(container.querySelectorAll('.cancelled-adjustments-list > li')).toHaveLength(11))
+it.each(['duplicate', 'empty'])('rejects %s source continuation and retains prior rows until refresh', async mode => {
+  const { client, state } = harness(); state.pages = true; const { container } = render(<CancelledBillAdjustments read={client.cancelledBillAdjustments} subject={subject()} />); await screen.findByRole('button', { name: 'อ่านหลักฐานส่วนลดหรือราคาเพิ่มเติม' }); state.mode = mode; fireEvent.click(screen.getByRole('button', { name: 'อ่านหลักฐานส่วนลดหรือราคาเพิ่มเติม' })); await screen.findByRole('alert'); expect(container.querySelectorAll('.cancelled-adjustments-list > li')).toHaveLength(10); state.mode = 'ok'; fireEvent.click(screen.getByRole('button', { name: 'อ่านหลักฐานส่วนลดและราคาใหม่' })); await screen.findByRole('button', { name: 'อ่านหลักฐานส่วนลดหรือราคาเพิ่มเติม' }); fireEvent.click(screen.getByRole('button', { name: 'อ่านหลักฐานส่วนลดหรือราคาเพิ่มเติม' })); await waitFor(() => expect(container.querySelectorAll('.cancelled-adjustments-list > li')).toHaveLength(11))
 })
 it('does not substitute a late Discount source after switching to PriceOverride', async () => {
   const { client } = harness(); let release!: () => void; const hold = new Promise<void>(resolve => { release = resolve }), selected = subject()

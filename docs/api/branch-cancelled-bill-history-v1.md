@@ -21,6 +21,19 @@ and observedAt (UTC). Criteria always has tableId, tableSessionId, commandReques
 documented in branch-cancel-bill-v1.md. The insertion-order high-water/anchor cursor
 keeps newer cancellations outside an existing traversal. Refresh starts a new traversal.
 
+The PC list keeps its first observation time and resolved search criteria across
+pages. A continuation must return at least one new cancellation and must preserve
+the Branch and criteria. A cursor pointing back to any consumed page invalidates
+the whole response before rows are appended. The selected detail and accepted
+rows remain visible. Refresh starts over with the applied filters, leaving any
+unsubmitted edits separate.
+
+The same checks for empty continuations, cycles and repeated record identities
+cover original orders, print attempts, transfers, discounts, price approvals and
+the shared event view. Print attempts also require distinct attempt numbers.
+Each view retains its existing recovery controls. Reading a page never retries a
+print job or changes the cancellation.
+
 Detail has exactly schemaVersion1, branchId, receipt, lines and observedAt. A line has
 orderLineId, sellableItemId, displayName, originalQuantity, activeQuantity (0), status
 (recorded Active or Cancelled), unitPrice, masterUnitPrice, fulfillmentType (DineIn or

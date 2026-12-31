@@ -1,3 +1,4 @@
+import { appendHistoryRows } from './historyContinuation.ts'
 import { historyRead } from './historyRead.ts'
 import { CancelledTransferPrint } from './CancelledTransferPrint.tsx'
 import { useEffect, useRef, useState } from 'react'
@@ -20,8 +21,8 @@ function Source({ read, subject, print, attempts, copies, copyAttempts }: Props)
     try {
       const result = await historyRead(abort.signal, signal => read(subject, { cursor }, signal)); if (!alive.current || abort.signal.aborted) return
       if (result.kind !== 'ok') throw new Error(); const next = parseCancelledBillTransfers(result.value, subject, {})
-      if (seen.current.has(cursor) || next.nextCursor === cursor || next.items.some(item => page.items.some(old => old.transferRequestId === item.transferRequestId))) throw new Error()
-      seen.current.add(cursor); setState({ owner: read, page: { ...next, items: [...page.items, ...next.items] }, error: '' })
+      const items = appendHistoryRows(page, next, seen.current, item => item.transferRequestId)
+      seen.current.add(cursor); setState({ owner: read, page: { ...page, nextCursor: next.nextCursor, items }, error: '' })
     } catch { if (!abort.signal.aborted) setState(old => old?.owner === read ? { ...old, error: 'อ่านหลักฐานการย้ายเพิ่มเติมไม่ได้ คงผลเดิมไว้ กรุณาอ่านใหม่' } : old) }
     finally { if (continuation.current === abort) lock.current = false; if (!abort.signal.aborted) setBusy(false) }
   }
