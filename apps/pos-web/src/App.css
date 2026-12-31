@@ -19,6 +19,11 @@
 .change-table-panel fieldset { padding: 12px; margin: 8px 0; border: 1px solid #c5d8e7; border-radius: 8px; }
 .change-table-panel label { display: inline-flex; align-items: center; gap: 8px; margin: 4px 12px 4px 0; }
 .change-table-panel input[type="number"] { width: 100px; }
+.transfer-items fieldset { min-width: 0; background: white; }
+.transfer-items legend { font-weight: 700; }
+.transfer-items p { margin: 4px 0; }
+.transfer-review { margin: 12px 0; padding: 16px; background: #eef8fa; border-left: 4px solid #007d93; }
+.transfer-review-line { margin: 10px 0; padding: 12px; background: white; border-radius: 8px; }
 .page-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
 .page-header h2 { font-size: 26px; }
 .eyebrow { font-size: 13px; color: #586e84; margin-bottom: 4px; }

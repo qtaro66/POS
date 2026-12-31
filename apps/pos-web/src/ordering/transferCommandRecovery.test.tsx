@@ -37,7 +37,7 @@ function queued(body: NoticeCopyIntent): NoticeCopyReceipt {
 function source() {
   const detail = previewDetail('SOURCE', 'A01'), batch = detail.batches[0]!
   return { ...detail, session: { ...detail.session, status: 'Ordering' as const, tableVersion: 2 }, hasOpenCancellationRequest: false,
-    batches: [{ ...batch, lines: [{ ...batch.lines[0]!, orderLineId: 'LINE', originalQuantity: 3, activeQuantity: 3, status: 'Active' as const, productionStationId: 'KITCHEN' }] }] }
+    batches: [{ ...batch, lines: [{ ...batch.lines[0]!, orderLineId: 'LINE', displayName: 'Test', originalQuantity: 3, activeQuantity: 3, status: 'Active' as const, productionStationId: 'KITCHEN' }] }] }
 }
 const button = (name: string) => screen.getByRole('button', { name })
 const find = (name: string) => screen.findByRole('button', { name })

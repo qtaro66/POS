@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { IDBFactory } from 'fake-indexeddb'
 import { describe, expect, it, vi } from 'vitest'
@@ -19,7 +19,7 @@ const request = (): TransferItemsRequest => ({ schemaVersion: 1, commandRequestI
 const totals = (gross: number, discount = 0) => ({ itemGrossAmount: gross, lineDiscountAmount: discount, billDiscountAmount: 0, serviceChargeAmount: 0, vatInclusiveAmount: 0, roundingAdjustment: Math.floor(gross - discount) - (gross - discount), amountDue: Math.floor(gross - discount) })
 const preview = (body = request()) => ({ schemaVersion: 1, branchId: 'BRANCH', commandRequestId: body.commandRequestId, sourceSessionId: body.sourceSessionId, destinationSessionId: body.destinationSessionId,
   sourceTableId: 'A01', destinationTableId: 'A02', sourceVersion: body.sourceVersion, destinationVersion: body.destinationVersion, sourceBefore: totals(300, 1), sourceAfter: totals(200, .67), destinationBefore: totals(0), destinationAfter: totals(100, .33),
-  lines: body.items.map(line => ({ sourceOrderLineId: line.orderLineId, destinationOrderLineId: 'NEW-LINE', displayName: 'Captured item', availableQuantity: 3, movedQuantity: line.quantity, remainingQuantity: 3 - line.quantity, originalDiscountRequested: 1, remainingDiscountAllocation: .67, movedDiscountAllocation: .33 })), previewToken: 'A'.repeat(64) })
+  lines: body.items.map(line => ({ sourceOrderLineId: line.orderLineId, destinationOrderLineId: 'NEW-' + line.orderLineId, displayName: source().batches[0].lines[0].displayName, availableQuantity: 3, movedQuantity: line.quantity, remainingQuantity: 3 - line.quantity, originalDiscountRequested: 1, remainingDiscountAllocation: .67, movedDiscountAllocation: .33 })), previewToken: 'A'.repeat(64) })
 const receipt = (body: TransferItemsRequest) => ({ schemaVersion: 1, preview: preview(body), sourceVersion: body.sourceVersion + 1, destinationVersion: body.destinationVersion + 1, committedAt: '2026-12-06T00:00:00Z' })
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
 const active = () => json({ schemaVersion: 1, includesAvailableTables: false, sessions: [{ tableSessionId: 'DESTINATION', tableId: 'A02', status: 'Ordering', tableVersion: 1 }] })
@@ -172,4 +172,143 @@ it('leaves a transfer pending on a stalled lookup until the operator reads the e
   expect(read.mock.calls.map(call => call[0])).toEqual([intent, intent])
   expect(commit).not.toHaveBeenCalled()
   expect(await journal.load()).toBeNull()
+})
+
+describe('transfer line review', () => {
+  const review = () => screen.queryByRole('region', { name: 'ยืนยันยอดย้ายรายการ' })
+  const show = () => screen.getByRole('button', { name: 'แสดงยอดทั้งสองโต๊ะก่อนย้าย' })
+  function change(name: string, value: string) {
+    fireEvent.change(screen.getByLabelText(name), { target: { value } })
+  }
+  async function open(transform = (data: ReturnType<typeof preview>) => data, pause?: Promise<void>) {
+    const detail = source(), first = detail.batches[0].lines[0]
+    const second = { ...first, orderLineId: 'SECOND', fulfillmentType: 'Takeaway' as const, comment: 'เผ็ดน้อย', options: [], productionStationId: null }
+    const both = { ...detail, batches: [{ ...detail.batches[0], lines: [first, second] }] }
+    const requests: TransferItemsRequest[] = []
+    const client = createOrderingClient(identity, { fetch: async (url, init) => {
+      if (init.method === 'GET') return active()
+      const body = JSON.parse(String(init.body)) as TransferItemsRequest
+      requests.push(body)
+      if (pause) await pause
+      return json(String(url).endsWith('/preview') ? transform(preview(body)) : receipt(body))
+    } })
+    const factory = new IDBFactory(), refresh = vi.fn()
+    const panel = (data: typeof both) => <TransferItems port={{ client, factory }} detail={data} refresh={refresh} />
+    const view = render(panel(both))
+    await screen.findByRole('option', { name: 'A02' })
+    change('โต๊ะรับรายการ', 'DESTINATION')
+    change('เหตุผลย้ายรายการ', 'แยกกลุ่ม')
+    change('จำนวนย้ายรายการ 1', '2')
+    return { requests, refresh, factory, both, renderAgain: (data: typeof both) => view.rerender(panel(data)) }
+  }
+
+  it('distinguishes identical menu names and carries the selected row, note and fulfillment through confirmation', async () => {
+    const { requests, refresh } = await open()
+    const groups = screen.getAllByRole('group')
+    expect(groups[0].textContent).toContain('ทานที่ร้าน')
+    expect(groups[0].textContent).toContain('ไข่ดาว ×1')
+    expect(groups[0].textContent).toContain('ไม่ใส่ต้นหอม')
+    expect(groups[1].textContent).toContain('กลับบ้าน')
+    expect(groups[1].textContent).toContain('เผ็ดน้อย')
+    expect(screen.queryByLabelText('จำนวนแจ้งสถานีรายการ 2')).toBeNull()
+    change('จำนวนย้ายรายการ 1', '0')
+    change('จำนวนย้ายรายการ 2', '1')
+    fireEvent.click(show())
+    const summary = await screen.findByRole('region', { name: 'ยืนยันยอดย้ายรายการ' })
+    expect(summary.textContent).toContain('รายการ 2')
+    expect(summary.textContent).toContain('กลับบ้าน')
+    expect(summary.textContent).toContain('เผ็ดน้อย')
+    expect(summary.textContent).not.toContain('ไข่ดาว')
+    expect(summary.textContent).toContain('ไม่มีสถานี')
+    expect(summary.textContent).toContain('แยกกลุ่ม')
+    fireEvent.click(within(summary).getByRole('button'))
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce())
+    expect(requests[1]).toEqual({ ...requests[0], previewToken: 'A'.repeat(64) })
+    expect(requests[1].items).toEqual([{ orderLineId: 'SECOND', quantity: 1, notifyQuantity: 0 }])
+  })
+
+  it('reviews per-item options, partial notice counts and unmarked stations on the same preview', async () => {
+    const { requests } = await open()
+    change('จำนวนแจ้งสถานีรายการ 1', '1')
+    change('จำนวนย้ายรายการ 2', '3')
+    fireEvent.click(show())
+    const summary = await screen.findByRole('region', { name: 'ยืนยันยอดย้ายรายการ' })
+    expect(summary.textContent).toContain('ไข่ดาว ×1 ต่อหน่วย')
+    expect(summary.textContent).toContain('ย้าย 2 จาก 3 · เหลือ 1')
+    expect(summary.textContent).toContain('แจ้ง KITCHEN 1')
+    expect(summary.textContent).toContain('ย้าย 3 จาก 3 · เหลือ 0')
+    expect(summary.textContent).toContain('ไม่มีสถานี')
+    expect(requests).toHaveLength(1)
+  })
+
+  it('distinguishes a station opt-out from a line with no station and commits the reviewed zero', async () => {
+    const { requests, refresh } = await open()
+    change('จำนวนแจ้งสถานีรายการ 1', '0')
+    fireEvent.click(show())
+    const summary = await screen.findByRole('region', { name: 'ยืนยันยอดย้ายรายการ' })
+    expect(summary.textContent).toContain('ไม่แจ้ง KITCHEN')
+    expect(summary.textContent).not.toContain('ไม่มีสถานี')
+    fireEvent.click(within(summary).getByRole('button'))
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce())
+    expect(requests[1].items[0].notifyQuantity).toBe(0)
+  })
+
+  it('ignores a late preview after a same-version table change, even after returning to the original table', async () => {
+    let release!: () => void
+    const pause = new Promise<void>(resolve => { release = resolve })
+    const { both, renderAgain, requests, factory } = await open(undefined, pause)
+    fireEvent.click(show())
+    await waitFor(() => expect(requests).toHaveLength(1))
+    renderAgain({ ...both, session: { ...both.session, tableId: 'A04' } })
+    renderAgain(both)
+    await act(async () => { release(); await pause })
+    await screen.findByRole('option', { name: 'A02' })
+    expect(review()).toBeNull()
+    expect((screen.getByLabelText('โต๊ะรับรายการ') as HTMLSelectElement).value).toBe('')
+    expect(await createTransferItemsJournal(scope, factory).load()).toBeNull()
+    expect(requests).toHaveLength(1)
+  })
+
+  it.each(['เหตุผลย้ายรายการ', 'โต๊ะรับรายการ', 'จำนวนย้ายรายการ 1', 'จำนวนแจ้งสถานีรายการ 1'])('retires the old preview even after reverting %s', async name => {
+    const { requests } = await open()
+    change('จำนวนแจ้งสถานีรายการ 1', '1')
+    const original = (screen.getByLabelText(name) as HTMLInputElement).value
+    fireEvent.click(show())
+    await waitFor(() => expect(review()).not.toBeNull())
+    change(name, '')
+    change(name, original)
+    expect(review()).toBeNull()
+    fireEvent.click(show())
+    await waitFor(() => expect(review()).not.toBeNull())
+    expect(requests).toHaveLength(2)
+    expect(requests[1].commandRequestId).not.toBe(requests[0].commandRequestId)
+  })
+
+  it.each(['source', 'destination', 'quantity', 'name'])('rejects mismatched %s evidence before staging the command', async problem => {
+    const { requests, factory } = await open(data => {
+      if (problem === 'source') data.sourceTableId = 'A03'
+      if (problem === 'destination') data.destinationTableId = 'A04'
+      if (problem === 'name') data.lines[0].displayName = 'Different'
+      if (problem === 'quantity') { data.lines[0].availableQuantity++; data.lines[0].remainingQuantity++ }
+      return data
+    })
+    fireEvent.click(show())
+    await waitFor(() => expect(show().hasAttribute('disabled')).toBe(false))
+    expect(review()).toBeNull()
+    expect(screen.getByRole('alert').textContent).toContain('รีเฟรช')
+    expect(requests).toHaveLength(1)
+    expect(await createTransferItemsJournal(scope, factory).load()).toBeNull()
+  })
+
+  it('drops a preview after a source note changes without a version bump, including after restoring the original detail', async () => {
+    const { both, renderAgain, requests } = await open()
+    fireEvent.click(show())
+    await waitFor(() => expect(review()).not.toBeNull())
+    const batch = both.batches[0]
+    renderAgain({ ...both, batches: [{ ...batch, lines: batch.lines.map(line => ({ ...line, comment: 'ใหม่' })) }] })
+    expect(review()).toBeNull()
+    renderAgain(both)
+    expect(review()).toBeNull()
+    expect(requests).toHaveLength(1)
+  })
 })
