@@ -20,6 +20,13 @@ async function run({ scenario, page, browser, fixture, origin, check, rows, repl
       await page.getByRole('button', { name: /^เพิ่มจำนวน Browser test item/ }).click()
       await page.getByLabel(/^จำนวน Browser test item/).filter({ hasText: new RegExp('^' + current + '$') }).waitFor()
     }
+    if (scenario === 'MoveSubset' && quantity === 3) {
+      const article = page.getByRole('article', { name: 'รายการ 1: Browser test item', exact: true })
+      await article.locator('details > summary').click()
+      await article.getByLabel('หมายเหตุ', { exact: true }).fill('Move note')
+      await article.getByRole('button', { name: 'ใช้หมายเหตุ', exact: true }).click()
+      await page.getByLabel('รับสินค้า Browser test item', { exact: true }).selectOption('Takeaway')
+    }
     const submitted = page.waitForResponse(response => response.url().endsWith('/api/v1/ordering/orders'))
     await b(page, 'ส่งออเดอร์ 1 รายการ').click(); check((await submitted).status(), 200)
     await page.getByRole('status').filter({ hasText: 'สาขารับออร์เดอร์แล้ว · Request ID:' }).waitFor()
@@ -68,6 +75,24 @@ async function run({ scenario, page, browser, fixture, origin, check, rows, repl
   })
   result.Phase = 'move-confirm'
   await b(page, 'ย้ายโต๊ะ').click(); check(posts.length, 0)
+  if (scenario === 'MoveSubset' || scenario === 'MoveDeselect') {
+    const review = page.getByRole('region', { name: 'ตรวจสอบรายการย้ายโต๊ะ', exact: true })
+    const station = rows('order_lines')[0].production_station_id
+    check(await review.getByText('เหตุผล: Guests moved', { exact: true }).isVisible(), true)
+    check(await review.getByRole('listitem').count(), 1)
+    if (scenario === 'MoveSubset') {
+      check(await review.getByText('กลับบ้าน', { exact: true }).isVisible(), true)
+      check(await review.getByText('หมายเหตุ: Move note', { exact: true }).isVisible(), true)
+      check(await review.getByText('แจ้ง ' + station + ' 1 จาก 3', { exact: true }).isVisible(), true)
+      const count = page.getByLabel('จำนวนแจ้งรายการ 1', { exact: true })
+      await count.fill('2'); await count.fill('1')
+      check(await review.count(), 0); check(posts.length, 0)
+      await b(page, 'ย้ายโต๊ะ').click()
+      check(await review.getByText('แจ้ง ' + station + ' 1 จาก 3', { exact: true }).isVisible(), true)
+    } else {
+      check(await review.getByText('ไม่แจ้ง ' + station + ' · พนักงานเช็คอาหารดำเนินการ', { exact: true }).isVisible(), true)
+    }
+  }
   const response = recovery ? null : page.waitForResponse(value => value.url() === url)
   await b(page, 'ยืนยันย้ายโต๊ะ').click()
   result.Phase = 'move-result'

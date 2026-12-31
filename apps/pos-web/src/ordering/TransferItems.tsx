@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTransferCommand, useTransferOwnerKey } from './useTransferCommand.ts'
 import type { OrderingEntryPort } from './OrderEntryWorkspace.tsx'
-import { strings } from './strings.ts'
+import { MoveLineDetails } from './MoveLineDetails.tsx'
 import type { AcceptedLine, SessionDetail } from '../api/orderingContracts.ts'
 import { TransferItemsRejected, validateTransferItemsRequest, type TransferItemsPreview, type TransferItemsReceipt, type TransferItemsRequest, type TransferItemsTotals } from '../api/transferItemsContracts.ts'
 import { useTableChoices } from './useTableChoices.ts'
@@ -84,14 +84,6 @@ function Totals({ label, before, after }: { label: string; before: TransferItems
     <p>ส่วนลดรายการ {money(after.lineDiscountAmount)} · ส่วนลดท้ายบิล {money(after.billDiscountAmount)} · Service Charge {money(after.serviceChargeAmount)} · VAT ในยอด {money(after.vatInclusiveAmount)} · ปรับเศษ {money(after.roundingAdjustment)}</p></div>
 }
 
-function LineDetails({ line }: { line: AcceptedLine }) {
-  return <>
-    <p>{line.fulfillmentType === 'DineIn' ? strings.dineIn : strings.takeaway}</p>
-    {line.options.map((option, index) => <p key={index}>+ {option.displayName} ×{option.quantityPerItem} ต่อหน่วย</p>)}
-    {line.comment && <p>หมายเหตุ: {line.comment}</p>}
-  </>
-}
-
 type ReviewedLine = { line: AcceptedLine; number: number; notifyQuantity: number }
 
 function TransferItemsForm({ client, detail, lines, loaded, submit }: {
@@ -161,7 +153,7 @@ function TransferItemsForm({ client, detail, lines, loaded, submit }: {
         <label>โต๊ะรับรายการ<select disabled={busy || result?.kind !== 'ok'} value={destination} onChange={event => destinations.select(event.target.value)}><option value="">เลือกโต๊ะที่เปิดอยู่</option>{tables.map(table => <option key={table.tableSessionId} value={table.tableSessionId}>{table.tableId}</option>)}</select></label>
         <label>เหตุผลย้ายรายการ<input maxLength={500} disabled={busy} value={reason} onChange={event => setReason(event.target.value)} /></label>
         {lines.map((line, index) => <fieldset key={line.orderLineId} disabled={busy}><legend>รายการ {index + 1}: {line.displayName} · คงเหลือ {line.activeQuantity}</legend>
-          <LineDetails line={line} />
+          <MoveLineDetails line={line} />
           {line.productionStationId === undefined ? <p role="status">ข้อมูลสถานีไม่ครบ กรุณารีเฟรชข้อมูล</p>
             : <p>{line.productionStationId === null ? 'ไม่มีสถานี' : 'สถานี ' + line.productionStationId}</p>}
           <label>จำนวนย้ายรายการ {index + 1}<input type="number" min={0} max={line.activeQuantity} step={1} value={quantities[line.orderLineId] ?? '0'} onChange={event => { setQuantities(values => ({ ...values, [line.orderLineId]: event.target.value })); setNotifications(values => { const next = { ...values }; delete next[line.orderLineId]; return next }) }} /></label>
@@ -176,7 +168,7 @@ function TransferItemsForm({ client, detail, lines, loaded, submit }: {
           return <div key={line.orderLineId} className="transfer-review-line">
             <strong>รายการ {number}: {line.displayName}</strong>
             <p>ย้าย {allocation.movedQuantity} จาก {allocation.availableQuantity} · เหลือ {allocation.remainingQuantity}</p>
-            <LineDetails line={line} />
+            <MoveLineDetails line={line} />
             <p>{line.productionStationId === null ? 'ไม่มีสถานี' : notifyQuantity === 0
               ? 'ไม่แจ้ง ' + line.productionStationId : 'แจ้ง ' + line.productionStationId + ' ' + notifyQuantity}</p>
           </div>

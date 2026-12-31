@@ -49,3 +49,30 @@ This slice does not implement TransferItems, bill cancellation, payment reversal
 or hardware actions. D21.3 requires explicit approval before merge for the schema,
 contract and security/payment-related changes. Full final clean-commit validation
 and separate browser evidence are required for handoff.
+
+## Reviewing a whole-table move
+
+D03 moves the entire editable session. A station quantity controls notification
+only. The choice and confirmation show the same active line numbers, fulfillment,
+options per unit and notes as the source. The same line details appear when
+[transferring selected items](0264-pc-pos-transfer-items.md). Cancelled lines
+and zero balances of fully transferred items are excluded from the move form.
+
+Review the source, destination, reason and each notice quantity before confirming.
+The default is the full active quantity for each routed line. An explicit zero
+keeps the line in the move and sends zero for that station. Lines without a
+station stay visible for manual handling and have no station selection in the
+request. Missing routing metadata blocks a new move. The review describes
+the requested notices. Check the [notice status](0249-pc-pos-change-table-notice-outbox.md)
+separately for delivery evidence.
+
+Each editable visit owns its reason, destination, quantity choices and confirmation.
+Switching sessions, losing the source detail, entering payment lock or replacing
+the current table, version or active lines discards the form. Returning to the
+same table starts a new visit. A retry or refresh of only the availability list
+retains the draft reason and quantities for the unchanged source. Select the
+destination and confirm again. Any edit retires the previous confirmation.
+
+The journal and last confirmed notice reference remain scoped to the signed-in
+owner outside this form. Changing the source cannot retarget a saved command.
+The Branch transaction still checks availability and the expected version.

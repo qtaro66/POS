@@ -39,3 +39,19 @@ handoff requires the complete repository gate and the browser report on the
 same clean commit. D21.3 approval still applies when the handoff checker marks
 the shared payment/cash acceptance paths as high risk. TransferItems remains a
 separate implementation slice.
+
+## Whole-table review coverage
+
+The current 84-case CancelPayment suite includes MoveSubset and MoveDeselect.
+MoveSubset submits a Takeaway line with a note, checks a notice for one of
+three units, changes the count and restores it, and requires a new confirmation
+before the first move POST. MoveDeselect checks the manual handling instruction
+for a routed line with a zero notice count. Both cases compare the submitted
+selection with the cashier document, check the notice jobs and finish simulated
+cash settlement. The TransferItems suite also exercises the shared line display.
+
+Component coverage includes identical menu names with different fulfillment,
+stationless and empty moves, changed source details at the same version, a
+missing or payment-locked selection, returning to a previous source, and a
+destination-only refresh. See [move review](0246-pc-pos-change-table.md)
+and [destination retries](0331-pc-pos-table-operation-read-recovery.md).
