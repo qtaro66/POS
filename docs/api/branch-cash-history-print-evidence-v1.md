@@ -47,6 +47,15 @@ active attempt and job status may change between pages. Do not reject a valid
 new observation merely because its status/count differs from the earlier page.
 Maintenance/restore requires a fresh traversal.
 
+PC POS checks all pages of attempts for repeated attempt IDs, repeated
+attempt numbers and cursors that point back to an accepted page. A
+continuation must add at least one row. Invalid continuations leave the
+accepted attempts visible. An explicit read can retry the same cursor.
+An empty first page is valid. Refresh starts an independent traversal.
+
+A retry here reads existing history only. It never resends a job, authorizes
+a copy or changes a job whose delivery outcome is Unknown.
+
 ## Errors and interpretation
 
 Missing/foreign parent: 404 CashHistoryNotFound. Missing/out-of-scope snapshot:

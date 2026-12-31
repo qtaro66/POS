@@ -1,3 +1,4 @@
+import { appendHistoryRows } from './historyContinuation.ts'
 import { historyRead } from './historyRead.ts'
 import { KitchenReprintAction } from './KitchenReprintWorkspace.tsx'
 import { CashHistoryKitchenReprints } from './CashHistoryKitchenReprints.tsx'
@@ -18,12 +19,14 @@ function Attempts({ read, branchId, requestId, snapshot, job }: { read: Attempts
   const [state, setState] = useState<{ owner: AttemptsRead; revision: number; page: CashHistoryPrintAttemptsPage | null } | null>(null)
   const [moreState, setMoreState] = useState<{ owner: AttemptsRead; revision: number; loading: boolean; error: string } | null>(null)
   const continuation = useRef<AbortController | null>(null)
+  const seen = useRef(new Set<string>())
   useEffect(() => {
     const abort = new AbortController()
     if (read) void historyRead(abort.signal, signal => read(requestId, snapshot.snapshotId, job.printJobId, { limit: 20 }, signal)).then(result => {
       if (abort.signal.aborted) return
       let page: CashHistoryPrintAttemptsPage | null = null
       try { if (result.kind === 'ok') { const parsed = parseCashHistoryPrintAttempts(result.value, branchId, requestId, snapshot.snapshotId, job.printJobId, { limit: 20 }, snapshot); if (samePrintJobIdentity(parsed.job, job)) page = parsed } } catch { /* Invalid evidence remains unavailable. */ }
+      seen.current.clear()
       setState({ owner: read, revision, page })
     }).catch(() => { if (!abort.signal.aborted) setState({ owner: read, revision, page: null }) })
     return () => { abort.abort(); continuation.current?.abort() }
@@ -40,8 +43,10 @@ function Attempts({ read, branchId, requestId, snapshot, job }: { read: Attempts
       if (abort.signal.aborted) return
       if (result.kind !== 'ok') throw new Error('Unavailable')
       const next = parseCashHistoryPrintAttempts(result.value, branchId, requestId, snapshot.snapshotId, job.printJobId, { limit: 20 }, snapshot)
-      if (!samePrintJobIdentity(next.job, job) || next.nextCursor === cursor || next.items.some(i => page.items.some(previous => previous.printAttemptId === i.printAttemptId || previous.attemptNumber === i.attemptNumber))) throw new Error('Invalid continuation')
-      setState({ owner: read, revision, page: { ...next, items: [...page.items, ...next.items] } })
+      if (!samePrintJobIdentity(next.job, job)) throw new Error('Invalid continuation')
+      const items = appendHistoryRows(page, next, seen.current, item => item.printAttemptId, item => item.attemptNumber)
+      seen.current.add(cursor)
+      setState({ owner: read, revision, page: { ...next, items } })
     } catch { if (!abort.signal.aborted) setMoreState({ owner: read, revision, loading: false, error: 'ยังอ่านครั้งที่พยายามส่งเพิ่มเติมไม่ได้ กรุณาอ่านใหม่' }) }
     finally { if (!abort.signal.aborted) setMoreState(old => old?.owner === read && old.revision === revision ? { ...old, loading: false } : old) }
   }

@@ -138,3 +138,26 @@ it('uses authenticated no-store GETs and rejects invalid query and identities be
   expect(await client.cashHistoryPrintAttempts('CASH-1', snapshot.snapshotId, job().printJobId, { limit: 51 })).toEqual({ kind: 'unavailable', reason: 'protocol' })
   expect(requests).toHaveLength(2)
 })
+
+it.each(['cycle', 'empty', 'number', 'id'])('keeps original print evidence on a %s fault and retries only the read', async fault => {
+  const attempt = (n: number, nextCursor: string | null) => ({
+    ...attempts(), nextCursor, items: [{ ...attempts().items[0], printAttemptId: 'attempt' + n, attemptNumber: n }],
+  })
+  const invalid = attempt(1, fault === 'cycle' ? 'A' : null)
+  if (fault === 'empty') invalid.items = []
+  if (fault === 'number') invalid.items[0].attemptNumber = 3
+  if (fault === 'id') invalid.items[0].printAttemptId = 'attempt3'
+  const read = readAttempts().mockResolvedValueOnce(ok(attempt(3, 'A'))).mockResolvedValueOnce(ok(attempt(2, 'B')))
+    .mockResolvedValueOnce(ok(invalid)).mockResolvedValueOnce(ok(attempt(1, null)))
+  render(<CashHistoryPrintEvidence {...props} read={readEvidence()} attemptsRead={read} />)
+  const more = async () => fireEvent.click(await screen.findByRole('button', { name: 'อ่านครั้งที่พยายามส่งเพิ่มเติม' }))
+  await more()
+  await screen.findByText(/ครั้งที่ 2/)
+  await more()
+  await screen.findByText(/ยังอ่านครั้งที่พยายามส่งเพิ่มเติมไม่ได้/)
+  expect(screen.queryByText(/ครั้งที่ 1/)).toBeNull()
+  expect(read).toHaveBeenCalledTimes(3)
+  await more()
+  await screen.findByText(/ครั้งที่ 1/)
+  expect(read.mock.calls.map(call => call[3]?.cursor)).toEqual([undefined, 'A', 'B', 'B'])
+})

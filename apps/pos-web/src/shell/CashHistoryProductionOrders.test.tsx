@@ -108,3 +108,23 @@ it('uses authenticated cache-free GETs, encodes composite snapshot identities, a
   expect(await client.cashHistoryProductionOrderDetail('CASH-1', 'bad\u0085id')).toEqual({ kind: 'unavailable', reason: 'protocol' })
   expect(requests).toHaveLength(2)
 })
+
+it.each(['cycle', 'empty'])('keeps accepted production snapshots on a %s and allows a corrected continuation', async fault => {
+  const next = (station: string, nextCursor: string | null) => ({
+    ...page(), items: [{ ...snapshot, snapshotId: 'snapshot-' + station, productionStationId: station }], nextCursor,
+  })
+  const read = reader().mockResolvedValueOnce(ok(next('cold', 'A'))).mockResolvedValueOnce(ok(next('hot', 'B')))
+    .mockResolvedValueOnce(ok(fault === 'cycle' ? next('dessert', 'A') : { ...page(), items: [] }))
+    .mockResolvedValueOnce(ok(next('dessert', null)))
+  render(<CashHistoryProductionOrders {...props} read={read} detailRead={detailReader()} />)
+  const more = async () => fireEvent.click(await screen.findByRole('button', { name: 'อ่านงานผลิตเดิมเพิ่มเติม' }))
+  await more()
+  await screen.findByRole('button', { name: /ดูงานผลิตเดิม hot/ })
+  await more()
+  await screen.findByText(/ยังอ่านงานผลิตเดิมเพิ่มเติมไม่ได้/)
+  expect(screen.getAllByRole('button', { name: /^ดูงานผลิตเดิม / })).toHaveLength(2)
+  expect(read).toHaveBeenCalledTimes(3)
+  await more()
+  await screen.findByRole('button', { name: /ดูงานผลิตเดิม dessert/ })
+  expect(read.mock.calls.map(call => call[1]?.cursor)).toEqual([undefined, 'A', 'B', 'B'])
+})

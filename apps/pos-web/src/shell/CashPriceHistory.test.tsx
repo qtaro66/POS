@@ -16,6 +16,7 @@ function harness() {
     const url = new URL(String(input)); calls.push({ url, init: init! }); if (state.mode === '503') return json({}, 503)
     const source = url.searchParams.get('source') as CashPriceSource, value = page(source); if (state.mode === 'foreign') value.branchId = 'OTHER'
     if (state.pages) { value.items = url.searchParams.has('cursor') ? [item(source, state.mode === 'duplicate' ? 1 : 11)] : Array.from({ length: 10 }, (_, i) => item(source, i + 1)); value.nextCursor = url.searchParams.has('cursor') ? null : 'NEXT' }
+    if (state.mode === 'empty' && url.searchParams.has('cursor')) value.items = []
     return json(value)
   } }); return { client, calls, state }
 }
@@ -44,8 +45,8 @@ it.each(['503', 'foreign'])('rejects %s and permits explicit source refresh', as
   const { client, state } = harness(); state.mode = mode; render(<CashPriceHistory read={client.cashPriceHistory} subject={cashItemizedDetail()} />)
   await screen.findByRole('alert'); state.mode = 'ok'; fireEvent.click(screen.getByRole('button', { name: 'อ่านหลักฐานส่วนลดและราคาใหม่' })); await screen.findByText('ส่วนลดทั้งบิล')
 })
-it('retains bounded prior rows and stops on a duplicate continuation', async () => {
-  const { client, state } = harness(); state.pages = true; state.mode = 'duplicate'; render(<CashPriceHistory read={client.cashPriceHistory} subject={cashItemizedDetail()} />)
+it.each(['duplicate', 'empty'])('retains bounded prior rows and stops on a %s continuation', async mode => {
+  const { client, state } = harness(); state.pages = true; state.mode = mode; render(<CashPriceHistory read={client.cashPriceHistory} subject={cashItemizedDetail()} />)
   await waitFor(() => expect(document.querySelectorAll('.cash-price-history-list > li')).toHaveLength(10)); fireEvent.click(screen.getByRole('button', { name: 'อ่านหลักฐานส่วนลดหรือราคาเพิ่มเติม' })); await screen.findByRole('alert'); expect(document.querySelectorAll('.cash-price-history-list > li')).toHaveLength(10)
 })
 it('ignores late source results after switching to a new source', async () => {

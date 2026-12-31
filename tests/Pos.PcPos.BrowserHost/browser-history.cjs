@@ -316,8 +316,42 @@ async function run(dist, caseName) {
       } else if (caseName === 'PrintPaging') {
         stage('print-paging'); await select(data.one); await openProduction(data.one)
         equal(await attempts().locator(':scope > ol > li').count(), 20, 'initial print attempt page')
-        await button(attempts(), 'อ่านครั้งที่พยายามส่งเพิ่มเติม').click()
+        // Split the two remaining real attempts so the third read can point back to the first cursor.
+        const pattern = /\/attempts\?[^#]*cursor=/
+        const more = () => button(attempts(), 'อ่านครั้งที่พยายามส่งเพิ่มเติม').click()
+        const cursors = []
+        let tail
+        const inject = async route => {
+          const cursor = new URL(route.request().url()).searchParams.get('cursor')
+          cursors.push(cursor)
+          if (cursors.length === 1) {
+            const response = await route.fetch()
+            tail = await response.json()
+            equal(tail.items.length, 2, 'two genuine remaining attempts')
+            await route.fulfill({ response, json: { ...tail, items: tail.items.slice(0, 1), nextCursor: 'splitPage' } })
+            return
+          }
+          const items = cursors.length === 3 ? [] : tail.items.slice(1)
+          const nextCursor = cursors.length === 2 ? cursors[0] : null
+          await route.fulfill({ status: 200, headers: { 'cache-control': 'no-store' }, json: { ...tail, items, nextCursor } })
+        }
+        await page.route(pattern, inject)
+        stage('print-cycle')
+        await more()
+        await attempts().locator(':scope > ol > li').nth(20).waitFor()
+        const accepted = await attempts().locator(':scope > ol > li').allTextContents()
+        for (const fault of ['cycle', 'empty']) {
+          await more()
+          await hasText(attempts(), 'ยังอ่านครั้งที่พยายามส่งเพิ่มเติมไม่ได้')
+          equal(JSON.stringify(await attempts().locator(':scope > ol > li').allTextContents()), JSON.stringify(accepted), fault + ' retains accepted attempts')
+          equal(cursors.length, fault === 'cycle' ? 2 : 3, fault + ' no automatic read')
+        }
+        stage('print-read-recovery')
+        await more()
         await attempts().locator(':scope > ol > li').nth(21).waitFor()
+        await page.unroute(pattern, inject)
+        check(cursors.length === 4 && cursors.slice(1).every(cursor => cursor === 'splitPage'), 'only the rejected read is retried')
+        equal(await attempts().getByRole('alert').count(), 0, 'valid read clears attempt error')
         equal(await attempts().locator(':scope > ol > li').count(), 22, 'all recorded print attempts')
         const numbers = await attempts().locator(':scope > ol > li > p:first-child').allTextContents()
         equal(new Set(numbers.map(text => /^ครั้งที่ (\d+)/.exec(text)?.[1])).size, 22, 'no duplicated attempt numbers')
