@@ -67,18 +67,23 @@ internal sealed partial class SqliteTableSessionCommandTransaction
             await using var reader = await read.ExecuteReaderAsync(token);
             if (await reader.ReadAsync(token))
             {
-                if (reader.GetString(2) != "text" || reader.GetString(3) is not ("text" or "null")) { throw InvalidReceiptEvidence(); }
-                var status = reader.GetString(0); var text = reader.IsDBNull(1) ? null : reader.GetString(1);
-                if (status == "Simulated")
-                {
-                    ValidateSimulationText(text);
-                }
-                else if (status != "Failed" || text is not null) { throw InvalidReceiptEvidence(); }
-                simulation = new(status, text);
+                simulation = ReadSimulationRecord(reader, 0);
                 if (await reader.ReadAsync(token)) { throw InvalidReceiptEvidence(); }
             }
         }
         return simulation;
+    }
+
+    private static CashHistoryReceiptSimulation ReadSimulationRecord(Microsoft.Data.Sqlite.SqliteDataReader reader, int offset)
+    {
+        if (reader.GetString(offset + 2) != "text" || reader.GetString(offset + 3) is not ("text" or "null")) { throw InvalidReceiptEvidence(); }
+        var status = reader.GetString(offset); var text = reader.IsDBNull(offset + 1) ? null : reader.GetString(offset + 1);
+        if (status == "Simulated")
+        {
+            ValidateSimulationText(text);
+        }
+        else if (status != "Failed" || text is not null) { throw InvalidReceiptEvidence(); }
+        return new(status, text);
     }
 
     private static void ValidateSimulationText(string? text)

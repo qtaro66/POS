@@ -25,6 +25,7 @@ no body, return Cache-Control: no-store and use the authenticated Branch only.
 | allDates | Optional exact true; explicit all retained business dates; conflicts with businessDate |
 | paymentMethod | All (default) or Cash |
 | status | All (default) or Completed |
+| receiptOutcome | Optional exact Simulated, Failed or Unrecorded. Omit to include all outcomes |
 | limit | 1..50, default 20 |
 | cursor | Opaque bounded base64url continuation |
 
@@ -43,6 +44,29 @@ The workspace identifies the applied criteria and effective Branch-returned day
 beside successful results. Edited form controls remain an unapplied draft until
 Search; Refresh and continuation keep the applied query. Clear returns to the
 Branch-default day, and retired/failed reads cannot restore an older summary.
+
+## Receipt simulation search
+
+The optional `receiptOutcome` filter combines with all other criteria before
+pagination. It matches the authenticated branch and the original receipt number.
+A saved success with valid plain text matches `Simulated`. A saved failure with
+null content matches `Failed`. An absent result or a database without the
+optional results table matches `Unrecorded`. Invalid matching evidence makes
+the read unavailable. A search never creates the table or runs a simulation.
+
+Filtered pages echo the selected value in `criteria.receiptOutcome`, including
+empty pages, and in every returned list item's `receiptOutcome`. Clients reject
+missing or conflicting evidence. The field is omitted on unfiltered pages and
+from detail transactions. The list contains no receipt text. All three outcomes
+keep the original payment status Completed and capturedPrintStatus
+QueuedForSimulation. None establishes physical output or permits reprinting.
+
+A filtered cursor carries the exact outcome and an additional high-water mark
+for append-only simulation records. A result saved later does not move a sale
+between pages of that search. Receipt details can therefore show a newer result.
+Refresh the search to update membership. A schema change, including creation of
+the first results table, invalidates existing cursors and requires a new search.
+Unfiltered searches retain the previous cursor shape.
 
 ## Applied criteria evidence
 

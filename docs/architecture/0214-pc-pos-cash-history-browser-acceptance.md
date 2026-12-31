@@ -30,6 +30,15 @@ changes. A successful simulated receipt and a failed result remain distinct from
 original kitchen print evidence. More than twenty attempts exercise actual
 continuation instead of fabricating a future multi-job source.
 
+## Receipt simulation filter checks
+
+Filters selects each outcome on the original business date. The failed and
+successful searches must each show only their own sale. Opening each result
+must show the matching saved evidence. The unrecorded search must show an
+empty list because both fixture receipts have results. Returning to all
+outcomes restores normal table and batch searches. The existing read-only
+request and database checks cover these interactions.
+
 ## Receipt preview checks
 
 Flow opens and closes the preview on the failed receipt. It compares the
@@ -47,7 +56,7 @@ no-store headers.
 | Case | Boundary exercised |
 | --- | --- |
 | Flow | Pair/login, split cash detail, original bill, cancellation-to-original-line focus, lifecycle, receipt and original print evidence |
-| Filters | Captured receipt/session/table/order identities and subject selection through visible controls |
+| Filters | Captured receipt/session/table/order identities, receipt simulation outcome and subject selection through visible controls |
 | PrintPaging | Original job uncertainty and recorded attempt continuation without duplicate membership |
 | Reload | Pairing/login and captured history survive a tab reload |
 | BranchRestart | The same captured database survives process restart without reseeding |

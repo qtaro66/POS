@@ -256,6 +256,20 @@ async function run(dist, caseName) {
         stage('filters')
         const search = async () => { const response = page.waitForResponse(value => new URL(value.url()).pathname === '/api/v1/ordering/transaction-history/cash-sales'); await button(history(), 'ค้นหาธุรกรรม').click(); equal((await response).status(), 200, 'filter read succeeds') }
         await history().getByLabel('วันธุรกิจ', { exact: true }).fill(data.one.sale.BusinessDate)
+        const outcome = history().getByRole('combobox', { name: 'ผลจำลองใบเสร็จ', exact: true })
+        for (const [value, label, sale] of [['Failed', 'จำลองไม่สำเร็จ', data.two], ['Simulated', 'จำลองสำเร็จ', data.one], ['Unrecorded', 'ยังไม่มีผลจำลอง', null]]) {
+          stage('filters-outcome-' + value)
+          await outcome.selectOption(value)
+          await search()
+          await hasText(history().getByTestId('cash-history-applied-search'), 'ผลจำลองใบเสร็จเมื่อเริ่มค้นหา · ' + label)
+          if (sale) {
+            await hasText(list(), sale.sale.ReceiptNumber)
+            equal(await list().locator(':scope > ol > li').count(), 1, 'only matching simulation')
+            await select(sale)
+            await hasText(receipt(), 'ผลจำลองที่บันทึก: ' + label)
+          } else await hasText(list(), 'ไม่พบธุรกรรมตามตัวกรองนี้')
+        }
+        await outcome.selectOption('All')
         stage('filters-table')
         await history().getByLabel('รหัสโต๊ะ ณ คิดเงิน', { exact: true }).fill(data.one.bill.tableId)
         await hasText(history(), 'ยังไม่ได้ใช้ตัวกรองที่แก้ไข')

@@ -165,6 +165,78 @@ public sealed class SqliteCashHistoryReceiptEvidenceTests : IDisposable
         await Assert.ThrowsAsync<InvalidDataException>(() => store.ReadCashHistoryReceiptEvidenceAsync("branch", "cash", Now));
     }
 
+    [Fact]
+    public async Task Outcome_search_before_first_simulation_is_read_only_and_legacy_search_is_unchanged()
+    {
+        var store = await Seed();
+        var before = await File.ReadAllBytesAsync(_path);
+        var query = new CashHistoryQuery(ReceiptOutcome: "Unrecorded");
+        var page = await store.ReadCashHistoryPageAsync("branch", Now, query);
+        Assert.Equal("Unrecorded", page.Criteria!.ReceiptOutcome);
+        Assert.Equal("Unrecorded", Assert.Single(page.Items).ReceiptOutcome);
+        foreach (var outcome in new[] { "Simulated", "Failed" })
+            Assert.Empty((await store.ReadCashHistoryPageAsync("branch", Now, query with { ReceiptOutcome = outcome })).Items);
+        var legacy = await store.ReadCashHistoryPageAsync("branch", Now, new());
+        Assert.DoesNotContain("ReceiptOutcome", JsonSerializer.Serialize(legacy));
+        await Assert.ThrowsAsync<ArgumentException>(() => store.ReadCashHistoryPageAsync("branch", Now, new(ReceiptOutcome: "All")));
+        Assert.Equal(before, await File.ReadAllBytesAsync(_path));
+    }
+
+    [Fact]
+    public async Task Outcome_matches_branch_and_receipt_before_limit_and_combines_with_sale_filters()
+    {
+        var store = await Seed();
+        await Cash("branch", "second", "session2", "TEST-TWO");
+        await Cash("branch", "third", "session3", "TEST-THREE");
+        await Cash("other", "other", "other", "TEST-THREE");
+        await store.SimulateReceiptAsync("branch", "TEST-CASH", true, default);
+        await store.SimulateReceiptAsync("branch", "TEST-TWO", false, default);
+        await store.SimulateReceiptAsync("other", "TEST-THREE", true, default);
+        var query = new CashHistoryQuery(Limit: 1, EmployeeId: "employee", AllDates: true, ReceiptOutcome: "Failed");
+        foreach (var (outcome, id) in new[] { ("Failed", "cash"), ("Simulated", "second"), ("Unrecorded", "third") })
+        {
+            var page = await store.ReadCashHistoryPageAsync("branch", Now.AddDays(1), query with { ReceiptOutcome = outcome });
+            var item = Assert.Single(page.Items);
+            Assert.Equal(id, item.RequestId);
+            Assert.Equal(outcome, item.ReceiptOutcome);
+            Assert.Equal("Completed", item.Status);
+            Assert.Null(page.NextCursor);
+        }
+        Assert.Empty((await store.ReadCashHistoryPageAsync("branch", Now, query with { ReceiptNumber = "TWO" })).Items);
+        Assert.Empty((await store.ReadCashHistoryPageAsync("branch", Now.AddDays(1), query with { AllDates = false })).Items);
+    }
+
+    [Fact]
+    public async Task Outcome_cursor_keeps_missing_receipts_across_late_recording_until_refresh()
+    {
+        var store = await Seed();
+        await Cash("branch", "second", "session2", "TEST-TWO");
+        await Cash("branch", "third", "session3", "TEST-THREE");
+        await store.SimulateReceiptAsync("branch", "TEST-TWO", true, default);
+        var query = new CashHistoryQuery(Limit: 1, ReceiptOutcome: "Unrecorded");
+        var page = await store.ReadCashHistoryPageAsync("branch", Now, query);
+        Assert.Equal("third", Assert.Single(page.Items).RequestId);
+        Assert.NotNull(page.NextCursor);
+        await store.SimulateReceiptAsync("branch", "TEST-CASH", false, default);
+        var next = query with { Cursor = page.NextCursor };
+        var reopened = new SqliteTableSessionCommandStore(_path);
+        Assert.Equal("cash", Assert.Single((await reopened.ReadCashHistoryPageAsync("branch", Now, next)).Items).RequestId);
+        Assert.Null((await reopened.ReadCashHistoryPageAsync("branch", Now, query)).NextCursor);
+        foreach (var other in new string?[] { "Failed", "Simulated", null })
+            await Assert.ThrowsAsync<ArgumentException>(() => reopened.ReadCashHistoryPageAsync("branch", Now, next with { ReceiptOutcome = other }));
+    }
+
+    [Theory]
+    [InlineData("Simulated", " ")]
+    [InlineData("Failed", "contradictory")]
+    public async Task Outcome_search_rejects_invalid_matching_receipt_evidence(string outcome, string content)
+    {
+        var store = await Seed();
+        await store.SimulateReceiptAsync("branch", "TEST-CASH", false, default);
+        await Sql("UPDATE test_receipt_simulation_results SET status=$status,content=$text;", ("$status", outcome), ("$text", content));
+        await Assert.ThrowsAsync<InvalidDataException>(() => store.ReadCashHistoryPageAsync("branch", Now, new(ReceiptOutcome: outcome)));
+    }
+
     public void Dispose()
     {
         SqliteConnection.ClearAllPools(); foreach (var suffix in new[] { "", "-wal", "-shm" }) { File.Delete(_path + suffix); }

@@ -26,6 +26,50 @@ public sealed partial class BranchOrderingHttpApiTests
 
     public sealed partial class CashReadCases
     {
+        [Theory]
+        [InlineData("?receiptOutcome=")]
+        [InlineData("?receiptOutcome=failed")]
+        [InlineData("?receiptOutcome=All")]
+        [InlineData("?receiptOutcome=Completed")]
+        [InlineData("?receiptOutcome=Failed&receiptOutcome=Simulated")]
+        public async Task Cash_history_receipt_outcome_is_strict(string query)
+        {
+            await using var fixture = await Fixture.CreateAsync();
+            var response = await fixture.Call("GetCashHistory", principal: LifecyclePrincipal(), query: query);
+            Assert.Equal(400, response.Status);
+        }
+
+        [Fact]
+        public async Task Cash_history_receipt_outcome_is_optional_and_never_returns_receipt_text()
+        {
+            await using var fixture = await Fixture.CreateAsync();
+            await CapturedItemHistory(fixture);
+            var principal = LifecyclePrincipal();
+            var legacy = await fixture.Call("GetCashHistory", principal: principal, query: "?allDates=true");
+            Assert.DoesNotContain("receiptOutcome", legacy.Body.GetRawText());
+            var receipt = legacy.Body.GetProperty("items")[0].GetProperty("receiptNumber").GetString()!;
+            var store = new SqliteTableSessionCommandStore(fixture.Path);
+            foreach (var outcome in new[] { "Unrecorded", "Failed", "Simulated" })
+            {
+                var before = await ContextFingerprint(fixture);
+                var response = await fixture.Call("GetCashHistory", principal: principal, query: "?allDates=true&receiptOutcome=" + outcome);
+                Assert.Equal(200, response.Status);
+                Assert.Equal("no-store", response.CacheControl);
+                Assert.Equal(outcome, response.Body.GetProperty("criteria").GetProperty("receiptOutcome").GetString());
+                var items = response.Body.GetProperty("items").EnumerateArray();
+                if (outcome == "Failed") Assert.Empty(items);
+                else
+                {
+                    var item = Assert.Single(items);
+                    Assert.Equal(outcome, item.GetProperty("receiptOutcome").GetString());
+                    Assert.Equal("Completed", item.GetProperty("status").GetString());
+                    Assert.False(item.TryGetProperty("text", out _));
+                }
+                Assert.Equal(before, await ContextFingerprint(fixture));
+                if (outcome == "Unrecorded") await store.SimulateReceiptAsync("BRANCH-01", receipt, false, default);
+            }
+        }
+
 
         [Theory]
         [InlineData(HistoryShift)]
