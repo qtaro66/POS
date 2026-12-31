@@ -1,3 +1,4 @@
+import { appendHistoryRows } from './historyContinuation.ts'
 import { historyRead } from './historyRead.ts'
 import { CancelledBillPrintEvidence, type CancelledBillPrintPort } from './CancelledBillPrintEvidence.tsx'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
@@ -21,8 +22,8 @@ function Source({ port, subject, query }: { port: Port; subject: CancelledBillDe
     try {
       const result = await historyRead(abort.signal, signal => port.cancelledBillOrders(subject, { ...query, cursor }, signal)); if (!alive.current || abort.signal.aborted) return
       if (result.kind !== 'ok') throw new Error(); const next = parseCancelledBillOrderPage(result.value, subject, query)
-      if (next.items.length === 0 || seen.current.has(cursor) || next.nextCursor === cursor || next.items.some(item => page.items.some(old => old.snapshotId === item.snapshotId))) throw new Error()
-      seen.current.add(cursor); setPage({ ...next, items: [...page.items, ...next.items] })
+      const items = appendHistoryRows(page, next, seen.current, item => item.snapshotId)
+      seen.current.add(cursor); setPage({ ...page, nextCursor: next.nextCursor, items })
     } catch { if (alive.current && !abort.signal.aborted) setError('อ่านออร์เดอร์เพิ่มเติมไม่ได้ คงผลเดิมไว้ กรุณาอ่านใหม่') }
     finally { if (nextAbort.current === abort) lock.current = false; if (alive.current && !abort.signal.aborted) setBusy(false) }
   }

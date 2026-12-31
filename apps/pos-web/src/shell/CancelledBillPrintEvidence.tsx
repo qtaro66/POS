@@ -1,3 +1,4 @@
+import { appendHistoryRows } from './historyContinuation.ts'
 import { historyRead } from './historyRead.ts'
 import { useEffect, useRef, useState } from 'react'
 import type { createOrderingClient } from '../api/orderingClient.ts'
@@ -12,7 +13,7 @@ function Attempts({ port, subject, order, job }: { port: CancelledBillPrintPort;
   const alive = useRef(true), lock = useRef(false), continuation = useRef<AbortController | null>(null), cursors = useRef(new Set<string>())
   useEffect(() => {
     alive.current = true; const abort = new AbortController()
-    void historyRead(abort.signal, signal => port.cancelledBillPrintAttempts(subject, order, job, {}, signal)).then(result => { if (abort.signal.aborted) return; if (result.kind !== 'ok') throw new Error(); setPage(parseCancelledBillPrintAttempts(result.value, subject, order, job, {})); setBusy(false) }).catch(() => { if (!abort.signal.aborted) { setError('ยังอ่านประวัติการส่งงานนี้ไม่ได้ กรุณาอ่านหลักฐานใหม่'); setBusy(false) } })
+    void historyRead(abort.signal, signal => port.cancelledBillPrintAttempts(subject, order, job, {}, signal)).then(result => { if (abort.signal.aborted) return; if (result.kind !== 'ok') throw new Error(); cursors.current.clear(); setPage(parseCancelledBillPrintAttempts(result.value, subject, order, job, {})); setBusy(false) }).catch(() => { if (!abort.signal.aborted) { setError('ยังอ่านประวัติการส่งงานนี้ไม่ได้ กรุณาอ่านหลักฐานใหม่'); setBusy(false) } })
     return () => { alive.current = false; abort.abort(); continuation.current?.abort() }
   }, [port, subject, order, job])
   async function more() {
@@ -21,8 +22,8 @@ function Attempts({ port, subject, order, job }: { port: CancelledBillPrintPort;
     try {
       const result = await historyRead(abort.signal, signal => port.cancelledBillPrintAttempts(subject, order, job, { cursor }, signal)); if (!alive.current || abort.signal.aborted) return
       if (result.kind !== 'ok') throw new Error(); const next = parseCancelledBillPrintAttempts(result.value, subject, order, job, {})
-      if (cursors.current.has(cursor) || next.nextCursor === cursor || next.items.some(item => page.items.some(old => old.printAttemptId === item.printAttemptId || old.attemptNumber === item.attemptNumber))) throw new Error()
-      cursors.current.add(cursor); setPage({ ...next, items: [...page.items, ...next.items] })
+      const items = appendHistoryRows(page, next, cursors.current, item => item.printAttemptId, item => item.attemptNumber)
+      cursors.current.add(cursor); setPage({ ...next, items })
     } catch { if (alive.current && !abort.signal.aborted) setError('อ่านประวัติการส่งเพิ่มเติมไม่ได้ คงผลเดิมไว้ กรุณาอ่านหลักฐานใหม่') }
     finally { if (continuation.current === abort) lock.current = false; if (alive.current && !abort.signal.aborted) setBusy(false) }
   }

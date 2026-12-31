@@ -16,6 +16,7 @@ function harness() {
     const url = new URL(String(input)); calls.push({ url, init: init! }); if (state.mode === '503') return json({}, 503)
     const value = page(); if (state.mode === 'foreign') value.branchId = 'OTHER'
     if (state.pages) { value.items = url.searchParams.has('cursor') ? [item(state.mode === 'duplicate' ? 1 : 11)] : Array.from({ length: 10 }, (_, i) => item(i + 1)); value.nextCursor = url.searchParams.has('cursor') ? null : 'NEXT' }
+    if (state.mode === 'empty' && url.searchParams.has('cursor')) value.items = []
     return json(value)
   } }); return { client, calls, state }
 }
@@ -49,8 +50,8 @@ it.each(['503', 'foreign'])('rejects %s source, then permits explicit refresh', 
   await screen.findByRole('alert'); expect(screen.queryByText('เหตุผลเดิม: Recorded draft reason')).toBeNull(); state.mode = 'ok'
   fireEvent.click(screen.getByRole('button', { name: 'อ่านประวัติอนุมัติราคาใหม่' })); await screen.findByText('เหตุผลเดิม: Recorded draft reason')
 })
-it('retains prior bounded evidence and blocks continuation after duplicate pages', async () => {
-  const { client, state } = harness(); state.pages = true; state.mode = 'duplicate'
+it.each(['duplicate', 'empty'])('retains prior bounded evidence and blocks continuation after %s pages', async mode => {
+  const { client, state } = harness(); state.pages = true; state.mode = mode
   render(<CancelledBillDraftPrices read={client.cancelledBillDraftPrices} subject={subject()} />)
   await waitFor(() => expect(document.querySelectorAll('.cancelled-draft-prices-list > li')).toHaveLength(10))
   fireEvent.click(screen.getByRole('button', { name: 'อ่านประวัติอนุมัติราคาเพิ่มเติม' })); await screen.findByRole('alert')

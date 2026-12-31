@@ -11,7 +11,13 @@ internal static class CancelledHistoryDateFixture
     {
         var day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow, "Asia/Bangkok").DateTime);
         var noon = new DateTimeOffset(day.ToDateTime(new TimeOnly(12, 0)), TimeSpan.FromHours(7)).ToUniversalTime(); var clock = new Clock();
-        var store = new SqliteTableSessionCommandStore(database); var commands = new TableSessionCommandService(store, clock); var count = mode is "Paging" or "Midnight" or "LatePage" ? 21 : 1;
+        var store = new SqliteTableSessionCommandStore(database); var commands = new TableSessionCommandService(store, clock);
+        var count = mode switch
+        {
+            "Paging" => 31,
+            "Midnight" or "LatePage" => 21,
+            _ => 1
+        };
         for (var i = -1; i <= count; i++)
         {
             var session = "DATE-HISTORY-" + (i + 1); var at = noon.AddDays(i < 0 ? -1 : i == count ? 1 : 0).AddSeconds(i + 1); clock.Set(at.AddSeconds(-1));

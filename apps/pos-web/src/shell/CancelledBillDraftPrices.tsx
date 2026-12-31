@@ -1,3 +1,4 @@
+import { appendHistoryRows } from './historyContinuation.ts'
 import { historyRead } from './historyRead.ts'
 import { useEffect, useRef, useState } from 'react'
 import type { createOrderingClient } from '../api/orderingClient.ts'
@@ -20,8 +21,8 @@ function Evidence({ read, subject }: { read: Read; subject: CancelledBillDetail 
     try {
       const result = await historyRead(abort.signal, signal => read(subject, { cursor }, signal)); if (abort.signal.aborted) return
       if (result.kind !== 'ok') throw new Error(); const next = parseCancelledBillDraftPrices(result.value, subject)
-      if (seen.current.has(cursor) || next.nextCursor === cursor || next.items.some(item => page.items.some(old => old.actionRequestId === item.actionRequestId))) throw new Error()
-      seen.current.add(cursor); setState({ owner: read, page: { ...next, items: [...page.items, ...next.items] }, error: '' })
+      const items = appendHistoryRows(page, next, seen.current, item => item.actionRequestId)
+      seen.current.add(cursor); setState({ owner: read, page: { ...page, nextCursor: next.nextCursor, items }, error: '' })
     } catch { if (!abort.signal.aborted) setState(old => old?.owner === read ? { ...old, error: 'อ่านประวัติอนุมัติราคาเพิ่มเติมไม่ได้ คงผลเดิมไว้ กรุณาอ่านใหม่' } : old) }
     finally { if (active.current === abort) lock.current = false; if (!abort.signal.aborted) setBusy(false) }
   }

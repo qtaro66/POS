@@ -1,3 +1,4 @@
+import { appendHistoryRows } from './historyContinuation.ts'
 import { historyRead } from './historyRead.ts'
 import { useEffect, useRef, useState } from 'react'
 import type { OrderingReadClient } from '../ordering/readController.ts'
@@ -27,6 +28,7 @@ function Source({ read, requestId, tableSessionId, branchId, source, onInspectOr
   const [moreState, setMoreState] = useState<{ owner: Read; loading: boolean; error: string } | null>(null)
   const moreLoading = moreState !== null && moreState.owner === read && moreState.loading
   const moreError = moreState !== null && moreState.owner === read ? moreState.error : ''
+  const consumed = useRef(new Set<string>())
   const continuation = useRef<AbortController | null>(null)
   useEffect(() => {
     const abort = new AbortController()
@@ -34,6 +36,7 @@ function Source({ read, requestId, tableSessionId, branchId, source, onInspectOr
       if (abort.signal.aborted) return
       let page: CashHistoryEventPage | null = null
       try { if (result.kind === 'ok') page = parseCashHistoryEventPage(result.value, branchId, requestId, { source, limit: 20 }, tableSessionId) } catch { /* Invalid evidence remains unavailable. */ }
+      consumed.current.clear()
       setSnapshot({ owner: read, page })
     }).catch(() => { if (!abort.signal.aborted) setSnapshot({ owner: read, page: null }) })
     return () => { abort.abort(); continuation.current?.abort() }
@@ -49,8 +52,12 @@ function Source({ read, requestId, tableSessionId, branchId, source, onInspectOr
       if (abort.signal.aborted) return
       if (result.kind !== 'ok') throw new Error('Evidence unavailable')
       const next = parseCashHistoryEventPage(result.value, branchId, requestId, { source, limit: 20, cursor }, tableSessionId)
-      if (next.nextCursor === cursor || next.events.some(event => page.events.some(previous => previous.eventId === event.eventId))) throw new Error('Invalid continuation')
-      setSnapshot({ owner: read, page: { ...next, events: [...page.events, ...next.events] } })
+      const events = appendHistoryRows(
+        { items: page.events, nextCursor: cursor }, { items: next.events, nextCursor: next.nextCursor },
+        consumed.current, event => event.eventId,
+      )
+      consumed.current.add(cursor)
+      setSnapshot({ owner: read, page: { ...page, nextCursor: next.nextCursor, events } })
     } catch { if (!abort.signal.aborted) setMoreState({ owner: read, loading: false, error: 'ยังอ่านหลักฐานหน้าถัดไปไม่ได้ กรุณาอ่านหลักฐานใหม่' }) }
     finally { if (!abort.signal.aborted) setMoreState(previous => previous?.owner === read ? { ...previous, loading: false } : previous) }
   }
