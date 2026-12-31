@@ -721,6 +721,14 @@ async function run() {
 
     let replies
     let winningIndex
+    async function verifyChange(tab, receiptNumber, changeAmount) {
+      const change = tab.getByRole('status', { name: 'เงินทอนจากการรับเงินสด' })
+      await change.getByText('ใบเสร็จ ' + receiptNumber, { exact: true }).waitFor()
+      assert.equal(await change.getByText(changeAmount.toFixed(2) + ' บาท', { exact: true }).count(), 1)
+      assert.equal(await change.evaluate(el => getComputedStyle(el).pointerEvents), 'none')
+      assert.equal(await tab.getByLabel('เงินสดที่รับ').count(), 0)
+      await tab.getByText('ใบเสร็จทดสอบ ' + receiptNumber, { exact: true }).waitFor()
+    }
     const recoveryMode = process.argv[4] ?? 'Concurrent'
     assert.ok(['ShiftHandoff', 'MultiSale', 'Concurrent', 'LostResponse', 'ReloadLost', 'ReloadUnsent', 'EmployeeIsolation', 'EmployeeIsolationUnsent']
       .includes(recoveryMode), 'Unknown cash recovery mode')
@@ -799,7 +807,7 @@ async function run() {
         assert.equal(reply.status(), 200)
         if (lostResponse.sale) assert.deepEqual(await reply.json(), lostResponse.sale)
         assert.deepEqual(reply.request().postDataJSON(), lostResponse.request)
-        await page.getByText(new RegExp('ใบเสร็จทดสอบ .*เงินทอน ' + (tender - 200) + '$')).waitFor()
+        await verifyChange(page, (await reply.json()).receiptNumber, tender - 200)
         const queue = await context.request.get(origin + '/api/v1/ordering/cloud-outbox-status', {
           headers: { Authorization: 'Device ' + device.deviceCredential, 'X-POS-Employee-Session': freshSession.sessionToken },
         })
@@ -853,10 +861,11 @@ async function run() {
     await rejected.getByText('สาขาไม่รับคำขอรับเงินสด กรุณาตรวจสอบข้อมูลโต๊ะล่าสุด', { exact: true }).waitFor()
     assert.equal(await button(rejected, 'ลองส่งคำขอรับเงินสดเดิมอีกครั้ง').count(), 0)
     assert.equal(await rejected.getByLabel('เงินสดที่รับ').inputValue(), '')
-    await cashier.getByText(new RegExp('ใบเสร็จทดสอบ .*เงินทอน ' + (tender - 200) + '$')).waitFor()
+    await verifyChange(cashier, originalSale.receiptNumber, tender - 200)
     if (scenario === 'Short') {
       await button(cashier, 'จำลองพิมพ์ล้มเหลว').click()
       await cashier.getByText('จำลองพิมพ์ล้มเหลว · บิลปิดแล้ว', { exact: true }).waitFor()
+      await cashier.getByRole('status', { name: 'เงินทอนจากการรับเงินสด' }).getByText('พิมพ์ใบเสร็จไม่สำเร็จ').waitFor()
     } else {
       await button(cashier, 'จำลองพิมพ์สำเร็จ').click()
       await cashier.locator('pre[role=status]').filter({ hasText: '200.00' }).waitFor()
@@ -961,7 +970,7 @@ async function run() {
         assert.equal(employeeId, originalSale.employeeId)
         assert.ok(receiptNumber)
         assert.equal(changeAmount, received - 100)
-        await page.getByText(new RegExp('ใบเสร็จทดสอบ .*เงินทอน ' + changeAmount + '$')).waitFor()
+        await verifyChange(page, receiptNumber, changeAmount)
         settlements.push(receiptNumber)
         paymentRequests.push(response.request().postDataJSON().context.requestId)
         tableSessions.push(response.request().postDataJSON().context.tableSessionId)

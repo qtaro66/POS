@@ -11,6 +11,8 @@ import { OpenRegisteredTable } from './OpenRegisteredTable.tsx'
 import { CashReloadRecovery } from './CashReloadRecovery.tsx'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { TestCashShift } from './TestCashShift.tsx'
+import { createCashCompletion, type CashCompleted } from './cashCompletion.ts'
+import { CashCompletionView } from './CashCompletionView.tsx'
 import { CashSaleForm } from './CashSaleForm.tsx'
 import { CancelPaymentActions } from './CancelPaymentActions.tsx'
 import { CloseEmptyTable } from './CloseEmptyTable.tsx'
@@ -129,6 +131,22 @@ export function SentOrdersWorkspace({ client, branchLabel, preview, onLock, reco
   useEffect(() => {
     if (moveFocus.current) { heading.current?.focus(); moveFocus.current = false }
   }, [inSession])
+  const completion = useMemo(() => createCashCompletion(client), [client])
+  useEffect(() => completion.connect(), [completion])
+  const completed: CashCompleted = (args, body, tableId) => {
+    if (!controller.isActive()) return
+    const paid = completion.complete(args, body, tableId)
+    if (!paid) return
+    setFloorRefresh(version => version + 1)
+    void freshness.refresh()
+    const selected = controller.getSnapshot().selectedSessionId
+    if (selected && selected !== paid) return
+    setEntry(null)
+    setTableFilter(undefined)
+    setFloorStatus(undefined)
+    setReceipt(null)
+    void controller.returnToFloor()
+  }
   const sentPanel = <section key="detail" id="sent-order-panel" className="detail-panel panel" aria-label={s.sent} aria-busy={selectionVisible && state.detailPhase === 'loading'}>
     {(!selectionVisible || state.detailPhase === 'idle') && <p className="empty-state">{s.chooseTable}</p>}
     {selectionVisible && state.detailPhase === 'loading' && <p className="empty-state" role="status">{s.loadingDetail}</p>}
@@ -142,10 +160,10 @@ export function SentOrdersWorkspace({ client, branchLabel, preview, onLock, reco
       {!preview && ordering && <CancelPaymentActions key={reportScope + ':' + detail.session.tableSessionId}
         port={ordering} detail={detail} readPendingCash={client.cashRecovery?.pending} refresh={() => { void controller.refresh(); void freshness.refresh() }}>
         {onCashLockChange => client.cashStep && detail.billPreviewTotals && <CashSaleForm key={detail.session.tableSessionId} onCashLockChange={onCashLockChange}
-          detail={detail} send={client.cashRecovery?.submit ?? client.cashStep} retryCash={client.cashRecovery?.retry} simulateReceipt={client.simulateReceipt} refresh={() => { void controller.refresh(); void freshness.refresh() }} />}
+          detail={detail} send={client.cashRecovery?.submit ?? client.cashStep} retryCash={client.cashRecovery?.retry} onCompleted={completed} refresh={() => { void controller.refresh(); void freshness.refresh() }} />}
       </CancelPaymentActions>}
       {!preview && !ordering && client.cashStep && detail.billPreviewTotals && <CashSaleForm key={detail.session.tableSessionId}
-        detail={detail} send={client.cashRecovery?.submit ?? client.cashStep} retryCash={client.cashRecovery?.retry} simulateReceipt={client.simulateReceipt} refresh={() => { void controller.refresh(); void freshness.refresh() }} />}
+        detail={detail} send={client.cashRecovery?.submit ?? client.cashStep} retryCash={client.cashRecovery?.retry} onCompleted={completed} refresh={() => { void controller.refresh(); void freshness.refresh() }} />}
       <Totals detail={detail} compact={inSession} /></>}
   </section>
   return <PcPosShell leaveTables={leaveTables} reportScopeKey={reportScope} branchLabel={branchLabel} preview={preview} onLock={onLock}
@@ -173,11 +191,12 @@ export function SentOrdersWorkspace({ client, branchLabel, preview, onLock, reco
         void controller.selectSession(target.tableSessionId)
         openTables()
       }} openSystem={target => { setPrintTarget(null); openSystem(target) }} openStore={openStore} client={client} freshness={freshnessState} canAdjust={!preview} preview={preview} onLock={onLock} />}
-    systemPage={openReports => <DataFreshnessPanel printTarget={printTarget?.owner === client ? printTarget.value : undefined} clearPrintTarget={() => setPrintTarget(null)} state={freshnessState} onRefresh={() => { void freshness.refresh() }} printPort={client} outboxPort={client} replayPort={client} printerPort={client} drawerPort={client} readinessRead={client.branchReadiness} closingReportPort={client} onOpenReports={canReadReports ? openReports : undefined} />}>
+    systemPage={openReports => <><CashCompletionView source={completion} system /><DataFreshnessPanel printTarget={printTarget?.owner === client ? printTarget.value : undefined} clearPrintTarget={() => setPrintTarget(null)} state={freshnessState} onRefresh={() => { void freshness.refresh() }} printPort={client} outboxPort={client} replayPort={client} printerPort={client} drawerPort={client} readinessRead={client.branchReadiness} closingReportPort={client} onOpenReports={canReadReports ? openReports : undefined} /></>}>
         <header className={`page-header ${inSession && ordering ? 'entry-page-header' : ''}`}><div><p className="eyebrow">การขาย / โต๊ะ</p><h2 ref={heading} tabIndex={-1}>{inSession ? s.tableWorkspace : s.sent}</h2></div>
           <div className="page-actions">{recovery && <CommandRecoveryPanel port={recovery} />}<button className="refresh-button" onClick={() => { setFloorRefresh(version => version + 1); void controller.refresh(); void freshness.refresh() }} disabled={state.tablesPhase === 'loading'}>{s.refresh}</button></div></header>
         {!preview && (import.meta.env.DEV || import.meta.env.MODE === 'browser-fixture') && shiftStorageKey && client.testCashCycle && <TestCashShift key={shiftStorageKey} storageKey={shiftStorageKey} run={client.testCashCycle} status={client.testCashShiftStatus} />}
-        {!preview && client.cashRecovery && <CashReloadRecovery recovery={client.cashRecovery} refresh={() => { void controller.refresh(); void freshness.refresh() }} />}
+        {!preview && <CashCompletionView source={completion} />}
+        {!preview && client.cashRecovery && <CashReloadRecovery recovery={client.cashRecovery} onCompleted={completed} refresh={() => { void controller.refresh(); void freshness.refresh() }} />}
         {!preview && ordering && <ChangeTable key={'move:' + reportScope} port={ordering} detail={detail} refreshVersion={floorRefresh}
           refresh={() => { setFloorRefresh(version => version + 1); void controller.refresh(); void freshness.refresh() }} />}
         {!preview && ordering && <CloseEmptyTable key={reportScope} port={ordering} detail={detail}

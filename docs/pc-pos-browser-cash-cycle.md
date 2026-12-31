@@ -105,6 +105,18 @@ POST before explicit recovery. A replacement employee sees no saved details.
 
 EmployeeIsolation and EmployeeIsolationUnsent verify that switching employees hides the pending cash recovery action and that the original employee can recover the original cash request after a dropped response or a request that never reached Branch.
 
+### D18.7 change and print evidence
+
+After settlement or explicit recovery, match the receipt and change
+against the Branch response. The change overlay must not intercept pointer
+events. The cash input leaves the floor immediately. Short uses exact tender
+and simulates print failure while the overlay is visible. The Flow case in
+the cancellation runner waits for expiry before triggering a failed print
+and verifies the receipt-specific warning on Tables and System. The
+MultiSale case checks each new receipt and amount. The UI suite additionally
+checks the 10-second boundary, operator isolation, rapid subsequent sales,
+stale results, uncertain print responses and floor refresh failure.
+
 ### Cash-cycle acceptance coverage
 
 The runner covers seven single-shift modes across three closing cash outcomes and all nine pairs of ShiftHandoff outcomes.
@@ -278,7 +290,7 @@ pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeCashRecovery.ps1 -RerunFromReport prev
 | Requirement area | Edge evidence | Remaining product acceptance |
 |---|---|---|
 | D04 PC POS tables, orders and recovery | Open registered tables, submit orders, handle lost or unsent cash requests, and recover across reloads and Branch restarts | Verify the production workflow with a deployed Branch and representative master data |
-| D04.5 cash and change | Exercise single-tender test settlement, exact and excessive tender, and independent shift totals | Verify the production payment flow, including split tender, rounding and the change overlay |
+| D04.5 cash and change | Exercise single-tender test settlement, exact and excessive tender, the simulated change overlay and independent shift totals | Verify the production payment flow, including split tender, rounding and the change overlay |
 | D04.11.5 store and shift | Exercise test shift transitions, concurrent commands and reconciliation | Verify production store and shift controls, optional drawer count and close reports |
 | Receipts and Central reconnect | Exercise simulated receipt stability, cross-Branch lookup and idempotent delivery to fixture Central | Verify deployed synchronization and receipt issuance. Physical printer and drawer acceptance remains deferred |
 

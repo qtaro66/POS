@@ -1,24 +1,24 @@
 import { useRef, useState, type FormEvent } from 'react'
+import type { CashCompleted } from './cashCompletion.ts'
 import { CashDispatchBlocked } from './cashRecovery.ts'
 import { isCashSaleRejection, validateCashCommandArguments } from '../api/cashSaleContracts.ts'
 import { CashRequestSummary } from './CashReloadRecovery.tsx'
 import type { SessionDetail } from '../api/orderingContracts.ts'
 import type { OrderingReadClient } from './readController.ts'
 
-export function CashSaleForm({ detail, send, retryCash, refresh, simulateReceipt, onCashLockChange }: {
+export function CashSaleForm({ detail, send, retryCash, refresh, onCompleted, onCashLockChange }: {
   detail: SessionDetail
   send: NonNullable<OrderingReadClient['cashStep']>
   retryCash?: NonNullable<OrderingReadClient['cashStep']>
   refresh: () => void
   onCashLockChange?: (locked: boolean) => void
-  simulateReceipt?: OrderingReadClient['simulateReceipt']
+  onCompleted?: CashCompleted
 }) {
   const [pending, setPending] = useState<Parameters<typeof send>>()
   const lock = useRef(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [receiptNumber, setReceiptNumber] = useState<string>()
-  const [printResult, setPrintResult] = useState<string>()
   const payment = detail.session.status === 'PaymentPending'
   if (!payment && detail.session.status !== 'Ordering' || detail.hasOpenCancellationRequest) return null
 
@@ -52,6 +52,10 @@ export function CashSaleForm({ detail, send, retryCash, refresh, simulateReceipt
         return
       }
       if ('status' in result && result.status === 200) {
+        if (payment && onCompleted) {
+          onCompleted(args, result.body, detail.session.tableId)
+          return
+        }
         setPending(undefined)
         if (payment) {
           const receipt = result.body as { receiptNumber?: string; changeAmount?: number }
@@ -75,28 +79,10 @@ export function CashSaleForm({ detail, send, retryCash, refresh, simulateReceipt
     }
   }
 
-  async function simulate(fail: boolean) {
-    if (!receiptNumber || !simulateReceipt || lock.current) return
-    lock.current = true
-    setBusy(true)
-    try {
-      const result = await simulateReceipt(receiptNumber, fail)
-      const body = 'status' in result && result.status === 200 ? result.body as { status?: string; text?: string } : null
-      setPrintResult(body?.status === 'Simulated' && typeof body.text === 'string' ? body.text
-        : body?.status === 'Failed' ? 'จำลองพิมพ์ล้มเหลว · บิลปิดแล้ว' : 'อ่านผลการพิมพ์จำลองไม่ได้')
-    } catch { setPrintResult('อ่านผลการพิมพ์จำลองไม่ได้') }
-    finally { lock.current = false; setBusy(false) }
-  }
-
   return <form onSubmit={event => { void submit(event) }}>
     {payment && pending && !busy && <CashRequestSummary args={pending} />}
     {payment && !pending && !receiptNumber && <label>เงินสดที่รับ<input name="cash" type="number" min={0} step="0.01" required disabled={busy} /></label>}
     {!receiptNumber && <button type="submit" disabled={busy}>{payment && pending && !busy ? 'ลองส่งคำขอรับเงินสดเดิมอีกครั้ง' : payment ? 'ปิดบิลเงินสด (ทดสอบ)' : 'ขอชำระเงิน'}</button>}
-    {receiptNumber && simulateReceipt && !printResult && <>
-      <button type="button" disabled={busy} onClick={() => { void simulate(false) }}>จำลองพิมพ์สำเร็จ</button>
-      <button type="button" disabled={busy} onClick={() => { void simulate(true) }}>จำลองพิมพ์ล้มเหลว</button>
-    </>}
-    {printResult && <pre role="status">{printResult}</pre>}
     {message && <p role="status">{message}</p>}
   </form>
 }
