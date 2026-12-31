@@ -71,7 +71,8 @@ export function parseCashHistoryPage(value: unknown, branchId: string, query: Ca
   if (!object(value) || value.schemaVersion !== 1 || value.branchId !== branchId || !isUtcTimestamp(value.asOf) ||
     !isClosingReportDate(value.businessDate) || (query.businessDate !== undefined && value.businessDate !== query.businessDate) ||
     !Array.isArray(value.items) || value.items.length > (query.limit ?? 20) || !(value.nextCursor === null || cursor(value.nextCursor)) ||
-    (value.nextCursor !== null && value.items.length === 0)) invalid()
+    (value.items.length === 0 && (query.cursor !== undefined || value.nextCursor !== null)) ||
+    value.nextCursor === query.cursor) invalid()
   const expected: CashHistoryCriteria = { businessDate: query.businessDate ?? null, receiptNumber: query.receiptNumber ?? null,
     tableSessionId: query.tableSessionId ?? null, tableId: query.tableId ?? null, orderBatchId: query.orderBatchId ?? null,
     paymentMethod: query.paymentMethod ?? 'All', status: query.status ?? 'All', limit: query.limit ?? 20, ...(query.allDates === true ? { allDates: true } : {}),
@@ -89,7 +90,8 @@ export function parseCashHistoryPage(value: unknown, branchId: string, query: Ca
     if (!object(row) || row.receiptOutcome !== query.receiptOutcome) invalid()
     return parseCashHistoryItem(row)
   })
-  if (new Set(items.map(item => item.requestId)).size !== items.length || items.some(item => (query.allDates !== true && item.businessDate !== value.businessDate) ||
+  if (new Set(items.map(item => item.requestId)).size !== items.length || new Set(items.map(item => item.receiptNumber)).size !== items.length ||
+    items.some(item => (query.allDates !== true && item.businessDate !== value.businessDate) ||
     (query.employeeId !== undefined && item.employeeId !== query.employeeId) ||
     (query.storeSessionId !== undefined && item.storeSessionId !== query.storeSessionId) || (query.shiftId !== undefined && item.shiftId !== query.shiftId) ||
     (query.receiptNumber !== undefined && !item.receiptNumber.includes(query.receiptNumber)) ||

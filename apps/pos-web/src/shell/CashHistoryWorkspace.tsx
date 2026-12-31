@@ -87,30 +87,38 @@ const outcomes: Record<ReceiptOutcome, string> = {
 
 function Results({ port, query }: { port: Port; query: CashHistoryQuery }) {
   const read = port.cashHistory
-  const [snapshot, setSnapshot] = useState<{ owner: typeof read; page: CashHistoryPage | null } | null>(null)
+  const [snapshot, setSnapshot] = useState<{
+    owner: typeof read; page: CashHistoryPage | null; consumed: ReadonlySet<string>
+  } | null>(null)
   const [selected, setSelected] = useState<CashHistoryItem | null>(null)
   const [moreState, setMoreState] = useState({ loading: false, error: '' })
   const continuation = useRef<AbortController | null>(null)
   useEffect(() => {
     const abort = new AbortController()
     if (read) void historyRead(abort.signal, signal => read(query, signal)).then(result => {
-      if (!abort.signal.aborted) setSnapshot({ owner: read, page: result.kind === 'ok' ? result.value : null })
-    }).catch(() => { if (!abort.signal.aborted) setSnapshot({ owner: read, page: null }) })
+      if (!abort.signal.aborted) setSnapshot({ owner: read, page: result.kind === 'ok' ? result.value : null, consumed: new Set() })
+    }).catch(() => { if (!abort.signal.aborted) setSnapshot({ owner: read, page: null, consumed: new Set() }) })
     return () => { abort.abort(); continuation.current?.abort() }
   }, [query, read])
   const current = snapshot?.owner === read ? snapshot : null, page = current?.page
   async function more() {
-    if (!read || !page?.nextCursor || moreState.loading) return
+    if (!read || !current || !page?.nextCursor || moreState.loading) return
     const cursor = page.nextCursor
     const abort = new AbortController(); continuation.current = abort; setMoreState({ loading: true, error: '' })
     try {
       const result = await historyRead(abort.signal, signal => read({ ...query, cursor }, signal))
       if (abort.signal.aborted) return
-      if (result.kind !== 'ok' || result.value.branchId !== page.branchId || result.value.businessDate !== page.businessDate || result.value.nextCursor === cursor ||
-        result.value.items.some(item => page.items.some(previous => previous.requestId === item.requestId))) {
+      // Only consume the cursor after accepting the whole page. A rejected read can be retried.
+      const consumed = new Set(current.consumed).add(cursor)
+      const requests = new Set(page.items.map(item => item.requestId))
+      const receipts = new Set(page.items.map(item => item.receiptNumber))
+      if (result.kind !== 'ok' || result.value.branchId !== page.branchId || result.value.businessDate !== page.businessDate ||
+        Boolean(result.value.criteria) !== Boolean(page.criteria) || result.value.items.length === 0 ||
+        (result.value.nextCursor !== null && consumed.has(result.value.nextCursor)) ||
+        result.value.items.some(item => requests.has(item.requestId) || receipts.has(item.receiptNumber))) {
         setMoreState({ loading: false, error: 'ยังอ่านหน้าถัดไปไม่ได้ กรุณาค้นหาใหม่' }); return
       }
-      setSnapshot({ owner: read, page: { ...result.value, asOf: page.asOf, items: [...page.items, ...result.value.items] } })
+      setSnapshot({ owner: read, consumed, page: { ...page, nextCursor: result.value.nextCursor, items: [...page.items, ...result.value.items] } })
     } catch { if (!abort.signal.aborted) setMoreState({ loading: false, error: 'ยังอ่านหน้าถัดไปไม่ได้ กรุณาค้นหาใหม่' }) }
     finally { if (!abort.signal.aborted) setMoreState(previous => ({ ...previous, loading: false })) }
   }

@@ -36,20 +36,29 @@ remaining5 must match exact receipt identities/order from the disposable fixture
 The two original captures retain100/200 applied values;23 additional captures
 are200 each, total4900. Original A01 filtering yields13 captures.
 
-Default/filtered cursor requests retain all eight applied criteria. The form may
-contain an edited receipt draft while the old sequence completes; no draft
-criterion may enter its continuation. First observation time stays unchanged.
-Reload/restart must not reseed and an earlier continuation must still return the
-same remaining five using newly authenticated HTTP credentials.
+The default request retains eight base criteria. With receipt simulation
+outcome selected, the Branch echoes that ninth value on both pages and on
+each returned row. The 24 failed simulations must yield 20 then 4 receipts.
+The oldest receipt is the only success and there are no unrecorded receipts.
+An edited outcome draft must leave the applied filter and first observation
+time unchanged until submitted.
 
-For continuation faults, valid first-page rows/summary remain visible with a
-next-page error. Missing criteria, wrong day, previous-page duplicates and a
-repeated cursor must never append data. There is one read per explicit attempt;
-after removing the fault an explicit retry completes all25 without duplicates.
-A held old page must not append to a newer receipt query or after a lock/new login.
-The replacement employee still sees Branch-wide history through a new observation.
-Selecting the oldest second-page receipt must still show its original100 payment
-and captured bill rather than current menu values.
+Reload and Branch restart clear the draft. With fresh credentials the original
+cursor must still return five sales, and the failed simulation cursor must
+return four. Using that cursor with a different outcome must return HTTP 400.
+The database must retain all 25 original captures without reseeding.
+
+SourceFailure injects HTTP errors, missing or contradictory criteria, wrong
+business days, repeated requests or receipts, a repeated cursor, an empty
+continuation and conflicting row outcomes. Keep the first 20 failures and
+applied summary visible. Require one read per explicit attempt. Each retry
+after fault removal must recover exactly the remaining four failures.
+
+A held page must never append after a replacement search, lock or new login.
+The replacement employee starts a fresh unfiltered Branch observation.
+Selecting the oldest second-page receipt still shows the original 100 payment
+and captured bill. The UI tests also cover longer cursor cycles, first-page
+confirmation continuity, retained selection and fresh cursor reuse on refresh.
 
 Every case retains original business/schema fingerprints after intentional seed
 creation, zero ordering commands except explicit session lock, no external

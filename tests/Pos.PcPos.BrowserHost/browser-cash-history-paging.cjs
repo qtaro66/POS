@@ -120,7 +120,9 @@ async function run(dist, caseName) {
     const criteria = { businessDate: query.get('businessDate'), receiptNumber: query.get('receiptNumber'), tableSessionId: query.get('tableSessionId'),
       tableId: query.get('tableId'), orderBatchId: query.get('orderBatchId'), paymentMethod: query.get('paymentMethod') ?? 'All',
       status: query.get('status') ?? 'All', limit: Number(query.get('limit') ?? 20) }
-    equal(Object.keys(body.criteria).length, 8, phase + '-criteria-shape')
+    if (query.has('receiptOutcome')) criteria.receiptOutcome = query.get('receiptOutcome')
+    equal(Object.keys(body.criteria).length, Object.keys(criteria).length, phase + '-criteria-shape')
+    check(body.items.every(item => item.receiptOutcome === criteria.receiptOutcome), phase + '-receipt-outcome')
     check(Object.entries(criteria).every(([key, actual]) => body.criteria[key] === actual), phase + '-criteria-match')
     check(body.items.every((item, index) => item.paymentMethod === 'Cash' && item.status === 'Completed' &&
       item.tenderedAmount - item.changeAmount === item.appliedAmount && item.businessDate === body.businessDate &&
@@ -152,6 +154,18 @@ async function run(dist, caseName) {
     equal(data.reduce((sum, row) => sum + row.sale.AppliedAmount, 0), 4900, 'captured amounts retain original two and added sales')
     const day = data[0].sale.BusinessDate
     check(data.every(row => row.sale.BusinessDate === day), 'one historical Branch day')
+    // Every capture except the oldest has a failed simulation, including four on page two.
+    const failed = data.slice(0, -1)
+    const outcome = () => history().getByRole('combobox', { name: 'ผลจำลองใบเสร็จ', exact: true })
+    async function failedSearch() {
+      await outcome().selectOption('Failed')
+      const value = await search()
+      wire(value, failed.slice(0, 20), 'failed-first')
+      equal(value.body.criteria.receiptOutcome, 'Failed', 'failed filter reached Branch')
+      await hasText(applied(), 'ผลจำลองใบเสร็จเมื่อเริ่มค้นหา · จำลองไม่สำเร็จ')
+      await expectRows(failed.slice(0, 20), 'failed-first-dom')
+      return value
+    }
     stage('browser-launch'); const { chromium } = require('playwright')
     browser = await chromium.launch({ channel: 'msedge', headless: true }); result.EdgeVersion = browser.version()
     context = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: 'block' })
@@ -196,6 +210,22 @@ async function run(dist, caseName) {
         await history().getByRole('combobox', { name: /^สถานะธุรกรรม/ }).selectOption('Completed')
         const filtered = await search(); wire(filtered, data.slice(0, 20), 'filtered-first')
         await continuePage(data.slice(20)); await expectRows(data, 'filtered-complete')
+        stage('filtered-receipt-pages')
+        const failures = await failedSearch()
+        await outcome().selectOption('Simulated')
+        await hasText(history(), 'ยังไม่ได้ใช้ตัวกรองที่แก้ไข')
+        const remaining = await continuePage(failed.slice(20))
+        equal(JSON.stringify(remaining.body.criteria), JSON.stringify(failures.body.criteria), 'outcome survives draft edit')
+        await expectRows(failed, 'failed-receipts-only')
+        equal(await more().count(), 0, 'failed receipt search is complete')
+        await rows().last().getByRole('button').click()
+        await hasText(detail(), 'ผลจำลองที่บันทึก: จำลองไม่สำเร็จ')
+        wire(await search(), [oldest], 'successful-only')
+        await expectRows([oldest], 'success-after-draft-submission')
+        await outcome().selectOption('Unrecorded')
+        wire(await search(), [], 'unrecorded-empty')
+        await expectRows([], 'all-receipts-have-recorded-results')
+        await outcome().selectOption('All')
         await history().getByLabel('รหัสโต๊ะ ณ คิดเงิน', { exact: true }).fill('A01')
         const byTable = data.filter(row => row.bill.tableId === 'A01'), tablePage = await search()
         equal(byTable.length, 13, 'known original table group'); wire(tablePage, byTable, 'table'); await expectRows(byTable, 'table-dom')
@@ -204,6 +234,7 @@ async function run(dist, caseName) {
         const empty = await search(); wire(empty, [], 'empty'); await expectRows([], 'empty-dom')
       }
       if (caseName === 'Reload' || caseName === 'BranchRestart') {
+        const filtered = await failedSearch()
         stage('restart')
         if (caseName === 'BranchRestart') { await stopHost(); ready = await startHost() }
         await page.reload(); await page.getByLabel('PIN', { exact: true }).waitFor(); await signIn(ready.pin)
@@ -212,13 +243,27 @@ async function run(dist, caseName) {
         equal(await history().getByLabel('วันธุรกิจ', { exact: true }).inputValue(), '', 'reload resets date draft')
         const headers = await authHeaders
         const continuation = new URL(first.url); continuation.searchParams.set('cursor', first.body.nextCursor)
-        const restored = await page.evaluate(async ({ path, headers }) => { const response = await fetch(path, { headers, cache: 'no-store', credentials: 'omit' }); return { status: response.status, body: await response.json() } }, { path: continuation.pathname + continuation.search, headers })
+        const fetchSaved = url => page.evaluate(async ({ path, headers }) => {
+          const response = await fetch(path, { headers, cache: 'no-store', credentials: 'omit' })
+          return { status: response.status, body: await response.json() }
+        }, { path: url.pathname + url.search, headers })
+        const restored = await fetchSaved(continuation)
         equal(restored.status, 200, 'saved actual cash cursor survives restart')
         equal(JSON.stringify(restored.body.items.map(item => item.receiptNumber)), JSON.stringify(receipts(data.slice(20))), 'saved continuation retains remaining five')
+        equal(await outcome().inputValue(), 'All', 'reload clears outcome')
+        const saved = new URL(filtered.url)
+        saved.searchParams.set('cursor', filtered.body.nextCursor)
+        const resumed = await fetchSaved(saved)
+        equal(resumed.status, 200, 'filtered cursor survives restart')
+        equal(resumed.body.criteria.receiptOutcome, 'Failed', 'filtered criteria restored')
+        equal(JSON.stringify(resumed.body.items.map(item => item.receiptNumber)), JSON.stringify(receipts(failed.slice(20))), 'remaining four failures after restart')
+        saved.searchParams.set('receiptOutcome', 'Simulated')
+        equal((await fetchSaved(saved)).status, 400, 'changed outcome cannot reuse saved cursor')
         equal(records().length, 25, 'restart does not seed again')
       }
       if (caseName === 'SourceFailure') {
-        for (const fault of ['http', 'criteria', 'duplicate', 'cursor', 'day']) {
+        await failedSearch()
+        for (const fault of ['http', 'criteria', 'duplicate', 'cursor', 'day', 'receipt', 'empty', 'outcome', 'wrong-filter']) {
           stage('continuation-' + fault)
           const fresh = await search(true); await expectRows(data.slice(0, 20), 'fresh-twenty-before-fault')
           const pattern = /\/cash-sales\?[^#]*cursor=/
@@ -228,6 +273,10 @@ async function run(dist, caseName) {
             if (fault === 'criteria') delete body.criteria
             if (fault === 'duplicate') body.items[0] = fresh.body.items[0]
             if (fault === 'cursor') body.nextCursor = fresh.body.nextCursor
+            if (fault === 'receipt') body.items[1].receiptNumber = fresh.body.items[0].receiptNumber
+            if (fault === 'empty') body.items = []
+            if (fault === 'outcome') body.items[1].receiptOutcome = 'Simulated'
+            if (fault === 'wrong-filter') body.criteria.receiptOutcome = 'Unrecorded'
             if (fault === 'day') { body.businessDate = '2000-01-01'; for (const item of body.items) item.businessDate = body.businessDate }
             await route.fulfill({ response, json: body })
           }
@@ -236,23 +285,27 @@ async function run(dist, caseName) {
           await expectRows(data.slice(0, 20), 'invalid-continuation-not-appended')
           equal(reads, attempted + 1, 'failed continuation does not auto-retry')
           await hasText(applied(), day); await page.unroute(pattern, handler)
-          await continuePage(data.slice(20)); await expectRows(data, 'explicit-continuation-recovers')
+          await hasText(applied(), 'ผลจำลองใบเสร็จเมื่อเริ่มค้นหา · จำลองไม่สำเร็จ')
+          await continuePage(failed.slice(20)); await expectRows(failed, 'explicit-continuation-recovers')
         }
       }
       if (caseName === 'StaleRead' || caseName === 'OwnerReplacement') {
         stage('retired-continuation')
-        await search(true); await expectRows(data.slice(0, 20), 'first-page-before-retirement')
+        await failedSearch()
         const held = await holdContinuation(); await more().click(); await held.entered()
         if (caseName === 'StaleRead') {
-          await history().getByLabel('เลขใบเสร็จ', { exact: true }).fill(data[0].sale.ReceiptNumber)
-          await search(); await expectRows([data[0]], 'new-search-before-old-page')
-          await held.release(); await expectRows([data[0]], 'old-page-cannot-append-to-new-search')
+          await outcome().selectOption('Simulated')
+          await history().getByLabel('เลขใบเสร็จ', { exact: true }).fill(oldest.sale.ReceiptNumber)
+          await search(); await expectRows([oldest], 'new-search-before-old-page')
+          await held.release(); await expectRows([oldest], 'old-page-cannot-append-to-new-search')
+          await hasText(applied(), 'ผลจำลองใบเสร็จเมื่อเริ่มค้นหา · จำลองสำเร็จ')
         } else {
           expectedSessionEnd = true; await button(page, 'ล็อกหน้าจอ').click(); await page.getByLabel('PIN', { exact: true }).waitFor()
           await held.release(); equal(await history().count(), 0, 'lock-hides-old-observation')
           await signIn('000001'); const reset = page.waitForResponse(response => new URL(response.url()).pathname === listPath)
           await button(page, 'ประวัติธุรกรรม').click(); await (await reset).finished()
           equal(await history().getByLabel('เลขใบเสร็จ', { exact: true }).inputValue(), '', 'replacement owner has no old draft')
+          equal(await outcome().inputValue(), 'All', 'replacement owner has no previous receipt filter')
           await history().getByLabel('วันธุรกิจ', { exact: true }).fill(day)
           await search(); await expectRows(data.slice(0, 20), 'new-owner-starts-first-page-of-branch-history')
           await continuePage(data.slice(20)); await expectRows(data, 'new-owner-has-independent-cursor-sequence')
