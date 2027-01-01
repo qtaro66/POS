@@ -62,6 +62,20 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
         page, list: panel().getByRole('region', { name: 'รายการบิลยกเลิก', exact: true }), detail: detail(),
         row: rowButtons().last(), closeName: 'ปิดรายละเอียดบิลยกเลิก', check,
       })
+      result.Phase = 'restore-cancellation-filters'
+      await inspect(receipt.command.commandRequestId)
+      const dates = panel().getByLabel('ช่วงวันของบิลยกเลิก')
+      const pageSize = panel().getByLabel('จำนวนบิลยกเลิกต่อหน้า')
+      const requestId = panel().getByLabel('รหัสคำขอยกเลิกบิล')
+      await dates.selectOption('All')
+      await pageSize.selectOption('50')
+      await requestId.fill('incomplete')
+      await panel().getByRole('button', { name: 'ค้นหาบิลยกเลิก', exact: true }).click()
+      await panel().getByText(/^ตรวจวันธุรกิจ รหัสค้นหา/).waitFor()
+      await panel().getByRole('button', { name: 'คืนค่าตัวกรองบิลยกเลิกที่ใช้ค้นหา' }).press('Enter')
+      check(await dates.evaluate(el => document.activeElement === el), 'restored-cancellation-filter-focus')
+      check(await dates.inputValue() === 'Today' && await pageSize.inputValue() === '10' && await requestId.inputValue() === '', 'restore-branch-day-and-applied-limit')
+      check(await detail().count() === 1 && await rowButtons().last().getAttribute('aria-pressed') === 'true', 'selected-cancellation-preserved')
       check(listReads() === beforeNavigation && await rowButtons().count() === 12, 'return-preserves-cancellation-pages')
       check(fingerprint() === afterSeed && mutations.length === afterWrites, 'navigation-never-writes')
       await panel().getByRole('button', { name: 'อ่านประวัติบิลยกเลิกใหม่', exact: true }).click(); await panel().getByRole('button', { name: 'ดูบิลยกเลิก ' + newer.command.commandRequestId, exact: true }).waitFor(); check(await rowButtons().count() === 10, 'fresh-search-includes-new-head')

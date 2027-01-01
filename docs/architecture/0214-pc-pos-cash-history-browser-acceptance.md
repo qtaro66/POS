@@ -23,6 +23,27 @@ These controls only navigate existing evidence and issue no business commands.
 See the [paging acceptance steps](../testing/cash-history-paging-acceptance.md)
 for the two browser fixtures that exercise this interaction.
 
+## Recovering an edited filter
+
+Each view keeps the last submitted criteria separate from the form. The
+cash view checks a submission with the cash query validator before replacing
+the result set. The cancelled bill view uses its existing criteria normalizer.
+Invalid input leaves the current list, cursor, observation and selected detail
+mounted. Editing the form dismisses the local validation message. A failed
+Branch read after a valid submission still follows the normal read error path.
+
+| Action | Form | Branch list read |
+| --- | --- | --- |
+| Restore applied filters | Refill from the current search and focus its date selector | None |
+| Refresh | Retain unapplied edits | Repeat the applied search from page one |
+| Clear filters | Restore defaults | Start a new search for the Branch business day |
+| Submit valid edits | Apply the edited criteria | Start the new search from page one |
+
+Restore uses the original day mode. A Branch-selected day stays relative even
+after the Branch has resolved a date for the loaded pages. An explicit date
+stays fixed and an all-days search stays unrestricted. Restoration does not
+change the other history view, issue a print command or save filters on disk.
+
 ## Isolated fixture boundary
 
 POS_BROWSER_HISTORY_FIXTURE=1 selects an explicit mode in the non-publishable

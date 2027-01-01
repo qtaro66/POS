@@ -48,7 +48,10 @@ it('applies all three edited references explicitly, shows confirmed criteria, re
 })
 it('shows an honest empty historical-actor match and fails malformed local IDs without broadening', async () => {
  const h = harness(); render(<CashHistoryWorkspace port={{ cashHistory: h.client.cashHistory }} scopeKey="shift-empty" />); await screen.findByRole('button', { name: /TEST-001/ }); fireEvent.change(screen.getByLabelText(labels[0]), { target: { value: 'MISSING' } }); fireEvent.click(screen.getByRole('button', { name: 'ค้นหาธุรกรรม' })); await screen.findByText('ไม่พบธุรกรรมตามตัวกรองนี้')
- fireEvent.change(screen.getByLabelText(labels[2]), { target: { value: 'bad\u007f' } }); const count = h.calls.length; fireEvent.click(screen.getByRole('button', { name: 'ค้นหาธุรกรรม' })); await screen.findByText('ยังอ่านประวัติธุรกรรมไม่ได้ กรุณาค้นหาใหม่'); expect(h.calls).toHaveLength(count)
+ fireEvent.change(screen.getByLabelText(labels[2]), { target: { value: 'bad\u007f' } }); const count = h.calls.length; fireEvent.click(screen.getByRole('button', { name: 'ค้นหาธุรกรรม' })); await screen.findByText(/ตรวจวันธุรกิจ เลขใบเสร็จ/)
+ expect(screen.getByText('ไม่พบธุรกรรมตามตัวกรองนี้')).toBeTruthy()
+ expect(screen.queryByText('ยังอ่านประวัติธุรกรรมไม่ได้ กรุณาค้นหาใหม่')).toBeNull()
+ expect(h.calls).toHaveLength(count)
 })
 it('ignores an older original-employee search response after a newer scope replaces it', async () => {
  let release!: () => void; const hold = new Promise<void>(resolve => { release = resolve }), read = vi.fn().mockResolvedValueOnce({ kind: 'ok', value: cashPage() }).mockImplementationOnce(async () => { await hold; return { kind: 'ok', value: cashPage([cashItem({ requestId: 'OLD', receiptNumber: 'OLD', employeeId: 'OLD' })], null, { employeeId: 'OLD' }) } }).mockResolvedValue({ kind: 'ok', value: cashPage([], null, { employeeId: 'NEW' }) })

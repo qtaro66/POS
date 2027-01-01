@@ -10,6 +10,7 @@ import { CashHistoryProductionOrders } from './CashHistoryProductionOrders.tsx'
 import { CashHistoryEvents } from './CashHistoryEvents.tsx'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { OrderingReadClient } from '../ordering/readController.ts'
+import { validateCashHistoryQuery } from '../api/cashHistoryContracts.ts'
 import type { CashHistoryBill, CashHistoryDetail, CashHistoryDiscount, CashHistoryItem, CashHistoryPage, CashHistoryQuery, ReceiptOutcome } from '../api/cashHistoryContracts.ts'
 import './CashHistoryWorkspace.css'
 
@@ -164,6 +165,8 @@ function Workspace({ port }: { port: Port }) {
   if (source.list !== port.cashHistory || source.detail !== port.cashHistoryDetail) {
     setSource({ list: port.cashHistory, detail: port.cashHistoryDetail, revision: source.revision + 1 })
   }
+  const dateFilter = useRef<HTMLSelectElement>(null)
+  const [invalid, setInvalid] = useState(false)
   const [dateMode, setDateMode] = useState<'Today' | 'Date' | 'All'>('Today')
   const [day, setDay] = useState(''), [receipt, setReceipt] = useState(''), [table, setTable] = useState('')
   const [employee, setEmployee] = useState(''), [store, setStore] = useState(''), [shift, setShift] = useState('')
@@ -176,18 +179,44 @@ function Workspace({ port }: { port: Port }) {
     ...(dateMode === 'All' ? { allDates: true } : dateMode === 'Date' ? { businessDate: day } : {}), ...(receipt.trim() ? { receiptNumber: receipt.trim() } : {}), ...(table.trim() ? { tableSessionId: table.trim() } : {}),
     ...(employee.trim() ? { employeeId: employee.trim() } : {}), ...(store.trim() ? { storeSessionId: store.trim() } : {}), ...(shift.trim() ? { shiftId: shift.trim() } : {}),
     ...(recordedTable.trim() ? { tableId: recordedTable.trim() } : {}), ...(batch.trim() ? { orderBatchId: batch.trim() } : {}) }
-  const dirty = (['allDates', 'businessDate', 'receiptNumber', 'tableSessionId', 'tableId', 'orderBatchId', 'employeeId', 'storeSessionId', 'shiftId', 'paymentMethod', 'status', 'receiptOutcome'] as const)
+  const dirty = (dateMode === 'Date' && !day) || (['allDates', 'businessDate', 'receiptNumber', 'tableSessionId', 'tableId', 'orderBatchId', 'employeeId', 'storeSessionId', 'shiftId', 'paymentMethod', 'status', 'receiptOutcome'] as const)
     .some(key => (draft[key] ?? (key === 'paymentMethod' || key === 'status' ? 'All' : '')) !==
       (query[key] ?? (key === 'paymentMethod' || key === 'status' ? 'All' : '')))
+  function fillFilters(value: CashHistoryQuery) {
+    setDateMode(value.allDates ? 'All' : value.businessDate ? 'Date' : 'Today')
+    setDay(value.businessDate ?? '')
+    setReceipt(value.receiptNumber ?? '')
+    setTable(value.tableSessionId ?? '')
+    setRecordedTable(value.tableId ?? '')
+    setBatch(value.orderBatchId ?? '')
+    setEmployee(value.employeeId ?? '')
+    setStore(value.storeSessionId ?? '')
+    setShift(value.shiftId ?? '')
+    setMethod(value.paymentMethod ?? 'All')
+    setStatus(value.status ?? 'All')
+    setOutcome(value.receiptOutcome ?? 'All')
+    setInvalid(false)
+  }
   function apply(event: FormEvent) {
-    event.preventDefault(); setQuery(draft); setRevision(value => value + 1)
+    event.preventDefault()
+    try { validateCashHistoryQuery(draft) }
+    catch { setInvalid(true); return }
+    setInvalid(false)
+    setQuery(draft)
+    setRevision(value => value + 1)
+  }
+  function resetFilters() {
+    const defaults = { limit: 20 }
+    fillFilters(defaults)
+    setQuery(defaults)
+    setRevision(value => value + 1)
   }
   return <section className="panel cash-history-workspace" aria-label="ประวัติรายการชำระเงินสด">
     <header className="page-header"><h2>ประวัติธุรกรรม</h2><button type="button" onClick={() => setRevision(value => value + 1)}>อ่านประวัติใหม่</button></header>
     <p>อ่านอย่างเดียว · มุมมองนี้แสดงรายการชำระเงินสดที่บันทึกไว้ในสาขานี้ ใบเสร็จเป็นข้อมูลจากขั้นตอนจำลองในระบบปัจจุบัน</p>
     <p>มุมมองเงินสดนี้เริ่มต้นด้วยวันธุรกิจปัจจุบันจากสาขา</p>
-    <form className="cash-history-filters" onSubmit={apply}>
-      <label>ช่วงวันธุรกรรมเงินสด<select value={dateMode} onChange={event => { const value = event.target.value as typeof dateMode; setDateMode(value); if (value !== 'Date') setDay('') }}><option value="Today">วันนี้ของสาขา</option><option value="Date">วันที่ระบุ</option><option value="All">ทุกวัน</option></select></label>
+    <form className="cash-history-filters" onSubmit={apply} onChange={() => setInvalid(false)}>
+      <label>ช่วงวันธุรกรรมเงินสด<select ref={dateFilter} value={dateMode} onChange={event => { const value = event.target.value as typeof dateMode; setDateMode(value); if (value !== 'Date') setDay('') }}><option value="Today">วันนี้ของสาขา</option><option value="Date">วันที่ระบุ</option><option value="All">ทุกวัน</option></select></label>
       <label>วันธุรกิจ<input type="date" value={day} disabled={dateMode === 'All'} required={dateMode === 'Date'} onChange={event => { setDay(event.target.value); setDateMode(event.target.value ? 'Date' : 'Today') }} /></label>
       <label>เลขใบเสร็จ<input value={receipt} maxLength={128} onChange={event => setReceipt(event.target.value)} /></label>
       <label>รหัสรอบโต๊ะ<input value={table} onChange={event => setTable(event.target.value)} /></label>
@@ -202,8 +231,11 @@ function Workspace({ port }: { port: Port }) {
         <option value="All">ทั้งหมด</option>
         {Object.entries(outcomes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select></label>
-      <button type="submit">ค้นหาธุรกรรม</button><button type="button" onClick={() => { setDateMode('Today'); setEmployee(''); setStore(''); setShift(''); setDay(''); setReceipt(''); setTable(''); setRecordedTable(''); setBatch(''); setMethod('All'); setStatus('All'); setOutcome('All'); setQuery({ limit: 20 }); setRevision(value => value + 1) }}>ล้างตัวกรองธุรกรรม</button>
+      <button type="submit">ค้นหาธุรกรรม</button>
+      <button type="button" onClick={resetFilters}>ล้างตัวกรองธุรกรรม</button>
+      {dirty && <button type="button" onClick={() => { fillFilters(query); dateFilter.current?.focus() }}>คืนค่าตัวกรองเงินสดที่ใช้ค้นหา</button>}
     </form>
+    {invalid && <p role="alert">ตรวจวันธุรกิจ เลขใบเสร็จ และรหัสค้นหาเงินสด ผลลัพธ์ยังเป็นเงื่อนไขเดิม</p>}
     {dirty && <p role="status">ยังไม่ได้ใช้ตัวกรองที่แก้ไข กดค้นหาธุรกรรมเพื่อเปลี่ยนผลลัพธ์ การอ่านประวัติใหม่ยังใช้เงื่อนไขเดิม</p>}
     <Results key={JSON.stringify([source.revision, query, revision])} port={port} query={query} />
   </section>

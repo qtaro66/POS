@@ -197,3 +197,70 @@ it('moves focus only on explicit selection, including reselection, and keeps a f
   fireEvent.click(screen.getByRole('button', { name: 'กลับไปรายการเงินสด' }))
   expect(document.activeElement).toBe(row)
 })
+
+it('rejects invalid cash filters without losing the selection or consuming the cursor', async () => {
+  const port = ports()
+  port.cashHistory.mockResolvedValueOnce(ok(cashPage([cashItem()], 'cursor')))
+    .mockResolvedValueOnce(ok(cashPage([cashItem({ requestId: 'NEXT', receiptNumber: 'LAST-002' })])))
+  render(<CashHistoryWorkspace port={port} scopeKey="cash" />)
+  const row = await screen.findByRole('button', { name: /TEST-001/ })
+  fireEvent.click(row)
+  await screen.findByText('employee-1')
+  const session = screen.getByLabelText('รหัสรอบโต๊ะ')
+  const search = screen.getByRole('button', { name: 'ค้นหาธุรกรรม' })
+  fireEvent.change(session, { target: { value: 'x'.repeat(257) } })
+  fireEvent.click(search)
+  expect(screen.getByRole('alert').textContent).toMatch(/ตรวจวันธุรกิจ/)
+  expect(port.cashHistory).toHaveBeenCalledOnce()
+  fireEvent.change(session, { target: { value: 'edited' } })
+  expect(screen.queryByRole('alert')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'คืนค่าตัวกรองเงินสดที่ใช้ค้นหา' }))
+  expect(document.activeElement).toBe(screen.getByLabelText('ช่วงวันธุรกรรมเงินสด'))
+  expect((session as HTMLInputElement).value).toBe('')
+  expect(row.getAttribute('aria-pressed')).toBe('true')
+  expect(screen.getByText('employee-1')).toBeTruthy()
+  expect(port.cashHistoryDetail).toHaveBeenCalledOnce()
+  expect(port.cashHistory).toHaveBeenCalledOnce()
+  fireEvent.click(screen.getByRole('button', { name: 'อ่านธุรกรรมเพิ่มเติม' }))
+  expect(port.cashHistory.mock.calls[1][0]).toMatchObject({ cursor: 'cursor' })
+  await screen.findByRole('button', { name: /LAST-002/ })
+})
+
+it('restores all applied cash filters without fetching and keeps reset distinct', async () => {
+  const port = ports()
+  render(<CashHistoryWorkspace port={port} scopeKey="cash" />)
+  await screen.findByRole('button', { name: /TEST-001/ })
+  const values = {
+    'ช่วงวันธุรกรรมเงินสด': 'All', 'เลขใบเสร็จ': 'TEST-001', 'รหัสรอบโต๊ะ': 'SESSION-1', 'รหัสโต๊ะ ณ คิดเงิน': 'A01',
+    'รหัสชุดออเดอร์เดิม': 'BATCH', 'รหัสพนักงานที่รับเงินเดิม': 'employee-1', 'รหัสรอบร้านเดิม': 'STORE-1', 'รหัสกะเดิม': 'SHIFT-1',
+    'ช่องทางชำระ': 'Cash', 'สถานะธุรกรรม': 'Completed', 'ผลจำลองใบเสร็จ': 'Failed',
+  }
+  const input = (name: string) => screen.getByLabelText(name) as HTMLInputElement
+  for (const [name, value] of Object.entries(values)) fireEvent.change(input(name), { target: { value } })
+  fireEvent.click(screen.getByRole('button', { name: 'ค้นหาธุรกรรม' }))
+  await screen.findByRole('button', { name: /TEST-001/ })
+  for (const name of Object.keys(values)) {
+    const field = input(name)
+    fireEvent.change(field, { target: { value: field.tagName === 'SELECT' ? (name === 'ช่วงวันธุรกรรมเงินสด' ? 'Today' : 'All') : 'new' } })
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'คืนค่าตัวกรองเงินสดที่ใช้ค้นหา' }))
+  for (const [name, value] of Object.entries(values)) expect(input(name).value).toBe(value)
+  expect(screen.queryByText(/ยังไม่ได้ใช้ตัวกรอง/)).toBeNull()
+  expect(port.cashHistory).toHaveBeenCalledTimes(2)
+  fireEvent.click(screen.getByRole('button', { name: 'ล้างตัวกรองธุรกรรม' }))
+  await screen.findByRole('button', { name: /TEST-001/ })
+  expect(port.cashHistory.mock.calls[2][0]).toEqual({ limit: 20 })
+  expect(input('ช่วงวันธุรกรรมเงินสด').value).toBe('Today')
+  expect(input('ผลจำลองใบเสร็จ').value).toBe('All')
+})
+
+it('can discard an incomplete explicit day before a cash search', async () => {
+  const port = ports()
+  render(<CashHistoryWorkspace port={port} scopeKey="cash" />)
+  await screen.findByRole('button', { name: /TEST-001/ })
+  const mode = screen.getByLabelText('ช่วงวันธุรกรรมเงินสด') as HTMLSelectElement
+  fireEvent.change(mode, { target: { value: 'Date' } })
+  fireEvent.click(screen.getByRole('button', { name: 'คืนค่าตัวกรองเงินสดที่ใช้ค้นหา' }))
+  expect(mode.value).toBe('Today')
+  expect(port.cashHistory).toHaveBeenCalledOnce()
+})

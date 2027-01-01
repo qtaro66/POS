@@ -47,6 +47,17 @@ may reload the list or write business data. All 25 receipts or 12 cancellations
 must remain available. The subsequent explicit cancellation refresh can then
 show the newer record excluded from the original pages.
 
+## Invalid edits and filter recovery
+
+In each Paging case, reopen the selected page-two record and change the date
+mode to all days. Submit an overlong table session ID for cash or an incomplete
+command ID and a changed page size for cancellations. Require the local error
+and use Enter to restore the applied filters. Check focus on the date selector,
+the cleared invalid ID and the still-selected detail. The cash search retains
+its explicit date and observation time. The cancelled search returns to the
+Branch day and ten rows per page. Neither action should fetch the list again.
+The cancellation refresh that follows is a separate, explicit read.
+
 ## What the larger fixture establishes
 
 The25 synthetic captures are deliberately on one past Bangkok day. The browser
