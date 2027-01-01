@@ -324,3 +324,37 @@ it('keeps the current section when filters change without taking focus from the 
   expect(document.activeElement).toBe(screen.getByRole('button', { name: /TEST-001/ }))
   expect(screen.queryByRole('navigation', { name: 'หัวข้อบิลเงินสด' })).toBeNull()
 })
+
+it('keeps a focused jump visible as earlier evidence loads and stops following after a manual scroll', async () => {
+  const port = ports()
+  const disconnect = vi.fn()
+  let resize!: () => void
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: () => void) { resize = callback }
+    observe() {}
+    disconnect = disconnect
+  })
+  try {
+    render(<CashHistoryWorkspace port={port} scopeKey="one" />)
+    fireEvent.click(await screen.findByRole('button', { name: /TEST-001/ }))
+    const jump = await screen.findByRole('button', { name: 'งานผลิต' })
+    fireEvent.click(jump)
+    const back = screen.getByRole('button', { name: 'กลับไปเลือกหัวข้อ · งานผลิต' })
+    const reveal = vi.fn()
+    Object.defineProperty(back, 'scrollIntoView', { value: reveal })
+    resize()
+    expect(reveal).not.toHaveBeenCalled()
+    Object.defineProperty(back, 'offsetTop', { configurable: true, value: 800 })
+    resize()
+    expect(reveal).toHaveBeenCalledOnce()
+    fireEvent.wheel(back)
+    expect(disconnect).toHaveBeenCalled()
+    Object.defineProperty(back, 'offsetTop', { value: 900 })
+    resize()
+    expect(reveal).toHaveBeenCalledOnce()
+    fireEvent.click(back)
+    expect(document.activeElement).toBe(jump)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})

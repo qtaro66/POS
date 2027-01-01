@@ -34,7 +34,9 @@ source can still have a section explaining the missing evidence.
 
 Choosing a shortcut focuses the return button immediately before the section.
 Tab continues into its controls. Activate the return button to focus the same
-shortcut. The record stays mounted throughout, including independent reads
+shortcut. If earlier sections grow while loading, the focused return button
+stays in view. Further keyboard, wheel or touch interaction in the section
+or moving focus away ends this adjustment. The record stays mounted throughout, including independent reads
 and any open order evidence. Closing the record or changing the search
 discards its index. No identifiers are added to the URL or browser storage.
 The jump does not submit a search, create an audit entry or request a reprint.

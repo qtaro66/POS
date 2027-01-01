@@ -24,6 +24,9 @@ async function checkHistoryNavigation({ page, list, detail, row, closeName, chec
     await last.press('Enter')
     const back = detail.getByRole('button', { name: 'กลับไปเลือกหัวข้อ · ' + label, exact: true })
     await back.waitFor()
+    await detail.getByRole('status').filter({ hasText: /กำลัง/ }).first().waitFor({ state: 'hidden' })
+    // Check the final layout after pending evidence and resize observations settle.
+    await back.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
     check(await focused(back), 'section-destination-in-view')
     check(await back.evaluate(el => !!el.nextElementSibling?.matches('section')), 'destination-precedes-evidence')
     await back.press('Enter')

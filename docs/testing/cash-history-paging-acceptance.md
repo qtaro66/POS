@@ -55,6 +55,7 @@ last shortcut, press Enter to move to the return button above the destination
 section, then press Enter again. Verify visible focus in both directions, the
 unchanged page URL, the pressed source row and the original list scroll
 position. Closing the detail must still return to the correct row on page two.
+Wait for the pending evidence and layout changes before checking the destination.
 The browser checks that the actual control is under its on-screen midpoint,
 so a clipped or covered target cannot pass solely by receiving focus.
 
