@@ -1,12 +1,17 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 type Section = { label: string; content: ReactNode }
 
 export function HistorySections({ label, sections }: { label: string; sections: Section[] }) {
+  const prefix = useId()
   const available = sections.filter(section => section.content)
+  const showIndex = available.length > 1
   const [jump, setJump] = useState<{ label: string; origin: HTMLButtonElement } | null>(null)
   const destination = useRef<HTMLButtonElement>(null)
   const contents = useRef<HTMLDivElement>(null)
+
+  // A removed shortcut must not reactivate an old return button if its panel reappears.
+  if (jump && (!showIndex || !available.some(section => section.label === jump.label))) setJump(null)
 
   // Keep every evidence panel mounted. Only a deliberate jump moves focus.
   useLayoutEffect(() => {
@@ -27,6 +32,11 @@ export function HistorySections({ label, sections }: { label: string; sections: 
       reveal()
     })
     observer.observe(contents.current)
+    // Panels can grow and shrink by equal amounts without resizing the container.
+    for (const child of contents.current.children) {
+      if (child.contains(target)) break
+      observer.observe(child)
+    }
     const stop = () => {
       observer.disconnect()
       lifetime.abort()
@@ -47,16 +57,16 @@ export function HistorySections({ label, sections }: { label: string; sections: 
     setJump(null)
   }
 
-  const showIndex = available.length > 1
   return <div ref={contents}>
     {showIndex && <nav className="history-section-index" aria-label={label}>
       <strong>ไปยังหัวข้อ</strong>
-      {available.map(section => <button key={section.label} type="button"
+      {available.map((section, index) => <button key={section.label} type="button"
+        aria-controls={prefix + '-' + index} aria-current={jump?.label === section.label ? 'location' : undefined}
         onClick={event => setJump({ label: section.label, origin: event.currentTarget })}>
         {section.label}
       </button>)}
     </nav>}
-    {available.map(section => <div className="history-section" key={section.label}>
+    {available.map((section, index) => <div className="history-section" key={section.label} id={prefix + '-' + index}>
       {showIndex && jump?.label === section.label && <button type="button" ref={destination}
         className="history-section-return" onClick={returnToIndex}>
         กลับไปเลือกหัวข้อ · {section.label}

@@ -31,6 +31,31 @@ async function checkHistoryNavigation({ page, list, detail, row, closeName, chec
     check(await back.evaluate(el => !!el.nextElementSibling?.matches('section')), 'destination-precedes-evidence')
     await back.press('Enter')
     check(await focused(last) && await back.count() === 0, 'focus-returns-to-shortcut')
+
+    // All initial panels have mounted. Jumping through the index must reuse them.
+    const requests = []
+    const record = request => {
+      if (new URL(request.url()).pathname.includes('/transaction-history/')) requests.push(request)
+    }
+    page.on('request', record)
+    try {
+      const count = await shortcuts.count()
+      for (let i = 0; i < count; i++) {
+        const shortcut = shortcuts.nth(i)
+        const name = await shortcut.innerText()
+        await shortcut.press('Enter')
+        const destination = detail.getByRole('button', { name: 'กลับไปเลือกหัวข้อ · ' + name, exact: true })
+        await destination.waitFor()
+        check(await focused(destination) && await shortcut.getAttribute('aria-current') === 'location', 'section-active-' + i)
+        check(await destination.evaluate((el, id) => el.parentElement.id === id, await shortcut.getAttribute('aria-controls')), 'section-associated-' + i)
+        await destination.press('Enter')
+        check(await focused(shortcut) && await menu.locator('[aria-current]').count() === 0, 'section-return-' + i)
+      }
+      await menu.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+      check(requests.length === 0, 'section-jumps-do-not-read-history')
+    } finally {
+      page.off('request', record)
+    }
     check(page.url() === url && await row.getAttribute('aria-pressed') === 'true', 'section-preserves-url-and-selection')
     check(await list.evaluate(el => el.scrollTop) === scroll, 'section-preserves-list-scroll')
   }

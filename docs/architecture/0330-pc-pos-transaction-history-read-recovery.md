@@ -64,6 +64,36 @@ retry, command replay, new API, financial rule, migration, dependency or CI
 budget is introduced. A transport that ignores cancellation can keep running
 internally. The UI is free to move on when its own wait ends.
 
+## Moving between sections of a bill
+
+The cash and cancelled history indexes link each shortcut to its own panel.
+Enter moves focus to the return button above the panel. Pressing Enter there
+returns to the same shortcut. These jumps keep the selection, search, panel
+instances and any pending reads in place. If the selected panel disappears
+or only one section remains, the jump ends. Restoring a panel requires a new
+selection before the return button appears again.
+
+While the return button has focus, changes in the height of earlier panels
+can move it even if the total height stays constant. The view follows that
+movement until the operator moves focus, uses a key, scrolls with the wheel
+or touches the panel.
+
+The cancelled-bill navigation test waits for the list and detail GETs and
+one initial GET for each of orders, table changes, transfers, draft prices,
+adjustments and events. Rendering the index alone does not mean all six
+panel reads have started. The test checks the exact requests before moving
+focus and verifies that navigation adds none. A separate case holds the
+responses while navigating. The cash history case holds the shift lookup.
+
+The Edge Paging cases visit every shortcut with the keyboard on wide and
+narrow screens. They check that a second traversal issues no transaction
+history requests and that closing the detail returns to the original row.
+
+```powershell
+& ./tests/Pos.PcPos.BrowserHost/Test-EdgeCashHistoryPaging.ps1 -Cases Paging
+& ./tests/Pos.PcPos.BrowserHost/Test-EdgeCancelledBillHistory.ps1 -Cases Paging
+```
+
 ## Verification on one clean commit
 
 The UI tests exercise the 9,999 and 10,000 ms boundary, ports that ignore
