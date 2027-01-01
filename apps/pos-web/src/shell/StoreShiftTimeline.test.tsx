@@ -15,7 +15,10 @@ const second: StoreShiftEntry = { storeSessionId: 'S1', shiftId: 'H2', openingCa
 const state: StoreLifecycleState = { storeSessionId: 'S1', activeShiftId: 'H2', isClosed: false, businessDate: '2026-11-20', openingCashAmount: 500, closing: first.closing }
 const workspace: StoreWorkspace = { branchId: 'B1', businessDate: '2026-11-20', asOf: '2026-11-20T04:00:00Z', current: state,
   stores: [{ storeSessionId: 'S1', businessDate: '2026-11-20', openingCashAmount: 500, opened: first.opened, isClosed: false, shifts: [first, second] }] }
-beforeAll(() => { HTMLDialogElement.prototype.showModal = function () { this.open = true } })
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal = function () { this.open = true }
+  HTMLDialogElement.prototype.close = function () { this.open = false }
+})
 const read = async () => ({ kind: 'ok' as const, value: workspace })
 
 it('shows shift count, opening attribution, Bangkok time and duration from Branch observation', async () => {
@@ -253,4 +256,145 @@ it('opens report delivery browsing with the immutable historical store and shift
   render(<StoreShiftTimeline port={{ storeLifecycleWorkspace: read }} sourceState={state} onOpenReport={open} />)
   fireEvent.click(await screen.findByRole('button', { name: 'ดูการส่งรายงานของกะนี้' }))
   expect(open).toHaveBeenCalledWith('S1', 'H1')
+})
+
+const saved: StoreShiftEntry = {
+  ...first,
+  cashSummary: {
+    source: 'CashSales',
+    store: { receiptCount: 1, appliedCashAmount: 110, financials },
+    shift: { receiptCount: 1, appliedCashAmount: 110, financials },
+    tables: { openTableCount: 2, awaitingPaymentTableCount: 1, partiallyPaidTableCount: 0 },
+  },
+}
+const savedTimeline = async () => ({ kind: 'ok' as const, value: {
+  ...workspace, stores: [{ ...workspace.stores[0], shifts: [saved, second] }],
+} })
+const inspect = () => screen.findByRole('button', { name: 'ดูผลปิดกะ' })
+const refreshClose = () => screen.getByRole('button', { name: 'อ่านผลปิดกะอีกครั้ง' })
+const conflict = 'ผลปิดกะไม่ตรงกับประวัติกะ กรุณาอ่านผลปิดกะอีกครั้ง'
+
+const conflicts: [string, (detail: StoreShiftEntry) => void][] = [
+  ['different store', d => { d.storeSessionId = 'S2' }],
+  ['different shift', d => { d.shiftId = 'H2' }],
+  ['different closing store', d => { d.closing!.storeSessionId = 'S2' }],
+  ['different closing shift', d => { d.closing!.shiftId = 'H2' }],
+  ['no closing', d => { d.closing = null }],
+  ['store close instead of shift close', d => { d.closing!.closesStore = true }],
+  ['opening cash', d => { d.openingCashAmount = null }],
+  ['opening employee', d => { d.opened.employeeId = 'OTHER' }],
+  ['opening date', d => { d.opened.branchLocalDate = '2026-11-19' }],
+  ['opening instant', d => { d.opened.occurredAt = '2026-11-20T01:00:00.0000001Z' }],
+  ['closing employee', d => { d.closing!.context.employeeId = 'OTHER' }],
+  ['closing device', d => { d.closing!.context.deviceId = 'D2' }],
+  ['closing instant', d => { d.closing!.context.occurredAt = '2026-11-20T02:00:00.0000001Z' }],
+  ['expected cash', d => { d.closing!.expectedCashAmount = 777 }],
+  ['actual cash', d => { d.closing!.actualCashAmount = 0 }],
+  ['cash difference', d => { d.closing!.cashDifference = 0 }],
+  ['reconciliation', d => { d.closing!.reconciliationStatus = 'Reconciled' }],
+  ['missing saved totals', d => { d.cashSummary = null }],
+  ['store receipts', d => { d.cashSummary!.store.receiptCount++ }],
+  ['missing shift totals', d => { d.cashSummary!.shift = null }],
+  ['missing financial breakdown', d => { d.cashSummary!.shift!.financials = null }],
+  ['discount', d => { d.cashSummary!.store.financials!.billDiscountAmount++ }],
+  ['VAT', d => { d.cashSummary!.shift!.financials!.vatInclusiveAmount++ }],
+  ['open tables', d => { d.cashSummary!.tables!.openTableCount++ }],
+  ['missing table counts', d => { d.cashSummary!.tables = null }],
+]
+
+it.each(conflicts)('withholds the entire conflicting closing for %s and retries only on request', async (_, change) => {
+  const different = structuredClone(saved)
+  change(different)
+  const closing = vi.fn().mockResolvedValueOnce({ kind: 'ok', value: different }).mockResolvedValue({ kind: 'ok', value: saved })
+  render(<StoreShiftTimeline port={{ storeLifecycleWorkspace: savedTimeline, storeShiftClosing: closing }} sourceState={state} />)
+  fireEvent.click(await inspect())
+  const dialog = within(screen.getByRole('dialog'))
+  await dialog.findByText(conflict)
+  expect(dialog.queryByText('ยอดที่ควรมี')).toBeNull()
+  expect(dialog.queryByText('ผู้ยืนยัน')).toBeNull()
+  expect(dialog.queryByRole('region')).toBeNull()
+  expect(closing).toHaveBeenCalledTimes(1)
+  fireEvent.click(refreshClose())
+  await dialog.findByText('600.00 บาท')
+  expect(dialog.queryByText(conflict)).toBeNull()
+  expect(closing).toHaveBeenCalledTimes(2)
+  expect(closing.mock.calls[1].slice(0, 2)).toEqual(['S1', 'H1'])
+})
+
+it('accepts equivalent UTC values and independently ordered saved totals', async () => {
+  const detail = structuredClone(saved)
+  detail.opened.occurredAt = '2026-11-20T01:00:00.000+00:00'
+  detail.closing!.context.occurredAt = '2026-11-20T02:00:00.0000000Z'
+  detail.cashSummary!.shift = { financials, appliedCashAmount: 110, receiptCount: 1 }
+  render(<StoreShiftTimeline port={{ storeLifecycleWorkspace: savedTimeline,
+    storeShiftClosing: async () => ({ kind: 'ok', value: detail }) }} sourceState={state} />)
+  fireEvent.click(await inspect())
+  await within(screen.getByRole('dialog')).findByText('600.00 บาท')
+})
+
+it.each([null, undefined])('honors an explicitly absent timeline summary when the detail has %s totals', async summary => {
+  const source = async () => ({ kind: 'ok' as const, value: { ...workspace,
+    stores: [{ ...workspace.stores[0], shifts: [{ ...first, cashSummary: null }] }],
+  } })
+  const closing = vi.fn().mockResolvedValueOnce({ kind: 'ok', value: saved })
+    .mockResolvedValue({ kind: 'ok', value: { ...first, cashSummary: summary } })
+  render(<StoreShiftTimeline port={{ storeLifecycleWorkspace: source, storeShiftClosing: closing }} sourceState={state} />)
+  fireEvent.click(await inspect())
+  await screen.findByText(conflict)
+  expect(screen.queryByText('ยอดขายเงินสด ณ เวลาปิด')).toBeNull()
+  fireEvent.click(refreshClose())
+  await screen.findByText('ผลปิดกะนี้ไม่มีสรุปยอดขายเงินสดที่บันทึกไว้')
+  expect(screen.getByText('600.00 บาท')).toBeTruthy()
+})
+
+it('clears a successful closing immediately when a reread is pending and rejects replacement evidence', async () => {
+  let complete!: (value: unknown) => void
+  const closing = vi.fn().mockResolvedValueOnce({ kind: 'ok', value: saved })
+    .mockReturnValueOnce(new Promise(resolve => { complete = resolve }))
+  render(<StoreShiftTimeline port={{ storeLifecycleWorkspace: savedTimeline, storeShiftClosing: closing }} sourceState={state} />)
+  fireEvent.click(await inspect())
+  await screen.findByText('600.00 บาท')
+  fireEvent.click(refreshClose())
+  expect(screen.getByText('กำลังอ่านผลปิดกะ')).toBeTruthy()
+  expect(screen.queryByText('600.00 บาท')).toBeNull()
+  await act(async () => complete({ kind: 'ok', value: first }))
+  expect(screen.getByText(conflict)).toBeTruthy()
+  expect(screen.queryByText('ยอดที่ควรมี')).toBeNull()
+})
+
+it.each(['refresh', 'workspace reader', 'lifecycle state', 'closing access'])('discards a held closing on %s change', async change => {
+  let complete!: (value: unknown) => void
+  const closing = vi.fn().mockReturnValue(new Promise(resolve => { complete = resolve }))
+  const port = { storeLifecycleWorkspace: savedTimeline, storeShiftClosing: closing }
+  const view = render(<StoreShiftTimeline port={port} sourceState={state} />)
+  fireEvent.click(await inspect())
+  expect(screen.getByText('กำลังอ่านผลปิดกะ')).toBeTruthy()
+  if (change === 'refresh') fireEvent.click(screen.getByRole('button', { name: 'อ่านประวัติกะอีกครั้ง' }))
+  if (change === 'workspace reader') view.rerender(<StoreShiftTimeline port={{ ...port, storeLifecycleWorkspace: read }} sourceState={state} />)
+  if (change === 'lifecycle state') view.rerender(<StoreShiftTimeline port={port} sourceState={null} />)
+  if (change === 'closing access') {
+    view.rerender(<StoreShiftTimeline port={{ storeLifecycleWorkspace: savedTimeline }} sourceState={state} />)
+    view.rerender(<StoreShiftTimeline port={port} sourceState={state} />)
+  }
+  expect(closing.mock.calls[0][2].aborted).toBe(true)
+  const getter = vi.fn(() => saved)
+  await act(async () => complete({ kind: 'ok', get value() { return getter() } }))
+  await inspect()
+  expect(getter).not.toHaveBeenCalled()
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(closing).toHaveBeenCalledTimes(1)
+})
+
+it.each(['button', 'cancel'])('returns focus to the selected shift after %s dismissal', async method => {
+  const closing = vi.fn().mockResolvedValue({ kind: 'ok', value: saved })
+  const timeline = vi.fn(savedTimeline)
+  render(<StoreShiftTimeline port={{ storeLifecycleWorkspace: timeline, storeShiftClosing: closing }} sourceState={state} />)
+  const row = await inspect()
+  fireEvent.click(row)
+  await screen.findByText('600.00 บาท')
+  if (method === 'button') fireEvent.click(screen.getByRole('button', { name: 'ปิดผลปิดกะ' }))
+  else fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(document.activeElement).toBe(row)
+  expect(timeline).toHaveBeenCalledTimes(1)
 })

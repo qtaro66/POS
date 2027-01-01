@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { QueryResult } from '../api/orderingClient.ts'
+import { matchesShiftClosing } from './shiftClosingEvidence.ts'
 import { systemRead } from './systemReadDeadline.ts'
 import type { StoreCashSummary, StoreCashTotals, StoreLifecycleState, StoreShiftEntry, StoreWorkspace, StoreTableTotals } from '../api/storeLifecycleContracts.ts'
 import type { OrderingReadClient } from '../ordering/readController.ts'
@@ -48,99 +50,119 @@ function CashSummary({ value, frozen = false, contextLabel }: { value: StoreCash
     <CashTotals totals={value.store} label={frozen ? 'เงินสดสะสมรอบร้าน ณ เวลาปิด' : 'เงินสดสะสมรอบร้าน'} />
   </section>
 }
-export function StoreShiftTimeline({ port, sourceState, onOpenReport, onLock }: { port: Port; sourceState: StoreLifecycleState | null; onOpenReport?: (storeSessionId: string, shiftId: string) => void; onLock?: () => void }) {
-  const [workspace, setWorkspace] = useState<StoreWorkspace | null>(null)
-  const [phase, setPhase] = useState<'loading' | 'ready' | 'unavailable'>('loading')
-  const [viewing, setViewing] = useState<{ storeId: string; shiftId: string } | null>(null)
-  const [closing, setClosing] = useState<StoreShiftEntry | null>(null)
-  const [closingPhase, setClosingPhase] = useState<'loading' | 'ready' | 'unavailable'>('loading')
-  const [refresh, setRefresh] = useState(0)
-  const [closingRevision, setClosingRevision] = useState(0)
-  const closingDialog = useRef<HTMLDialogElement>(null)
-  const readWorkspace = port.storeLifecycleWorkspace
-  const readClosing = port.storeShiftClosing
 
+type TimelineProps = {
+  port: Port
+  sourceState: StoreLifecycleState | null
+  onOpenReport?: (storeSessionId: string, shiftId: string) => void
+  onLock?: () => void
+}
+
+function useTimelineRead<T>(read: ((signal: AbortSignal) => Promise<QueryResult<T>>) | undefined, source?: StoreLifecycleState | null) {
+  const [revision, setRevision] = useState(0)
+  const request = useMemo(() => ({ read, source, revision }), [read, source, revision])
+  const [snapshot, setSnapshot] = useState<{ request: typeof request; value: T | null } | null>(null)
   useEffect(() => {
-    if (!readWorkspace) return
-    let active = true
+    const load = request.read
+    if (!load) return
     const abort = new AbortController()
-    setPhase('loading')
-    setWorkspace(null)
-    void systemRead(abort, () => readWorkspace(abort.signal)).then(result => {
-      if (!active) return
-      if (result.kind === 'ok') { setWorkspace(result.value); setPhase('ready') }
-      else setPhase('unavailable')
-    }).catch(() => { if (active) setPhase('unavailable') })
-    return () => { active = false; abort.abort() }
-  }, [readWorkspace, sourceState, refresh])
-
-  useEffect(() => {
-    if (!viewing || !readClosing) return
     let active = true
-    const abort = new AbortController()
-    setClosing(null)
-    setClosingPhase('loading')
-    if (closingDialog.current && !closingDialog.current.open) closingDialog.current.showModal()
-    void systemRead(abort, () => readClosing(viewing.storeId, viewing.shiftId, abort.signal)).then(result => {
-      if (!active) return
-      if (result.kind === 'ok' && result.value.closing) { setClosing(result.value); setClosingPhase('ready') }
-      else setClosingPhase('unavailable')
-    }).catch(() => { if (active) setClosingPhase('unavailable') })
+    void systemRead(abort, () => load(abort.signal)).then(result => {
+      if (active) setSnapshot({ request, value: result.kind === 'ok' ? result.value : null })
+    }).catch(() => { if (active) setSnapshot({ request, value: null }) })
     return () => { active = false; abort.abort() }
-  }, [readClosing, viewing, closingRevision])
+  }, [request])
 
-  if (!readWorkspace) return null
-  const currentStore = workspace?.stores.find(store => store.storeSessionId === workspace.current?.storeSessionId)
-  const currentShift = currentStore?.shifts.find(shift => shift.shiftId === workspace?.current?.activeShiftId)
-  const selectedClosing = closing?.storeSessionId === viewing?.storeId && closing?.shiftId === viewing?.shiftId ? closing : null
-  const recorded = selectedClosing?.closing
-  const count = workspace?.stores.reduce((sum, store) => sum + store.shifts.length, 0)
-  return <section className="panel store-timeline" aria-labelledby="store-timeline-title" aria-busy={phase === 'loading'}>
-    <header><h3 id="store-timeline-title">กะในวันธุรกิจ</h3><button className="refresh-button" onClick={() => setRefresh(value => value + 1)} disabled={phase === 'loading'}>อ่านประวัติกะอีกครั้ง</button></header>
-    {phase === 'loading' && <p role="status">กำลังอ่านประวัติกะ</p>}
-    {phase === 'unavailable' && <p role="alert">ยังอ่านประวัติกะไม่ได้</p>}
-    {phase === 'ready' && workspace && <>
-      <p>Business Date {workspace.businessDate} · จำนวนกะ {count} กะ</p>
-      <p>ข้อมูล ณ <Timestamp value={workspace.asOf} /></p>
-      {workspace.tables && <TableTotals value={workspace.tables} />}
-      {currentStore && <dl className="store-attribution"><div><dt>ผู้เปิดร้าน</dt><dd>{currentStore.opened.employeeId}</dd></div>
-        <div><dt>เวลาเปิดร้าน</dt><dd><Timestamp value={currentStore.opened.occurredAt} /></dd></div></dl>}
-      {currentShift && <dl className="store-attribution"><div><dt>ผู้เปิดกะปัจจุบัน</dt><dd>{currentShift.opened.employeeId}</dd></div>
-        <div><dt>เวลาเปิดกะปัจจุบัน</dt><dd><Timestamp value={currentShift.opened.occurredAt} /></dd></div>
-        <div><dt>ระยะเวลากะ ณ เวลาที่อ่าน</dt><dd>{duration(currentShift.opened.occurredAt, workspace.asOf)}</dd></div></dl>}
-      {workspace.current && !workspace.current.isClosed && (workspace.cashSummary ?
-        <CashSummary value={workspace.cashSummary} contextLabel={'รอบร้าน ' + workspace.current.storeSessionId + ' · Business Date ' + workspace.current.businessDate} /> : <p>ยังไม่มีสรุปเงินสดสำหรับรอบร้านนี้</p>)}
-      {count === 0 && <p>ยังไม่มีกะในวันธุรกิจนี้</p>}
-      <ol className="store-shift-list">{workspace.stores.flatMap(store => store.shifts.map(shift =>
-        <li key={store.storeSessionId + ':' + shift.shiftId}>
-          <h4>กะ {shift.shiftId}</h4>
-          <p>{shift.closing ? 'ปิดกะแล้ว' : 'กะเปิดอยู่'} · ผู้เปิด {shift.opened.employeeId}</p>
-          <p>เปิด <Timestamp value={shift.opened.occurredAt} /> · ระยะเวลา {duration(shift.opened.occurredAt, shift.closing?.context.occurredAt ?? workspace.asOf)}</p>
-          {shift.closing && <><p>ผู้ปิด {shift.closing.context.employeeId} · ปิด <Timestamp value={shift.closing.context.occurredAt} /></p>
-            {readClosing && <button className="refresh-button" onClick={() => setViewing({ storeId: store.storeSessionId, shiftId: shift.shiftId })}>ดูผลปิดกะ</button>}
-            {onOpenReport && <button className="refresh-button" onClick={() => onOpenReport(store.storeSessionId, shift.shiftId)}>ดูการส่งรายงานของกะนี้</button>}</>}
-        </li>
-      ))}</ol>
-    </>}
-    {viewing && <dialog ref={closingDialog} className="store-dialog" aria-labelledby="recorded-closing-title" aria-busy={closingPhase === 'loading'} onCancel={() => setViewing(null)}>
-      <h2 id="recorded-closing-title">ผลปิดกะที่บันทึกไว้</h2>
-      <button type="button" disabled={!readClosing} onClick={() => setClosingRevision(value => value + 1)}>อ่านผลปิดกะอีกครั้ง</button>
-      {onLock && <button type="button" className="refresh-button" aria-label="ล็อกหน้าจอจากหน้าต่างผลปิดกะ" onClick={onLock}>ล็อกหน้าจอ</button>}
-      {closingPhase === 'loading' && <p role="status">กำลังอ่านผลปิดกะ</p>}
-      {closingPhase === 'unavailable' && <p role="alert">ยังอ่านผลปิดกะนี้ไม่ได้</p>}
-      {closingPhase === 'ready' && recorded && <>
-        {selectedClosing?.cashSummary?.tables ? <TableTotals value={selectedClosing.cashSummary.tables} frozen /> :
-          <p>ยังไม่มีจำนวนโต๊ะที่บันทึก ณ เวลาปิด</p>}
-        {selectedClosing?.cashSummary ? <CashSummary value={selectedClosing.cashSummary} frozen /> :
-          <p>ผลปิดกะนี้ไม่มีสรุปยอดขายเงินสดที่บันทึกไว้</p>}
-        <p>กะ {recorded.shiftId} · {recorded.closesStore ? 'ปิดร้าน' : 'ปิดกะระหว่างวัน'}</p>
-        <dl className="store-attribution"><div><dt>ยอดที่ควรมี</dt><dd>{money(recorded.expectedCashAmount)} บาท</dd></div>
-          <div><dt>ยอดนับจริง</dt><dd>{recorded.actualCashAmount === null ? 'ไม่ได้กระทบยอด (NotReconciled)' : money(recorded.actualCashAmount) + ' บาท'}</dd></div>
-          <div><dt>ผลต่าง</dt><dd>{recorded.cashDifference === null ? 'ไม่ได้กระทบยอด' : money(recorded.cashDifference) + ' บาท'}</dd></div>
-          <div><dt>ผู้ยืนยัน</dt><dd>{recorded.context.employeeId}</dd></div>
-          <div><dt>เวลายืนยัน</dt><dd><Timestamp value={recorded.context.occurredAt} /></dd></div></dl>
-      </>}
-      <div className="store-dialog-actions"><button onClick={() => setViewing(null)}>ปิดผลปิดกะ</button></div>
-    </dialog>}
+  return {
+    value: snapshot?.request === request ? snapshot.value : undefined,
+    refresh: () => setRevision(previous => previous + 1),
+  }
+}
+
+export function StoreShiftTimeline({ port, sourceState, onOpenReport, onLock }: TimelineProps) {
+  const { value: workspace, refresh } = useTimelineRead(port.storeLifecycleWorkspace, sourceState)
+  if (!port.storeLifecycleWorkspace) return null
+  const loading = workspace === undefined
+  return <section className="panel store-timeline" aria-labelledby="store-timeline-title" aria-busy={loading}>
+    <header><h3 id="store-timeline-title">กะในวันธุรกิจ</h3><button className="refresh-button" onClick={refresh} disabled={loading}>อ่านประวัติกะอีกครั้ง</button></header>
+    {loading && <p role="status">กำลังอ่านประวัติกะ</p>}
+    {workspace === null && <p role="alert">ยังอ่านประวัติกะไม่ได้</p>}
+    {workspace && <TimelineEntries key={port.storeShiftClosing ? 'inspect' : 'list'} workspace={workspace} readClosing={port.storeShiftClosing} onOpenReport={onOpenReport} onLock={onLock} />}
   </section>
+}
+
+function TimelineEntries({ workspace, readClosing, onOpenReport, onLock }: Pick<TimelineProps, 'onLock' | 'onOpenReport'> & {
+  workspace: StoreWorkspace
+  readClosing: Port['storeShiftClosing']
+}) {
+  const [viewing, setViewing] = useState<{ shift: StoreShiftEntry; origin: HTMLButtonElement } | null>(null)
+  const currentStore = workspace.stores.find(store => store.storeSessionId === workspace.current?.storeSessionId)
+  const currentShift = currentStore?.shifts.find(shift => shift.shiftId === workspace.current?.activeShiftId)
+  const count = workspace.stores.reduce((sum, store) => sum + store.shifts.length, 0)
+  return <>
+    <p>Business Date {workspace.businessDate} · จำนวนกะ {count} กะ</p>
+    <p>ข้อมูล ณ <Timestamp value={workspace.asOf} /></p>
+    {workspace.tables && <TableTotals value={workspace.tables} />}
+    {currentStore && <dl className="store-attribution"><div><dt>ผู้เปิดร้าน</dt><dd>{currentStore.opened.employeeId}</dd></div>
+      <div><dt>เวลาเปิดร้าน</dt><dd><Timestamp value={currentStore.opened.occurredAt} /></dd></div></dl>}
+    {currentShift && <dl className="store-attribution"><div><dt>ผู้เปิดกะปัจจุบัน</dt><dd>{currentShift.opened.employeeId}</dd></div>
+      <div><dt>เวลาเปิดกะปัจจุบัน</dt><dd><Timestamp value={currentShift.opened.occurredAt} /></dd></div>
+      <div><dt>ระยะเวลากะ ณ เวลาที่อ่าน</dt><dd>{duration(currentShift.opened.occurredAt, workspace.asOf)}</dd></div></dl>}
+    {workspace.current && !workspace.current.isClosed && (workspace.cashSummary ?
+      <CashSummary value={workspace.cashSummary} contextLabel={'รอบร้าน ' + workspace.current.storeSessionId + ' · Business Date ' + workspace.current.businessDate} /> : <p>ยังไม่มีสรุปเงินสดสำหรับรอบร้านนี้</p>)}
+    {count === 0 && <p>ยังไม่มีกะในวันธุรกิจนี้</p>}
+    <ol className="store-shift-list">{workspace.stores.flatMap(store => store.shifts.map(shift =>
+      <li key={store.storeSessionId + ':' + shift.shiftId}>
+        <h4>กะ {shift.shiftId}</h4>
+        <p>{shift.closing ? 'ปิดกะแล้ว' : 'กะเปิดอยู่'} · ผู้เปิด {shift.opened.employeeId}</p>
+        <p>เปิด <Timestamp value={shift.opened.occurredAt} /> · ระยะเวลา {duration(shift.opened.occurredAt, shift.closing?.context.occurredAt ?? workspace.asOf)}</p>
+        {shift.closing && <><p>ผู้ปิด {shift.closing.context.employeeId} · ปิด <Timestamp value={shift.closing.context.occurredAt} /></p>
+          {readClosing && <button className="refresh-button" onClick={event => setViewing({ shift, origin: event.currentTarget })}>ดูผลปิดกะ</button>}
+          {onOpenReport && <button className="refresh-button" onClick={() => onOpenReport(store.storeSessionId, shift.shiftId)}>ดูการส่งรายงานของกะนี้</button>}</>}
+      </li>
+    ))}</ol>
+    {viewing && readClosing && <ClosingDialog shift={viewing.shift} readClosing={readClosing} onLock={onLock}
+      onDismiss={() => { setViewing(null); viewing.origin.focus() }} />}
+  </>
+}
+
+function ClosingDialog({ shift, readClosing, onLock, onDismiss }: Pick<TimelineProps, 'onLock'> & {
+  shift: StoreShiftEntry
+  readClosing: NonNullable<Port['storeShiftClosing']>
+  onDismiss: () => void
+}) {
+  const closingDialog = useRef<HTMLDialogElement>(null)
+  const read = useCallback((signal: AbortSignal) => readClosing(shift.storeSessionId, shift.shiftId, signal), [readClosing, shift])
+  const { value: selectedClosing, refresh } = useTimelineRead(read)
+  useEffect(() => {
+    if (closingDialog.current && !closingDialog.current.open) closingDialog.current.showModal()
+  }, [])
+  function close() {
+    closingDialog.current?.close()
+    onDismiss()
+  }
+  const loading = selectedClosing === undefined
+  const conflict = !!selectedClosing && !matchesShiftClosing(shift, selectedClosing)
+  const recorded = conflict ? null : selectedClosing?.closing
+  return <dialog ref={closingDialog} className="store-dialog" aria-labelledby="recorded-closing-title" aria-busy={loading} onCancel={event => { event.preventDefault(); close() }}>
+    <h2 id="recorded-closing-title">ผลปิดกะที่บันทึกไว้</h2>
+    <button type="button" onClick={refresh}>อ่านผลปิดกะอีกครั้ง</button>
+    {onLock && <button type="button" className="refresh-button" aria-label="ล็อกหน้าจอจากหน้าต่างผลปิดกะ" onClick={onLock}>ล็อกหน้าจอ</button>}
+    {loading && <p role="status">กำลังอ่านผลปิดกะ</p>}
+    {selectedClosing === null && <p role="alert">ยังอ่านผลปิดกะนี้ไม่ได้</p>}
+    {conflict && <p role="alert">ผลปิดกะไม่ตรงกับประวัติกะ กรุณาอ่านผลปิดกะอีกครั้ง</p>}
+    {recorded && <>
+      {selectedClosing?.cashSummary?.tables ? <TableTotals value={selectedClosing.cashSummary.tables} frozen /> :
+        <p>ยังไม่มีจำนวนโต๊ะที่บันทึก ณ เวลาปิด</p>}
+      {selectedClosing?.cashSummary ? <CashSummary value={selectedClosing.cashSummary} frozen /> :
+        <p>ผลปิดกะนี้ไม่มีสรุปยอดขายเงินสดที่บันทึกไว้</p>}
+      <p>กะ {recorded.shiftId} · {recorded.closesStore ? 'ปิดร้าน' : 'ปิดกะระหว่างวัน'}</p>
+      <dl className="store-attribution"><div><dt>ยอดที่ควรมี</dt><dd>{money(recorded.expectedCashAmount)} บาท</dd></div>
+        <div><dt>ยอดนับจริง</dt><dd>{recorded.actualCashAmount === null ? 'ไม่ได้กระทบยอด (NotReconciled)' : money(recorded.actualCashAmount) + ' บาท'}</dd></div>
+        <div><dt>ผลต่าง</dt><dd>{recorded.cashDifference === null ? 'ไม่ได้กระทบยอด' : money(recorded.cashDifference) + ' บาท'}</dd></div>
+        <div><dt>ผู้ยืนยัน</dt><dd>{recorded.context.employeeId}</dd></div>
+        <div><dt>เวลายืนยัน</dt><dd><Timestamp value={recorded.context.occurredAt} /></dd></div></dl>
+    </>}
+    <div className="store-dialog-actions"><button onClick={close}>ปิดผลปิดกะ</button></div>
+  </dialog>
 }

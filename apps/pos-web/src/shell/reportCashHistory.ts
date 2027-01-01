@@ -1,4 +1,5 @@
 import { createContext } from 'react'
+import { sameRecordedTime } from './shiftClosingEvidence.ts'
 import type { CashHistoryShiftEntry } from '../api/cashHistoryContextContracts.ts'
 import type { ClosingReportDetail } from '../api/closingReportWorkspaceContracts.ts'
 import type { OrderingReadClient } from '../ordering/readController.ts'
@@ -23,10 +24,6 @@ export type HistoryReportSource = ReportCashTarget | Readonly<{
 
 export const HistoryReportReader = createContext<OrderingReadClient['closingReportDetail']>(undefined)
 
-// Both contexts use validated UTC timestamps with up to seven fractional digits.
-const instant = (value: string) => value.replace(/\+00:00$/, 'Z').replace(/(?:\.(\d{1,7}))?Z$/,
-  (_, fraction: string | undefined) => '.' + (fraction ?? '').padEnd(7, '0') + 'Z')
-
 export function matchesHistoryReport(detail: ClosingReportDetail, source: HistoryReportSource) {
   const { snapshot, report } = detail
   if (detail.branchId !== source.branchId || snapshot.branchId !== source.branchId ||
@@ -46,7 +43,7 @@ export function matchesHistoryReport(detail: ClosingReportDetail, source: Histor
     closing.expectedCashAmount === entry.closing.expectedCashAmount && closing.actualCashAmount === entry.closing.actualCashAmount &&
     closing.cashDifference === entry.closing.cashDifference && closing.context.employeeId === entry.employeeId &&
     closing.context.deviceId === entry.deviceId && closing.context.branchLocalDate === entry.branchLocalDate &&
-    instant(closing.context.occurredAt) === instant(entry.occurredAt)
+    sameRecordedTime(closing.context.occurredAt, entry.occurredAt)
 }
 
 // Both the report browser and the store timeline can display the same frozen report.

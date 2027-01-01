@@ -38,6 +38,40 @@ async function execute({page,setup,login,api,button,check,rows,fingerprint,resul
    check(requests===(later||refreshing?3:2),'one-explicit-report-recovery')
   }
  }
+ if (mode === 'ClosingRefresh') {
+  result.Phase = 'conflicting-shift-evidence'
+  const retry = closing().getByRole('button', { name: refresh.Closing, exact: true })
+  const exactReads = () => reads.filter(r => new URL(r.url()).pathname === paths.Closing)
+  const beforeConflict = exactReads().length
+  const original = await closing().innerText()
+  await page.route(url => url.pathname === paths.Closing, async route => {
+   const response = await route.fetch(), value = await response.json()
+   const context = { ...value.closing.context, employeeId: 'DIFFERENT-CLOSER' }
+   await route.fulfill({ response, json: { ...value, closing: { ...value.closing, context } } })
+  }, { times: 1 })
+  await retry.click()
+  await closing().getByText(/^ผลปิดกะไม่ตรงกับประวัติกะ/).waitFor()
+  check(await closing().locator('dl, time').count() === 0 && !(await closing().innerText()).includes('DIFFERENT-CLOSER'), 'conflicting-close-withheld')
+  check(exactReads().length === beforeConflict + 1, 'conflict-no-automatic-retry')
+  await retry.click()
+  await ready()
+  check(await closing().innerText() === original && exactReads().length === beforeConflict + 2, 'explicit-read-restores-exact-close')
+  await closing().getByRole('button', { name: 'ปิดผลปิดกะ', exact: true }).click()
+  const opener = timelinePanel().getByRole('button', { name: 'ดูผลปิดกะ', exact: true }).first()
+  check(await opener.evaluate(el => document.activeElement === el), 'focus-first-closed-shift')
+ }
+ if (mode === 'TimelineRefresh') {
+  result.Phase = 'last-closed-shift'
+  const opener = timelinePanel().getByRole('button', { name: 'ดูผลปิดกะ', exact: true }).last()
+  const last = timeline.body.stores[0].shifts.filter(s => s.closing).at(-1)
+  await opener.click()
+  await closing().getByText('ผู้ยืนยัน', { exact: true }).waitFor()
+  check((await closing().innerText()).includes(last.shiftId), 'last-closing-identity')
+  await page.keyboard.press('Escape')
+  await closing().waitFor({ state: 'detached' })
+  check(await opener.evaluate(el => document.activeElement === el), 'escape-focus-last-closed-shift')
+  check(requests === 3, 'return-keeps-recovered-timeline')
+ }
  if (mode === 'ListPageTimeout') {
   result.Phase = 'report-filter-recovery'
   const rows = list().getByRole('button', { name: 'ดูรายงานที่บันทึกไว้', exact: true })
