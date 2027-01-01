@@ -5,16 +5,20 @@ import type { OrderingReadClient } from './readController.ts'
 
 export type CashCompleted = (args: CashCommandArguments, body: unknown, tableId?: string) => void
 type PrintState = 'ready' | 'busy' | 'simulated' | 'failed' | 'unknown'
-type Issue = {
+export type CashHistoryTarget = Readonly<{
+  branchId: string
+  businessDate: string
   receipt: string
   requestId: string
   tableSessionId: string
+}>
+type Issue = CashHistoryTarget & {
   status: 'failed' | 'unknown'
   lookup?: 'checking' | 'missing' | 'unavailable'
 }
 interface Completion {
   sale: CashSaleResult
-  requestId: string
+  target: CashHistoryTarget
   tableId?: string
   showingChange: boolean
   print: PrintState
@@ -48,7 +52,11 @@ export function createCashCompletion(client: OrderingReadClient) {
       const current = snapshot.latest
       if (owner && current?.sale === sale) update({ ...snapshot, latest: { ...current, showingChange: false } })
     }, 10000)
-    update({ issues: snapshot.issues, latest: { sale, requestId: args[3], tableId, showingChange: true, print: 'ready' } })
+    const target = Object.freeze({
+      branchId: client.scope.branchId, businessDate: sale.businessDate, receipt: sale.receiptNumber,
+      requestId: args[3], tableSessionId: sale.tableSessionId,
+    })
+    update({ issues: snapshot.issues, latest: { sale, target, tableId, showingChange: true, print: 'ready' } })
     return sale.tableSessionId
   }
 
@@ -72,7 +80,7 @@ export function createCashCompletion(client: OrderingReadClient) {
     // A slow printer response can report a problem on an older receipt, never replace the next sale.
     const latest = snapshot.latest
     const issues: readonly Issue[] = print === 'failed' || print === 'unknown'
-      ? [...snapshot.issues, { receipt, status: print, requestId: current.requestId, tableSessionId: current.sale.tableSessionId }] : snapshot.issues
+      ? [...snapshot.issues, { ...current.target, status: print }] : snapshot.issues
     update({ ...snapshot, issues, latest: latest?.sale === current.sale ? { ...latest, print, text } : latest })
   }
 
@@ -105,7 +113,7 @@ export function createCashCompletion(client: OrderingReadClient) {
 
     const { latest, issues } = snapshot
     const success = outcome.status === 'Simulated'
-    const matchesLatest = latest?.requestId === requestId && latest.sale.receiptNumber === issue.receipt
+    const matchesLatest = latest?.target.requestId === requestId && latest.sale.receiptNumber === issue.receipt
     update({
       latest: matchesLatest ? { ...latest, print: success ? 'simulated' : 'failed', text: outcome.text ?? undefined } : latest,
       confirmedReceipt: success ? issue.receipt : snapshot.confirmedReceipt,

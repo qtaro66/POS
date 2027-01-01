@@ -168,7 +168,7 @@ export function SentOrdersWorkspace({ client, branchLabel, preview, onLock, reco
   </section>
   return <PcPosShell leaveTables={leaveTables} reportScopeKey={reportScope} branchLabel={branchLabel} preview={preview} onLock={onLock}
     operator={<CurrentOperator client={client} preview={preview} compact />}
-    historyPage={canReadHistory ? <CashHistoryWorkspace key={reportScope} port={client} scopeKey={reportScope} /> : undefined}
+    historyPage={canReadHistory ? target => <CashHistoryWorkspace target={target} key={reportScope} port={client} scopeKey={reportScope} /> : undefined}
     reportsPage={canReadReports ? investigation => <ClosingReportWorkspace key={reportScope} port={client}
       scopeKey={reportScope} refreshKey={0} investigation={investigation} /> : undefined}
     storePage={!preview && client.scope && client.storeLifecycleCurrent && client.storeLifecycleCommand ?
@@ -191,11 +191,12 @@ export function SentOrdersWorkspace({ client, branchLabel, preview, onLock, reco
         void controller.selectSession(target.tableSessionId)
         openTables()
       }} openSystem={target => { setPrintTarget(null); openSystem(target) }} openStore={openStore} client={client} freshness={freshnessState} canAdjust={!preview} preview={preview} onLock={onLock} />}
-    systemPage={openReports => <><CashCompletionView source={completion} system /><DataFreshnessPanel printTarget={printTarget?.owner === client ? printTarget.value : undefined} clearPrintTarget={() => setPrintTarget(null)} state={freshnessState} onRefresh={() => { void freshness.refresh() }} printPort={client} outboxPort={client} replayPort={client} printerPort={client} drawerPort={client} readinessRead={client.branchReadiness} closingReportPort={client} onOpenReports={canReadReports ? openReports : undefined} /></>}>
+    systemPage={(openReports, openReceipt) => <><CashCompletionView source={completion} system openReceipt={canReadHistory ? openReceipt : undefined} /><DataFreshnessPanel printTarget={printTarget?.owner === client ? printTarget.value : undefined} clearPrintTarget={() => setPrintTarget(null)} state={freshnessState} onRefresh={() => { void freshness.refresh() }} printPort={client} outboxPort={client} replayPort={client} printerPort={client} drawerPort={client} readinessRead={client.branchReadiness} closingReportPort={client} onOpenReports={canReadReports ? openReports : undefined} /></>}>
+      {openReceipt => <>
         <header className={`page-header ${inSession && ordering ? 'entry-page-header' : ''}`}><div><p className="eyebrow">การขาย / โต๊ะ</p><h2 ref={heading} tabIndex={-1}>{inSession ? s.tableWorkspace : s.sent}</h2></div>
           <div className="page-actions">{recovery && <CommandRecoveryPanel port={recovery} />}<button className="refresh-button" onClick={() => { setFloorRefresh(version => version + 1); void controller.refresh(); void freshness.refresh() }} disabled={state.tablesPhase === 'loading'}>{s.refresh}</button></div></header>
         {!preview && (import.meta.env.DEV || import.meta.env.MODE === 'browser-fixture') && shiftStorageKey && client.testCashCycle && <TestCashShift key={shiftStorageKey} storageKey={shiftStorageKey} run={client.testCashCycle} status={client.testCashShiftStatus} />}
-        {!preview && <CashCompletionView source={completion} />}
+        {!preview && <CashCompletionView source={completion} openReceipt={canReadHistory ? openReceipt : undefined} />}
         {!preview && client.cashRecovery && <CashReloadRecovery recovery={client.cashRecovery} onCompleted={completed} refresh={() => { void controller.refresh(); void freshness.refresh() }} />}
         {!preview && ordering && <ChangeTable key={'move:' + reportScope} port={ordering} detail={detail} refreshVersion={floorRefresh}
           refresh={() => { setFloorRefresh(version => version + 1); void controller.refresh(); void freshness.refresh() }} />}
@@ -246,5 +247,6 @@ export function SentOrdersWorkspace({ client, branchLabel, preview, onLock, reco
             <p>{s.entryReadOnly}</p>
           </section>}
         </div>}
+      </>}
   </PcPosShell>
 }

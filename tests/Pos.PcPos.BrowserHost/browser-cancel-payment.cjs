@@ -529,6 +529,32 @@ async function run(dist, scenario) {
       check(rows('test_receipt_simulation_results'), before)
       check(cashPosts.length, 2)
     }
+    if (['Flow', 'CashMalformed200', 'CashMalformed409'].includes(scenario)) {
+      result.Phase = 'receipt-history-link'
+      if (scenario === 'CashMalformed409') await button('สถานะระบบ').click()
+      const listPath = '/api/v1/ordering/transaction-history/cash-sales'
+      const detailPath = listPath + '/' + encodeURIComponent(JSON.parse(cashPosts[0]).context.requestId)
+      const lists = [], details = [], writes = []
+      const simulations = rows('test_receipt_simulation_results')
+      page.on('request', request => {
+        const url = new URL(request.url())
+        if (url.origin !== origin || !url.pathname.startsWith('/api/v1/ordering/')) return
+        if (request.method() !== 'GET') writes.push(url.pathname)
+        if (url.pathname === listPath) lists.push(url.searchParams)
+        if (url.pathname === detailPath) details.push(request.method())
+      })
+      await button('ดูประวัติใบเสร็จ ' + sale.receiptNumber).click()
+      const detail = page.getByRole('region', { name: 'รายละเอียดธุรกรรมเงินสด', exact: true })
+      await detail.getByRole('heading', { name: sale.receiptNumber, exact: true }).waitFor()
+      check(lists.length, 1)
+      for (const key of ['businessDate', 'tableSessionId', 'receiptNumber']) check(lists[0].getAll(key), [sale[key]])
+      check(details, ['GET'])
+      await button('กลับไปรายการเงินสด').click()
+      check(await detail.count(), 0)
+      check(await page.evaluate(() => document.activeElement?.querySelector('strong')?.textContent), sale.receiptNumber)
+      check(writes, [])
+      check(rows('test_receipt_simulation_results'), simulations)
+    }
     check(sale.appliedAmount, 200); check(sale.changeAmount, 50)
     check(rows('bill_preview_snapshots').length, expectedPreviews)
     check(rows('cash_sales').length, 1)

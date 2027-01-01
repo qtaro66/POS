@@ -2,14 +2,15 @@ import { useLayoutEffect, useRef, useState } from 'react'
 
 // Each search owns its row references. Only explicit selection moves focus,
 // never a late reply, loading more rows, or refreshing a child panel.
-export function useHistoryNavigation() {
+export function useHistoryNavigation(linkedSelection = false) {
   const origin = useRef<HTMLButtonElement | null>(null)
   const heading = useRef<HTMLHeadingElement | null>(null)
   const [opening, setOpening] = useState(0)
 
   useLayoutEffect(() => {
-    if (opening > 0) heading.current?.focus()
-  }, [opening])
+    // An explicit receipt link may finish after the operator has started editing filters.
+    if (opening > 0 || (linkedSelection && document.activeElement?.matches('main.ordering-main'))) heading.current?.focus()
+  }, [opening, linkedSelection])
 
   function open(row: HTMLButtonElement) {
     origin.current = row
@@ -21,5 +22,5 @@ export function useHistoryNavigation() {
     origin.current = null
   }
 
-  return { heading, open, returnToRow }
+  return { origin, heading, open, returnToRow }
 }

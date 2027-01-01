@@ -5,6 +5,8 @@ import { SentOrdersWorkspace } from './SentOrdersWorkspace.tsx'
 import { strings as s } from './strings.ts'
 import type { OrderingReadClient } from './readController.ts'
 import type { CashHistoryReceiptEvidence } from '../api/cashHistoryContextContracts.ts'
+import { cashDetail, cashItem, cashPage } from '../api/cashHistoryTestFixtures.ts'
+import { PcPosShell } from '../shell/PcPosShell.tsx'
 import { cashRecovery } from './cashRecovery.ts'
 
 const scope = { serviceOrigin: 'https://branch.example.test', branchId: 'TEST', deviceId: 'PC-1' }
@@ -65,6 +67,7 @@ describe('cash completion on the floor', () => {
     expect(screen.queryByRole('heading', { name: s.tableWorkspace })).toBeNull()
     expect(h.activeTables).toHaveBeenCalledTimes(2)
     expect(h.simulateReceipt).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: /ดูประวัติใบเสร็จ/ })).toBeNull()
     expect(within(overlay()!).queryByRole('button')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /A04/ }))
     await tick(9999)
@@ -255,6 +258,90 @@ describe('cash completion across visits', () => {
     expect(screen.getByText('RECEIPT EVIDENCE')).toBeDefined()
     expect(h.simulateReceipt).toHaveBeenCalledExactlyOnceWith('TEST-001', false)
     expect(h.cashStep).toHaveBeenCalledOnce()
+  })
+})
+
+const receiptLink = 'ดูประวัติใบเสร็จ TEST-001'
+async function linkedSale() {
+  const h = harness()
+  const cashHistory = vi.fn<NonNullable<OrderingReadClient['cashHistory']>>()
+  const cashHistoryDetail = vi.fn<NonNullable<OrderingReadClient['cashHistoryDetail']>>()
+  const client = { ...h.client, cashHistory, cashHistoryDetail }
+  const view = render(panel(client))
+  fireEvent.click(await screen.findByRole('button', { name: /B12/ }))
+  fireEvent.change(await screen.findByLabelText('เงินสดที่รับ'), { target: { value: '600' } })
+  await click(settle)
+  const requestId = h.cashStep.mock.calls[0][3]
+  const { businessDate, receiptNumber, tableSessionId } = sale
+  const item = cashItem({ requestId, businessDate, receiptNumber, tableSessionId })
+  cashHistory.mockResolvedValue({ kind: 'ok', value: { ...cashPage([item]), branchId: scope.branchId, businessDate } })
+  cashHistoryDetail.mockResolvedValue({ kind: 'ok', value: { ...cashDetail(item), branchId: scope.branchId } })
+  return { ...h, client, view, requestId, cashHistory, cashHistoryDetail, query: { limit: 20, businessDate, receiptNumber, tableSessionId } }
+}
+
+describe('receipt history links', () => {
+  it('opens the captured receipt and returns focus without repeating payment or simulation', async () => {
+    const h = await linkedSale()
+    expect(h.cashHistory).not.toHaveBeenCalled()
+    await click(receiptLink)
+    expect(h.cashHistory).toHaveBeenCalledExactlyOnceWith(h.query, expect.any(AbortSignal))
+    expect(h.cashHistoryDetail).toHaveBeenCalledExactlyOnceWith(h.requestId, expect.any(AbortSignal))
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'รายละเอียดที่บันทึกไว้' }))
+    expect(screen.getByRole('heading', { name: sale.receiptNumber })).toBeDefined()
+    expect(screen.getByDisplayValue(sale.businessDate)).toBeDefined()
+    expect(screen.getByDisplayValue(sale.tableSessionId)).toBeDefined()
+    await click('กลับไปรายการเงินสด')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /TEST-001/ }))
+    await click('โต๊ะ')
+    await click('ประวัติธุรกรรม')
+    expect(h.cashHistory.mock.calls[1][0]).toEqual({ limit: 20 })
+    expect(h.cashHistoryDetail).toHaveBeenCalledOnce()
+    expect(h.cashStep).toHaveBeenCalledOnce()
+    expect(h.simulateReceipt).not.toHaveBeenCalled()
+  })
+
+  it('keeps an older uncertain issue on System independent from the next receipt and its lookup', async () => {
+    const h = await linkedSale()
+    h.simulateReceipt.mockRejectedValueOnce(new Error('lost'))
+    await click(fail)
+    h.cashStep.mockResolvedValueOnce({ status: 200, body: { ...sale, receiptNumber: 'TEST-002' } })
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: /B12/ })))
+    fireEvent.change(screen.getByLabelText('เงินสดที่รับ'), { target: { value: '600' } })
+    await click(settle)
+    expect(button(receiptLink)).toBeDefined()
+    expect(button('ดูประวัติใบเสร็จ TEST-002')).toBeDefined()
+    await click('สถานะระบบ')
+    await click(receiptLink)
+    expect(h.cashHistoryDetail).toHaveBeenCalledExactlyOnceWith(h.requestId, expect.any(AbortSignal))
+    await click('สถานะระบบ')
+    expect(button(lookup)).toBeDefined()
+    expect(screen.getByText(unknown)).toBeDefined()
+    expect(h.simulateReceipt).toHaveBeenCalledOnce()
+    expect(h.cashStep).toHaveBeenCalledTimes(2)
+  })
+
+  it('drops the receipt and applied filters on client replacement even with the same branch', async () => {
+    const h = await linkedSale()
+    await click(receiptLink)
+    h.view.rerender(panel({ ...h.client, employeeId: 'OTHER' }))
+    await waitFor(() => expect(h.cashHistory.mock.calls[1][0]).toEqual({ limit: 20 }))
+    expect(screen.queryByDisplayValue(sale.receiptNumber)).toBeNull()
+    expect(screen.queryByRole('region', { name: 'รายละเอียดธุรกรรมเงินสด' })).toBeNull()
+    expect(h.cashHistoryDetail).toHaveBeenCalledOnce()
+  })
+
+  it('waits for the existing leave-tables guard before opening a receipt', async () => {
+    const leave = vi.fn<(_label: string, _proceed: () => void) => void>()
+    const receipt = { ...sale, branchId: scope.branchId, receipt: sale.receiptNumber, requestId: 'CASH' }
+    render(<PcPosShell branchLabel="Test" preview={false} onLock={vi.fn()} leaveTables={leave}
+      historyPage={target => <p>{target?.receipt}</p>}>
+      {openReceipt => <button onClick={() => openReceipt(receipt)}>inspect</button>}
+    </PcPosShell>)
+    await click('inspect')
+    expect(leave.mock.calls[0][0]).toBe('ประวัติธุรกรรม')
+    expect(screen.queryByText(sale.receiptNumber)).toBeNull()
+    act(() => leave.mock.calls[0][1]())
+    expect(screen.getByText(sale.receiptNumber)).toBeDefined()
   })
 })
 

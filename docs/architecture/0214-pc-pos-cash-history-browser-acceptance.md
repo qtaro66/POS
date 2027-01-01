@@ -23,6 +23,35 @@ These controls only navigate existing evidence and issue no business commands.
 See the [paging acceptance steps](../testing/cash-history-paging-acceptance.md)
 for the two browser fixtures that exercise this interaction.
 
+## D18.7 receipt links to D18.8 cash history
+
+On an authenticated PC with both cash history reads, choose ดูประวัติใบเสร็จ
+beside the latest payment on Tables or a receipt issue on Tables or System.
+The change overlay stays passive. The usual table exit guard runs first.
+An older issue retains the identity of its own payment even after the next sale.
+
+The first cash query uses the acknowledged business date, receipt number and
+table session. It opens a single complete result only when the branch, date,
+cash request, receipt and session match. An empty, ambiguous or inconsistent
+reply leaves detail closed. Refresh retries the same selection. Applying a
+search or clearing the filters ends the link. Opening History from the menu
+still starts on the branch day. Replacing the signed-in client drops the link.
+
+History reads do not resolve an uncertain simulation on the floor. Use the
+separate receipt lookup to check its outcome. No payment, copy or simulation
+command runs when the operator follows the link.
+
+Run these focused Edge cases from the checkout in PowerShell.
+
+```powershell
+& ./tests/Pos.PcPos.BrowserHost/Test-EdgeCancelPayment.ps1 -Cases Flow,CashMalformed200,CashMalformed409
+```
+
+They exercise normal settlement and recovery from malformed responses,
+including System after a failed simulation. They check the scoped list and
+original detail reads, return focus, unchanged simulation evidence and absence
+of ordering writes during navigation. The fixture uses no physical printer.
+
 ## Finding a section in a long record
 
 A verified detail with several sections offers a local index. In a cash

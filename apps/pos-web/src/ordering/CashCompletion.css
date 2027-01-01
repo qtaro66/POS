@@ -29,9 +29,9 @@
 .cash-receipt-summary { display: grid; gap: 3px; flex: 1 1 400px; min-width: 0; }
 .cash-receipt-summary strong { color: #0b5549; }
 .cash-simulation-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-:is(.cash-simulation-actions, .cash-print-issue) button { background: #fff; color: #0d5862; border: 1px solid #80adb2; padding: 8px 14px; border-radius: 8px; min-height: 44px; font-weight: 600; }
-:is(.cash-simulation-actions, .cash-print-issue) button:hover { background: #ddf2f3; }
-:is(.cash-simulation-actions, .cash-print-issue) button:focus-visible { outline: 3px solid #e95e13; outline-offset: 2px; }
+:is(.cash-completed, .cash-print-issue) button { background: #fff; color: #0d5862; border: 1px solid #80adb2; padding: 8px 14px; border-radius: 8px; min-height: 44px; font-weight: 600; }
+:is(.cash-completed, .cash-print-issue) button:hover { background: #ddf2f3; }
+:is(.cash-completed, .cash-print-issue) button:focus-visible { outline: 3px solid #e95e13; outline-offset: 2px; }
 .cash-completed pre { width: 100%; max-height: 160px; overflow: auto; white-space: pre-wrap; }
 .cash-print-issues { border-color: #ac440e; background: #fff3e5; color: #803411; max-height: 180px; overflow-y: auto; }
 .cash-print-issues p { margin: 4px 0; }
