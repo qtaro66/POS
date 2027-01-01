@@ -60,6 +60,30 @@ async function execute({page,setup,login,api,button,check,rows,fingerprint,resul
   check(keys.every(key => url.searchParams.get(key) === report[key]), 'report-scope-used-verbatim')
   check(!['employeeId', 'pin', 'requestId', 'receiptNumber', 'allDates'].some(key => url.searchParams.has(key)), 'no-unrelated-cash-criteria')
   check(await page.getByRole('region', { name: 'รายละเอียดธุรกรรมเงินสด', exact: true }).count() === 0, 'no-auto-selection')
+  result.Phase = 'cash-history-closing-evidence'
+  const reportReads = () => reads.filter(r => new URL(r.url()).pathname === paths.Detail).length
+  const listReads = () => reads.filter(r => new URL(r.url()).pathname === listPath).length
+  const initialDetail = reportReads(), initialList = listReads()
+  const original = origin.getByRole('button', { name: 'ดูรายงานปิดต้นทาง', exact: true })
+  const draft = cash.getByLabel('เลขใบเสร็จ', { exact: true })
+  await draft.fill('UNAPPLIED')
+  if (mode === 'DetailRefresh') {
+   await page.route('**' + paths.Detail, route => route.fulfill({ status: 404, contentType: 'application/json', body: '{}' }), { times: 1 })
+  }
+  await original.click()
+  if (mode === 'DetailRefresh') {
+   await detail().getByText('ไม่พบรายงานนี้ในสาขา', { exact: true }).waitFor()
+   check(reportReads() === initialDetail + 1 && await detail().getByRole('article').count() === 0, 'inline-missing-no-stale-report')
+   await button('อ่านรายงานนี้อีกครั้ง').click()
+  }
+  await detail().getByRole('article', { name: 'รายละเอียดที่บันทึก ณ เวลาปิด' }).waitFor()
+  check(reportReads() === initialDetail + (mode === 'DetailRefresh' ? 2 : 1), 'inline-exact-report-only')
+  check((await detail().innerText()).includes(report.shiftId) && await link.count() === 0, 'inline-original-shift-no-recursive-navigation')
+  await button('เปิดตัวอย่างเอกสารรายงาน').click()
+  await detail().getByRole('article', { name: 'ตัวอย่างเอกสารรายงานปิด' }).waitFor()
+  await button('ปิดรายละเอียดรายงาน').click()
+  check(await original.evaluate(el => document.activeElement === el) && await original.getAttribute('aria-expanded') === 'false', 'inline-focus-restored')
+  check(await draft.inputValue() === 'UNAPPLIED' && cashReads().length === 1 && listReads() === initialList, 'inline-search-and-draft-retained')
   await button('ล้างตัวกรองธุรกรรม').click()
   await cash.getByText('ไม่พบธุรกรรมตามตัวกรองนี้', { exact: true }).waitFor()
   check(await origin.count() === 0 && cashReads().length === 2 && keys.every(key => !new URL(cashReads()[1].url()).searchParams.has(key)), 'manual-reset-clears-report-context')

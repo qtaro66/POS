@@ -1,3 +1,4 @@
+import { HistoryReportLink } from './ClosingReportWorkspace.tsx'
 import { historyRead } from './historyRead.ts'
 import { useEffect, useState } from 'react'
 import type { QueryResult } from '../api/orderingClient.ts'
@@ -33,6 +34,8 @@ function Shift({ read, branchId, item }: { read: OrderingReadClient['cashHistory
       {!current ? <p role="status">กำลังอ่านหลักฐานรอบร้านและกะ</p> : !current.value ? <p role="alert">ยังอ่านหลักฐานรอบร้านและกะไม่ได้ ยอดชำระที่บันทึกยังคงเดิม</p> : current.value.entries.length === 0 ? <p>ไม่พบหลักฐานรอบร้านและกะที่บันทึกไว้สำหรับรายการนี้ ไม่ได้ยืนยันว่ากะยังเปิดหรือปิดแล้ว</p> : <ol>{current.value.entries.map(entry => <li key={entry.requestId}>
         <h5>{labels[entry.action]}</h5><p>บันทึกเมื่อ <Time value={entry.occurredAt} /> · วันที่สาขาที่บันทึก {entry.branchLocalDate}</p><p>พนักงาน {entry.employeeId} · อุปกรณ์ที่บันทึก {entry.deviceId} · คำขอเดิม {entry.requestId}</p>
         {entry.closing ? <><p>เงินสดคาดหมายที่บันทึก {money(entry.closing.expectedCashAmount)} บาท</p>{entry.closing.actualCashAmount === null ? <p>ไม่ได้บันทึกยอดนับเงินสด จึงยังไม่มียอดต่างจากการกระทบยอด</p> : <p>เงินสดที่นับได้ {money(entry.closing.actualCashAmount)} บาท · ยอดต่างที่บันทึก {money(entry.closing.cashDifference!)} บาท</p>}</> : <p>{entry.cashAmount === null ? 'ไม่ได้บันทึกเงินสดเปิดกะ' : `เงินสดเปิดกะที่บันทึก ${money(entry.cashAmount)} บาท`}</p>}
+        {entry.closing && <HistoryReportLink source={{ entry, branchId, businessDate: item.businessDate,
+          storeSessionId: item.storeSessionId, shiftId: item.shiftId }} />}
       </li>)}</ol>}
       <p>แสดงเหตุการณ์ของกะที่ผูกกับรายการเดิม ไม่ใช่สถานะกะปัจจุบัน ยอดปิดกะเป็นหลักฐานทั้งกะ ไม่ใช่ยอดของใบเสร็จนี้ใบเดียว</p>
     </>}

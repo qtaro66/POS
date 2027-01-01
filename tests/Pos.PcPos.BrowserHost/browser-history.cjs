@@ -172,6 +172,29 @@ async function run(dist, caseName) {
     await hasText(print(), 'สถานะงานที่อ่าน:')
     await attempts().locator(':scope > ol > li').nth(19).waitFor()
   }
+  async function inspectClosing(value, operation) {
+    stage('flow-report-' + operation)
+    const context = detail().getByRole('region', { name: 'หลักฐานรอบร้านและกะ', exact: true })
+    const trigger = button(context, 'ดูรายงานปิดจากหลักฐานกะ')
+    const listCount = cashListReads
+    const response = page.waitForResponse(r => new URL(r.url()).pathname.startsWith('/api/v1/ordering/store-lifecycle/closing-reports/'))
+    await trigger.click()
+    const result = await response
+    equal(result.request().method(), 'GET', 'closing report is a read')
+    equal(result.status(), 200, 'original report found')
+    equal(result.headers()['cache-control'], 'no-store', 'closing report not cached')
+    const { snapshot } = await result.json()
+    equal(snapshot.operation, operation, 'matching closing operation')
+    equal(snapshot.shiftId, value.sale.ShiftId, 'matching original shift')
+    equal(snapshot.storeSessionId, value.sale.StoreSessionId, 'matching original store')
+    await hasText(context, 'คำขอเดิม ' + snapshot.requestId)
+    const report = context.getByRole('region', { name: 'รายงานปิดที่บันทึกไว้', exact: true })
+    await hasText(report.getByRole('article'), snapshot.shiftId)
+    await button(report, 'ปิดรายละเอียดรายงาน').click()
+    check(await trigger.evaluate(el => document.activeElement === el), 'focus returned to receipt evidence')
+    equal(cashListReads, listCount, 'no cash search during inspection')
+    await hasText(detail(), value.sale.ReceiptNumber)
+  }
   async function noCommands() {
     const actions = await history().getByRole('button', { name: /^(?:🔒\s*)?(พิมพ์|ส่งซ้ำ|ลองส่ง|จำลองใบเสร็จ|เปิดลิ้นชัก|ยกเลิกบิล|คืนเงิน)/ }).allTextContents()
     check(actions.every(name => name === '🔒 พิมพ์ครัวซ้ำรายการนี้'), 'only explicit PIN-guarded reprint entry is offered')
@@ -238,6 +261,7 @@ async function run(dist, caseName) {
         stage('flow-receipt'); await hasText(receipt(), 'ผลจำลองที่บันทึก: จำลองสำเร็จ')
         await hasText(detail().getByRole('region', { name: 'หลักฐานรอบร้านและกะ', exact: true }), 'ไม่ได้บันทึกยอดนับเงินสด')
         await hasText(detail().getByRole('region', { name: 'หลักฐานรอบร้านและกะ', exact: true }), '600.00 บาท')
+        await inspectClosing(data.one, 'CloseShift')
         stage('flow-production'); await openProduction(data.one)
         await hasText(original(), 'จำนวนตอนส่ง 2')
         stage('flow-cancellation'); await openProduction(data.one, true)
@@ -252,6 +276,7 @@ async function run(dist, caseName) {
         await hasText(detail().getByRole('region', { name: 'หลักฐานรอบร้านและกะ', exact: true }), '800.00 บาท')
         await hasText(detail().getByRole('region', { name: 'หลักฐานรอบร้านและกะ', exact: true }), '790.00 บาท')
         await hasText(detail().getByRole('region', { name: 'หลักฐานรอบร้านและกะ', exact: true }), '-10.00 บาท')
+        await inspectClosing(data.two, 'CloseStore')
       } else if (caseName === 'Filters') {
         stage('filters')
         const search = async () => { const response = page.waitForResponse(value => new URL(value.url()).pathname === '/api/v1/ordering/transaction-history/cash-sales'); await button(history(), 'ค้นหาธุรกรรม').click(); equal((await response).status(), 200, 'filter read succeeds') }

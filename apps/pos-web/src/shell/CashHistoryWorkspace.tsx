@@ -15,10 +15,11 @@ import type { CashHistoryTarget } from '../ordering/cashCompletion.ts'
 import type { OrderingReadClient } from '../ordering/readController.ts'
 import { validateCashHistoryQuery } from '../api/cashHistoryContracts.ts'
 import type { CashHistoryBill, CashHistoryDetail, CashHistoryDiscount, CashHistoryItem, CashHistoryPage, CashHistoryQuery, ReceiptOutcome } from '../api/cashHistoryContracts.ts'
-import { matchesReportPage, reportCashQuery, type ReportCashTarget } from './reportCashHistory.ts'
+import { HistoryReportLink } from './ClosingReportWorkspace.tsx'
+import { HistoryReportReader, matchesReportPage, reportCashQuery, type ReportCashTarget } from './reportCashHistory.ts'
 import './CashHistoryWorkspace.css'
 
-type Port = Pick<OrderingReadClient, 'cancelledTransferPrint' | 'cancelledTransferPrintAttempts' | 'cancelledTransferCopies' | 'cancelledTransferCopyAttempts' | 'cancelledBillPrintEvidence' | 'cancelledBillPrintAttempts' | 'cancelledBillOrders' | 'cancelledBillOrderDetail' | 'tableChangeCopies' | 'tableChangeCopyAttempts' | 'tableChangePrint' | 'tableChangePrintAttempts' | 'tableChangeHistory' | 'cancelledBillTransfers' | 'cancelledBillDraftPrices' | 'cancelledBillAdjustments' | 'cancelledBillEvents' | 'cancelledBills' | 'cancelledBillDetail' | 'kitchenReprintScope' | 'kitchenReprint' | 'kitchenReprintStatus' | 'cashHistory' | 'cashHistoryDetail' | 'cashTransferCopies' | 'cashTransferCopyAttempts' | 'cashTransferPrint' | 'cashTransferPrintAttempts' | 'cashTransfers' | 'cashPriceHistory' | 'cashHistoryEvents' | 'cashHistoryProductionOrders' | 'cashHistoryProductionOrderDetail' | 'cashHistoryShiftContext' | 'cashHistoryReceiptEvidence' | 'cashHistoryReceiptPreview' | 'cashHistoryPrintEvidence' | 'cashHistoryPrintAttempts' | 'cashHistoryKitchenReprints' | 'cashHistoryKitchenReprintAttempts'>
+type Port = Pick<OrderingReadClient, 'closingReports' | 'closingReportDetail' | 'cancelledTransferPrint' | 'cancelledTransferPrintAttempts' | 'cancelledTransferCopies' | 'cancelledTransferCopyAttempts' | 'cancelledBillPrintEvidence' | 'cancelledBillPrintAttempts' | 'cancelledBillOrders' | 'cancelledBillOrderDetail' | 'tableChangeCopies' | 'tableChangeCopyAttempts' | 'tableChangePrint' | 'tableChangePrintAttempts' | 'tableChangeHistory' | 'cancelledBillTransfers' | 'cancelledBillDraftPrices' | 'cancelledBillAdjustments' | 'cancelledBillEvents' | 'cancelledBills' | 'cancelledBillDetail' | 'kitchenReprintScope' | 'kitchenReprint' | 'kitchenReprintStatus' | 'cashHistory' | 'cashHistoryDetail' | 'cashTransferCopies' | 'cashTransferCopyAttempts' | 'cashTransferPrint' | 'cashTransferPrintAttempts' | 'cashTransfers' | 'cashPriceHistory' | 'cashHistoryEvents' | 'cashHistoryProductionOrders' | 'cashHistoryProductionOrderDetail' | 'cashHistoryShiftContext' | 'cashHistoryReceiptEvidence' | 'cashHistoryReceiptPreview' | 'cashHistoryPrintEvidence' | 'cashHistoryPrintAttempts' | 'cashHistoryKitchenReprints' | 'cashHistoryKitchenReprintAttempts'>
 const money = (value: number) => value.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 20 })
 const date = new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok' })
 function Time({ value }: { value: string }) { return <time dateTime={value}>{date.format(new Date(value))}</time> }
@@ -249,6 +250,7 @@ function Workspace({ port, target }: { port: Port; target?: CashHistoryTarget | 
     {report ? <section aria-label="เงื่อนไขจากรายงานปิด">
       <p>เปิดจากรายงานปิด · วันธุรกิจ {report.businessDate} · รอบร้าน {report.storeSessionId} · {report.shiftId ? 'กะ ' + report.shiftId : 'ทุกกะในรอบร้าน'}</p>
       <p>คำขอปิด {report.reportRequestId} · แสดงบิลเงินสดที่สาขาอ่านได้ในขณะนี้ ยอดในรายงานยังเป็นยอดที่บันทึกไว้เมื่อปิด</p>
+      <HistoryReportLink source={report} />
     </section> : <p>{linked && 'receipt' in linked ? 'เปิดจากใบเสร็จ ' + linked.receipt + ' · วันธุรกิจ ' + linked.businessDate : 'มุมมองเงินสดนี้เริ่มต้นด้วยวันธุรกิจปัจจุบันจากสาขา'}</p>}
     <form className="cash-history-filters" onSubmit={apply} onChange={() => setInvalid(false)}>
       <label>ช่วงวันธุรกรรมเงินสด<select ref={dateFilter} value={dateMode} onChange={event => { const value = event.target.value as typeof dateMode; setDateMode(value); if (value !== 'Date') setDay('') }}><option value="Today">วันนี้ของสาขา</option><option value="Date">วันที่ระบุ</option><option value="All">ทุกวัน</option></select></label>
@@ -281,7 +283,9 @@ export function CashHistoryWorkspace({ port, scopeKey, target }: { port: Port; s
     <CancelledBillHistory port={port as CancelledBillHistoryPort} scopeKey={scopeKey} target={cancellation} />
   return <KitchenReprintWorkspace key={scopeKey} port={port.kitchenReprintScope && port.kitchenReprint && port.kitchenReprintStatus ? port as KitchenReprintPort : undefined}>
     {cancellation && cancelledHistory}
-    <Workspace port={port} target={target && 'command' in target ? undefined : target} />
+    <HistoryReportReader.Provider value={port.closingReports && port.closingReportDetail}>
+      <Workspace port={port} target={target && 'command' in target ? undefined : target} />
+    </HistoryReportReader.Provider>
     {!cancellation && cancelledHistory}
   </KitchenReprintWorkspace>
 }
