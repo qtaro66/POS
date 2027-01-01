@@ -7,6 +7,35 @@ alongside the existing cash-sale history. It does not grant a cancellation permi
 Architecture0280 adds read-only Session and D06 confirmation evidence to this detail,
 with subject/source-bound paging and captured-line validation.
 
+## Open the recorded cancellation from Tables
+
+After a confirmed cancellation or a successful lookup of the original command,
+choose ดูประวัติบิลที่ยกเลิก in the recorded result. The link requires the
+authenticated history workspace and both cancellation reads. The usual table
+exit guard runs before navigation. Pending or rejected requests have no link.
+
+The cancellation panel appears first. Its initial search uses the recorded
+table, session, command ID and the Asia/Bangkok business date of the original
+commit. The PIN, reason and employee names or IDs stay out of the query.
+History checks the returned criteria and the complete recorded receipt before
+opening a single unambiguous match. It checks the branch and receipt again
+on the detail response. Missing or conflicting evidence leaves the affected
+view closed or unavailable. Use อ่านประวัติบิลยกเลิกใหม่ to retry the same search.
+
+Closing the detail returns focus to the matching row. A valid manual search
+ends automatic selection. Clearing filters or reopening from the sidebar starts
+on the current Branch day. A replacement client drops the previous selection.
+Opening history neither repeats the cancellation nor resolves pending commands.
+
+The Flow and Filters cases in `Test-EdgeCancelledBillHistory.ps1` follow the
+link against the local Branch fixture. They verify exact query fields, a
+changed approver followed by explicit refresh, return focus and unchanged
+business records. Run both cases from PowerShell with the following command.
+
+```powershell
+& ./tests/Pos.PcPos.BrowserHost/Test-EdgeCancelledBillHistory.ps1 -Cases Flow,Filters
+```
+
 ## Evidence and access
 
 The two GET endpoints require authenticated PcPos identity and derive Branch from its

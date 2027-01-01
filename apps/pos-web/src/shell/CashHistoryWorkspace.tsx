@@ -10,6 +10,7 @@ import { CashHistoryContextPanels } from './CashHistoryContextPanels.tsx'
 import { CashHistoryProductionOrders } from './CashHistoryProductionOrders.tsx'
 import { CashHistoryEvents } from './CashHistoryEvents.tsx'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import type { CancelBillReceipt } from '../api/cancelBillContracts.ts'
 import type { CashHistoryTarget } from '../ordering/cashCompletion.ts'
 import type { OrderingReadClient } from '../ordering/readController.ts'
 import { validateCashHistoryQuery } from '../api/cashHistoryContracts.ts'
@@ -265,4 +266,13 @@ function Workspace({ port, target }: { port: Port; target?: CashHistoryTarget })
     <Results key={JSON.stringify([source.revision, query, revision])} port={port} query={query} target={linked} />
   </section>
 }
-export function CashHistoryWorkspace({ port, scopeKey, target }: { port: Port; scopeKey: string; target?: CashHistoryTarget }) { return <KitchenReprintWorkspace key={scopeKey} port={port.kitchenReprintScope && port.kitchenReprint && port.kitchenReprintStatus ? port as KitchenReprintPort : undefined}><Workspace port={port} target={target} />{port.cancelledBills && port.cancelledBillDetail && <CancelledBillHistory port={port as CancelledBillHistoryPort} scopeKey={scopeKey} />}</KitchenReprintWorkspace> }
+export function CashHistoryWorkspace({ port, scopeKey, target }: { port: Port; scopeKey: string; target?: CashHistoryTarget | CancelBillReceipt }) {
+  const cancellation = target && 'command' in target ? target : undefined
+  const cancelledHistory = port.cancelledBills && port.cancelledBillDetail &&
+    <CancelledBillHistory port={port as CancelledBillHistoryPort} scopeKey={scopeKey} target={cancellation} />
+  return <KitchenReprintWorkspace key={scopeKey} port={port.kitchenReprintScope && port.kitchenReprint && port.kitchenReprintStatus ? port as KitchenReprintPort : undefined}>
+    {cancellation && cancelledHistory}
+    <Workspace port={port} target={target && 'receipt' in target ? target : undefined} />
+    {!cancellation && cancelledHistory}
+  </KitchenReprintWorkspace>
+}

@@ -5,7 +5,7 @@ import type { SessionDetail } from '../api/orderingContracts.ts'
 import { CancelBillRejected, validateCancelBillCommand, type CancelBillCommand, type CancelBillReceipt } from '../api/cancelBillContracts.ts'
 import { createCancelBillJournal } from './cancelBillJournal.ts'
 
-type Props = { port: OrderingEntryPort; detail: SessionDetail | null; refresh: () => void }
+type Props = { port: OrderingEntryPort; detail: SessionDetail | null; refresh: () => void; openHistory?: (receipt: CancelBillReceipt) => void }
 
 export function CancelBillWorkspace(props: Props) {
   const owner = useOrderingOwnerKey(props.port)
@@ -19,7 +19,9 @@ function CancelBillOwner(props: Props) {
   return <section aria-label="ยกเลิกทั้งบิลก่อนชำระ"><h3>ยกเลิกทั้งบิลก่อนชำระ</h3>
     <CancelBillScope key={formKey} {...props} owner={owner} />
     {receipt === null && <p role="alert">ยังยกเลิกบิลไม่ได้ ตรวจรายการ D06 คำขอชำระ และสถานะโต๊ะล่าสุดก่อนเริ่มคำขอใหม่</p>}
-    {receipt && <section aria-label="ผลยกเลิกบิลที่บันทึกแล้ว"><p>ยกเลิกบิลแล้ว · โต๊ะ {receipt.tableId} ว่างแล้ว · บิล {receipt.command.tableSessionId}</p><p>ผู้ดำเนินการ {receipt.requesterEmployeeId} · ผู้อนุมัติ {receipt.approverEmployeeId} · รายการประวัติ {receipt.historicalLineCount}</p><p>คำขอ {receipt.command.commandRequestId}</p>{receipt.command.reason && <p>เหตุผล: {receipt.command.reason}</p>}</section>}
+    {receipt && <section aria-label="ผลยกเลิกบิลที่บันทึกแล้ว"><p>ยกเลิกบิลแล้ว · โต๊ะ {receipt.tableId} ว่างแล้ว · บิล {receipt.command.tableSessionId}</p><p>ผู้ดำเนินการ {receipt.requesterEmployeeId} · ผู้อนุมัติ {receipt.approverEmployeeId} · รายการประวัติ {receipt.historicalLineCount}</p><p>คำขอ {receipt.command.commandRequestId}</p>{receipt.command.reason && <p>เหตุผล: {receipt.command.reason}</p>}
+      {props.openHistory && <button type="button" onClick={() => props.openHistory?.(receipt)}>ดูประวัติบิลที่ยกเลิก</button>}
+    </section>}
   </section>
 }
 
