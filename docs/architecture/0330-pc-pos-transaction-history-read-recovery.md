@@ -64,6 +64,30 @@ retry, command replay, new API, financial rule, migration, dependency or CI
 budget is introduced. A transport that ignores cancellation can keep running
 internally. The UI is free to move on when its own wait ends.
 
+## Reviewing consecutive bills
+
+In either history, select a row to open its detail. When at least two bills
+are loaded, the previous and next buttons move one row at a time in the
+displayed order. The position counts loaded rows only. The first and last
+positions disable the corresponding button. A single linked receipt or
+cancellation has no adjacent controls.
+
+Use the list's existing load-more action to extend the range. An accepted
+page adds rows without replacing the current detail. A failed continuation
+keeps the previous boundary. Browsing never requests another page, changes
+the search or applies draft filters.
+
+Each move reads the selected bill through the same detail path as a row
+click. It clears the preceding bill's sections, cancels outstanding detail
+reads, reveals the selected row and focuses the new heading. If a read fails
+or returns conflicting evidence, the operator can move again or close the
+detail. Closing returns focus to the last selected row.
+
+The Edge Paging cases traverse the loaded page boundary in both directions
+on wide screens and verify adjacent selection on narrow screens. They check
+the position, keyboard focus, selected row, unchanged list request count
+and return to the list.
+
 ## Moving between sections of a bill
 
 The cash and cancelled history indexes link each shortcut to its own panel.

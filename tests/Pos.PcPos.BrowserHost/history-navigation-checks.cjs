@@ -2,7 +2,7 @@
 
 // Run after paging to the last record. Both views must return to the
 // original button even when the detail and the list scroll independently.
-async function checkHistoryNavigation({ page, list, detail, row, closeName, check }) {
+async function checkHistoryNavigation({ page, list, detail, row, closeName, firstPageSize, check }) {
   const viewport = page.viewportSize()
   const focused = locator => locator.evaluate(node => {
     const rect = node.getBoundingClientRect()
@@ -59,6 +59,34 @@ async function checkHistoryNavigation({ page, list, detail, row, closeName, chec
     check(page.url() === url && await row.getAttribute('aria-pressed') === 'true', 'section-preserves-url-and-selection')
     check(await list.evaluate(el => el.scrollTop) === scroll, 'section-preserves-list-scroll')
   }
+  const browseLoaded = async crossPage => {
+    const rows = list.locator('ol > li > button[aria-pressed]')
+    const count = await rows.count()
+    const controls = detail.getByRole('group', { name: 'เลือกบิลจากรายการที่โหลดแล้ว', exact: true })
+    const previous = controls.getByRole('button', { name: 'บิลก่อนหน้า', exact: true })
+    const next = controls.getByRole('button', { name: 'บิลถัดไป', exact: true })
+    await controls.waitFor()
+    check(await next.isDisabled() && await previous.isEnabled(), 'loaded-bills-end-boundary')
+    check(await controls.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'loaded-bill-controls-fit')
+    const verify = async position => {
+      await controls.getByText('บิลที่ ' + position + ' จาก ' + count + ' ที่โหลดแล้ว', { exact: true }).waitFor()
+      await detail.getByRole('navigation').waitFor()
+      check(await focused(title), 'adjacent-bill-heading-focus')
+      check(await rows.nth(position - 1).getAttribute('aria-pressed') === 'true' &&
+        await list.locator('button[aria-pressed="true"]').count() === 1, 'adjacent-bill-selected')
+    }
+    check(firstPageSize > 0 && count > firstPageSize, 'loaded-bills-span-pages')
+    const stop = crossPage ? firstPageSize : count - 1
+    for (let position = count - 1; position >= stop; position--) {
+      await previous.press('Enter')
+      await verify(position)
+    }
+    for (let position = stop + 1; position <= count; position++) {
+      await next.press('Enter')
+      await verify(position)
+    }
+    check(await next.isDisabled() && await row.textContent() === origin, 'loaded-bills-return-to-end')
+  }
   const returnToRow = async () => {
     await checkSections()
     await close.press('Enter')
@@ -75,6 +103,7 @@ async function checkHistoryNavigation({ page, list, detail, row, closeName, chec
   check(left.x + left.width <= right.x && Math.abs(left.y - right.y) <= 1, 'wide-history-side-by-side')
   check(await list.evaluate(node => node.scrollHeight > node.clientHeight && node.scrollTop > 0), 'long-list-is-scrolled')
   check(await focused(title) && await row.getAttribute('aria-pressed') === 'true', 'wide-selection-focus')
+  await browseLoaded(true)
   await returnToRow()
   try {
     await page.setViewportSize({ width: 620, height: 800 })
@@ -83,6 +112,7 @@ async function checkHistoryNavigation({ page, list, detail, row, closeName, chec
     const above = await list.boundingBox(), below = await detail.boundingBox()
     check(above.y + above.height <= below.y && Math.abs(above.x - below.x) <= 1, 'narrow-history-stacked')
     check(await focused(title), 'narrow-heading-in-view')
+    await browseLoaded(false)
     check(await list.evaluate(node => node.scrollWidth <= node.clientWidth + 1), 'no-horizontal-list-clipping')
     await returnToRow()
   } finally {

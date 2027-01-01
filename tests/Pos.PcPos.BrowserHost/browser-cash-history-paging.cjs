@@ -209,7 +209,7 @@ async function run(dist, caseName) {
         const beforeNavigation = reads
         await require('./history-navigation-checks.cjs').checkHistoryNavigation({
           page, list: list(), detail: detail(), row: rows().last().getByRole('button'),
-          closeName: 'กลับไปรายการเงินสด', check,
+          closeName: 'กลับไปรายการเงินสด', firstPageSize: 20, check,
         })
         stage('restore-receipt-filters')
         await rows().last().getByRole('button').press('Enter')
