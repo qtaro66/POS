@@ -144,6 +144,35 @@ change; refresh begins a new traversal. The POS clears or cancels old requests
 when filters, scope, selection or refresh generation change, preventing another
 page/report response from populating the current selection.
 
+## Recovering a report investigation
+
+The workspace shows the applied base and lifecycle delivery states, business
+date, store session and shift alongside the editable filters. Apply trims the
+two IDs and checks the date and hyphenated GUIDs before starting a new search.
+An invalid edit leaves the current pages, selected report and preview open.
+Restore puts the applied values back into the form and focuses the first
+filter without reading the Branch. Refresh restarts the applied search even
+with unapplied edits. Clear starts an unfiltered search.
+
+Each accepted continuation consumes its cursor once. A different branch,
+a repeated request or report ID, a cursor loop or an empty page with a further
+cursor leaves the accepted rows and selection intact. After a rejected or
+interrupted read, the operator can retry the same cursor explicitly. An empty
+final page ends paging because live delivery changes can remove the remaining
+matches.
+
+Opening a row focuses the detail heading. Closing returns focus to that row.
+The branch and the saved report's identity must match the selection, including
+request, report, operation, day, store session and shift. A mismatch hides the
+document, delivery details and cash links until a matching read succeeds.
+Current delivery state can legitimately differ from the earlier list read.
+
+Run the focused native recovery cases from the repository root in PowerShell.
+
+```powershell
+& ./tests/Pos.PcPos.BrowserHost/Test-EdgeReportReadRecovery.ps1 -Cases ReadOnly,ListPageTimeout
+```
+
 ## Operational scope
 
 The saved report viewer shows original closing attribution, reconciliation,

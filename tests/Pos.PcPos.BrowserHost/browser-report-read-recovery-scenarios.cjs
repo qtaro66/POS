@@ -38,6 +38,52 @@ async function execute({page,setup,login,api,button,check,rows,fingerprint,resul
    check(requests===(later||refreshing?3:2),'one-explicit-report-recovery')
   }
  }
+ if (mode === 'ListPageTimeout') {
+  result.Phase = 'report-filter-recovery'
+  const rows = list().getByRole('button', { name: 'ดูรายงานที่บันทึกไว้', exact: true })
+  const row = rows.nth(22)
+  const listCount = () => reads.filter(r => new URL(r.url()).pathname === listPath).length
+  const count = listCount()
+  await row.click()
+  const heading = detail().getByRole('heading', { name: 'รายงานปิดที่บันทึกไว้', exact: true })
+  await detail().getByRole('article').waitFor()
+  check(await heading.evaluate(el => document.activeElement === el), 'focus-on-last-page-detail')
+  await button('เปิดตัวอย่างเอกสารรายงาน').click()
+  const preview = detail().getByRole('article', { name: 'ตัวอย่างเอกสารรายงานปิด', exact: true })
+  await preview.waitFor()
+  const initial = await preview.innerText()
+  const storeFilter = list().getByLabel('รอบร้านที่ต้องการค้น', { exact: true })
+  const statusFilter = list().getByRole('combobox', { name: /^สถานะรายงานหลัก/ })
+  await storeFilter.fill('invalid')
+  await statusFilter.selectOption('Pending')
+  await button('ใช้ตัวกรองรายงาน').click()
+  await list().getByText(/^ตรวจวันธุรกิจและรหัสรอบร้านหรือกะ/).waitFor()
+  check(await rows.count() === 23 && await row.getAttribute('aria-pressed') === 'true', 'invalid-edit-keeps-loaded-pages')
+  check(await preview.innerText() === initial && listCount() === count, 'invalid-edit-keeps-saved-preview')
+  await button('คืนค่าตัวกรองรายงานที่ใช้ค้นหา').click()
+  check(await statusFilter.inputValue() === 'All' && await storeFilter.inputValue() === '', 'restored-applied-report-search')
+  check(await statusFilter.evaluate(el => document.activeElement === el), 'restore-focus-on-filter')
+  await button('ปิดรายละเอียดรายงาน').click()
+  check(await row.evaluate(el => document.activeElement === el) && await row.getAttribute('aria-pressed') === 'false', 'return-to-exact-report-row')
+  check(listCount() === count && await rows.count() === 23, 'report-return-does-not-reload')
+ }
+ if (mode === 'ReadOnly') {
+  result.Phase = 'report-cursor-recovery'
+  const more = button('อ่านรายงานเพิ่มเติม')
+  const rows = list().getByRole('button', { name: 'ดูรายงานที่บันทึกไว้', exact: true })
+  await page.route(url => url.pathname === listPath && url.searchParams.has('cursor'), async route => {
+   const response = await route.fetch(), value = await response.json()
+   await route.fulfill({ response, json: { ...value, nextCursor: new URL(route.request().url()).searchParams.get('cursor') } })
+  }, { times: 1 })
+  await more.click()
+  await list().getByText(/^หน้ารายงานไม่ต่อเนื่อง/).waitFor()
+  check(await rows.count() === 20 && await more.isEnabled(), 'report-cyclic-page-rejected')
+  await more.click()
+  await rows.nth(22).waitFor()
+  const cursors = reads.map(r => new URL(r.url())).filter(url => url.pathname === listPath && url.searchParams.has('cursor'))
+  check(cursors.length === 2 && cursors[0].href === cursors[1].href, 'rejected-report-cursor-remains-retryable')
+  check(await rows.count() === 23 && await list().getByRole('alert').count() === 0, 'verified-report-page-appended-once')
+ }
  if (mode === 'ReadOnly' || mode === 'DetailRefresh') {
   result.Phase = 'report-cash-history'
   if (mode === 'ReadOnly') await list().getByRole('button', { name: 'ดูรายงานที่บันทึกไว้', exact: true }).first().click()

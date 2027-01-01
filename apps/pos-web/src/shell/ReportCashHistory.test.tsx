@@ -113,7 +113,16 @@ it.each(['missing reader', 'foreign branch', 'different request', 'different day
   if (mode === 'different request') h.detail.snapshot.requestId = 'OTHER'
   if (mode === 'different day') h.detail.snapshot.businessDate = '2026-11-22'
   if (mode === 'different shift') h.detail.snapshot.shiftId = firstShift
-  await showReport(h)
+  if (mode === 'missing reader') await showReport(h)
+  else {
+    render(h.view())
+    await click('รายงานปิด')
+    await click('ดูรายงานที่บันทึกไว้')
+    await screen.findByText(mismatch)
+    expect(reportArticle()).toBeNull()
+    expect(screen.queryByRole('region', { name: 'สถานะส่งล่าสุดของรายงาน' })).toBeNull()
+    expect(h.cashHistory).not.toHaveBeenCalled()
+  }
   expect(screen.queryByRole('region', { name: 'ตรวจสอบบิลเงินสดของรายงาน' })).toBeNull()
 })
 
