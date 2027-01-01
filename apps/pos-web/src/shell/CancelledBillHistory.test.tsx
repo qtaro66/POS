@@ -205,3 +205,63 @@ it('restores focus after closing a failed cancellation and forgets the selection
   expect(newRow.getAttribute('aria-pressed')).toBe('false')
   expect(document.activeElement).toBe(refresh)
 })
+
+it('restores the applied cancellation date, identities, reason and page size locally', async () => {
+  const h = harness()
+  render(<CancelledBillHistory port={h.client} scopeKey="filters" />)
+  const row = { name: 'ดูบิลยกเลิก ' + id() }
+  await screen.findByRole('button', row)
+  const fields = {
+    'ช่วงวันของบิลยกเลิก': 'Date', 'วันธุรกิจบิลยกเลิก': '2026-12-07', 'รหัสโต๊ะตอนยกเลิก': 'A01',
+    'รอบโต๊ะที่ยกเลิก': 'SESSION-1', 'รหัสคำขอยกเลิกบิล': id(), 'รหัสผู้ทำรายการบิลยกเลิก': 'ORIGINAL',
+    'รหัสผู้อนุมัติบิลยกเลิก': 'APPROVER', 'ค้นในเหตุผลเดิม (ตรงตัว)': 'Recorded', 'จำนวนบิลยกเลิกต่อหน้า': '10',
+  }
+  const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement
+  for (const [label, value] of Object.entries(fields)) fireEvent.change(field(label), { target: { value } })
+  fireEvent.click(screen.getByRole('button', { name: 'ค้นหาบิลยกเลิก' }))
+  fireEvent.click(await screen.findByRole('button', row))
+  await screen.findByText('Recorded item')
+  const reads = () => h.calls.filter(c => c.url.pathname.endsWith('/cancelled-bills'))
+  fireEvent.change(field('วันธุรกิจบิลยกเลิก'), { target: { value: '2025-01-02' } })
+  fireEvent.change(field('ช่วงวันของบิลยกเลิก'), { target: { value: 'All' } })
+  fireEvent.change(field('จำนวนบิลยกเลิกต่อหน้า'), { target: { value: '50' } })
+  for (const name of Object.keys(fields)) {
+    if (field(name).type === 'text') fireEvent.change(field(name), { target: { value: 'edited' } })
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'ค้นหาบิลยกเลิก' }))
+  expect(screen.getByText(/ตรวจวันธุรกิจ รหัสค้นหา/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'คืนค่าตัวกรองบิลยกเลิกที่ใช้ค้นหา' }))
+  expect(screen.queryByText(/ตรวจวันธุรกิจ รหัสค้นหา/)).toBeNull()
+  expect(document.activeElement).toBe(field('ช่วงวันของบิลยกเลิก'))
+  for (const [name, value] of Object.entries(fields)) expect(field(name).value).toBe(value)
+  expect(screen.getByText('Recorded item')).toBeTruthy()
+  expect(reads()).toHaveLength(2)
+  fireEvent.click(screen.getByRole('button', { name: 'ล้างตัวกรองบิลยกเลิก' }))
+  await screen.findByRole('button', row)
+  expect(reads()).toHaveLength(3)
+  expect(field('ช่วงวันของบิลยกเลิก').value).toBe('Today')
+  expect(field('จำนวนบิลยกเลิกต่อหน้า').value).toBe('20')
+})
+
+it('clears obsolete filter errors on edit and restores all dates after refreshing cancellations', async () => {
+  const h = harness()
+  render(<CancelledBillHistory port={h.client} scopeKey="all" />)
+  const row = { name: 'ดูบิลยกเลิก ' + id() }
+  await screen.findByRole('button', row)
+  const mode = screen.getByLabelText('ช่วงวันของบิลยกเลิก') as HTMLSelectElement
+  const search = screen.getByRole('button', { name: 'ค้นหาบิลยกเลิก' })
+  fireEvent.change(mode, { target: { value: 'All' } })
+  fireEvent.click(search)
+  await screen.findByRole('button', row)
+  fireEvent.change(mode, { target: { value: 'Date' } })
+  fireEvent.click(search)
+  expect(screen.getByRole('alert')).toBeTruthy()
+  fireEvent.change(mode, { target: { value: 'Today' } })
+  expect(screen.queryByRole('alert')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'อ่านประวัติบิลยกเลิกใหม่' }))
+  await screen.findByRole('button', row)
+  fireEvent.click(screen.getByRole('button', { name: 'คืนค่าตัวกรองบิลยกเลิกที่ใช้ค้นหา' }))
+  expect(mode.value).toBe('All')
+  expect(h.calls).toHaveLength(3)
+  expect(h.calls[2].url.searchParams.has('businessDate')).toBe(false)
+})
