@@ -255,7 +255,8 @@ it('opens report delivery browsing with the immutable historical store and shift
   const open = vi.fn()
   render(<StoreShiftTimeline port={{ storeLifecycleWorkspace: read }} sourceState={state} onOpenReport={open} />)
   fireEvent.click(await screen.findByRole('button', { name: 'ดูการส่งรายงานของกะนี้' }))
-  expect(open).toHaveBeenCalledWith('S1', 'H1')
+  expect(open).toHaveBeenCalledWith({ branchId: workspace.branchId, store: workspace.stores[0], shift: first },
+    screen.getByRole('button', { name: 'ดูการส่งรายงานของกะนี้' }))
 })
 
 const saved: StoreShiftEntry = {

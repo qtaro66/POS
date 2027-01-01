@@ -1,6 +1,6 @@
 import { ClosingReportWorkspace, type ClosingReportFocus } from './ClosingReportWorkspace.tsx'
 import { StoreShiftTimeline } from './StoreShiftTimeline.tsx'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { parseStoreLifecycleRecovery, readClosingBlockedTables, type StoreLifecycleState, type StoreOperation } from '../api/storeLifecycleContracts.ts'
 import type { OrderingReadClient } from '../ordering/readController.ts'
 import { boundedRead } from './systemReadDeadline.ts'
@@ -43,6 +43,9 @@ function StoreShiftVisit({ port, storageKey, onAccepted, onLock }: Props) {
   const inFlight = useRef(false)
   const owner = useRef<AbortController | null>(null)
   const reportBrowser = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (reportFocus) reportBrowser.current?.querySelector<HTMLElement>('#closing-report-workspace-title')?.focus()
+  }, [reportFocus])
   const dialog = useRef<HTMLDialogElement>(null)
   const retirementDialog = useRef<HTMLDialogElement>(null)
 
@@ -199,7 +202,17 @@ function StoreShiftVisit({ port, storageKey, onAccepted, onLock }: Props) {
           <div><dt>ผู้ยืนยัน</dt><dd>{closing.context.employeeId}</dd></div></dl></div>}
     </section>}
     <div ref={reportBrowser}><ClosingReportWorkspace port={port} scopeKey={storageKey} refreshKey={reportRefreshKey} focus={reportFocus} /></div>
-    {phase === 'ready' && <StoreShiftTimeline port={port} sourceState={state} onLock={onLock} onOpenReport={(storeSessionId, shiftId) => { setReportFocus(previous => ({ storeSessionId, shiftId, revision: (previous?.revision ?? 0) + 1 })); reportBrowser.current?.scrollIntoView?.({ block: 'start' }) }} />}
+    {phase === 'ready' && <StoreShiftTimeline port={port} sourceState={state} onLock={onLock}
+      onOpenReport={port.closingReports ? (source, trigger) => {
+        setReportFocus(previous => ({
+          storeSessionId: source.store.storeSessionId, shiftId: source.shift.shiftId, revision: (previous?.revision ?? 0) + 1,
+          timeline: source,
+          returnToShift: () => {
+            if (trigger.isConnected) trigger.focus()
+            else document.getElementById('store-timeline-title')?.focus()
+          },
+        }))
+      } : undefined} />}
     {message && <p role="status">{message}</p>}
     {action === 'lookup' && <p role="status">กำลังตรวจสอบผลคำขอร้านและกะ</p>}
     {storageError && <div className="store-pending"><p role="alert">ข้อมูลคำขอในเครื่องยังไม่พร้อม กรุณาตรวจสอบก่อนดำเนินการต่อ</p>

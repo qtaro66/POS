@@ -3,6 +3,7 @@ import { systemRead } from './systemReadDeadline.ts'
 import type { OrderingReadClient } from '../ordering/readController.ts'
 import type { ClosingLifecycleFilter, ClosingReportDelivery, ClosingReportDetail, ClosingReportFailure, ClosingReportFilter, ClosingReportItem, ClosingReportPage, ClosingReportQuery, ClosingReportState } from '../api/closingReportWorkspaceContracts.ts'
 import type { StoreCashTotals } from '../api/storeLifecycleContracts.ts'
+import { matchesTimelinePage, matchesTimelineReport, type TimelineReportSource } from './shiftClosingEvidence.ts'
 import { appendHistoryRows } from './historyContinuation.ts'
 import { useHistoryNavigation } from './useHistoryNavigation.ts'
 import { isClosingReportId, validateClosingReportQuery } from '../api/closingReportWorkspaceContracts.ts'
@@ -12,7 +13,13 @@ import { ClosingReportLifecycleView } from './ClosingReportLifecycleView.tsx'
 import { reportInvestigationQuery, type ReportInvestigationRequest } from './reportInvestigation.ts'
 
 type Port = Pick<OrderingReadClient, 'closingReports' | 'closingReportDetail' | 'closingReportDelivery'>
-export interface ClosingReportFocus { storeSessionId: string; shiftId: string; revision: number }
+export interface ClosingReportFocus {
+  storeSessionId: string
+  shiftId: string
+  revision: number
+  timeline?: TimelineReportSource
+  returnToShift?: () => void
+}
 const states: Record<ClosingReportState, string> = { Queued: 'รอส่ง', InFlight: 'อยู่ระหว่างดำเนินการส่ง', RetryScheduled: 'รอลองส่งอีกครั้ง', LeaseExpired: 'รอกู้คืนการส่ง', Delivered: 'ส่วนกลางยืนยันแล้ว' }
 const failures: Record<ClosingReportFailure, string> = { TransportUnavailable: 'ติดต่อส่วนกลางหรือรับคำตอบไม่สำเร็จ', CentralRejected: 'ส่วนกลางยังไม่ยืนยันรับรายงาน', AcknowledgmentUnavailable: 'ยังไม่ได้รับคำยืนยันที่ตรงกับรายงาน' }
 const money = (amount: number) => amount.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -129,7 +136,8 @@ export function HistoryReportLink({ source }: { source: HistoryReportSource }) {
   </div>
 }
 
-function Detail({ source, branchId, read, close, heading }: {
+function Detail({ source, branchId, read, close, heading, timeline }: {
+  timeline?: TimelineReportSource
   source: ClosingReportItem | HistoryReportSource; branchId: string; read: Port['closingReportDetail']
   close: () => void; heading?: Ref<HTMLHeadingElement>
 }) {
@@ -147,7 +155,8 @@ function Detail({ source, branchId, read, close, heading }: {
   }, [read, requestId, revision])
   const current = snapshot && snapshot.reader === read && snapshot.revision === revision ? snapshot : null
   const conflict = current?.value && ('requestId' in source
-    ? !matchesListItem(current.value, source, branchId) : !matchesHistoryReport(current.value, source))
+    ? !matchesListItem(current.value, source, branchId) || (timeline && !matchesTimelineReport(current.value, timeline))
+    : !matchesHistoryReport(current.value, source))
   const saved = conflict ? undefined : current?.value?.snapshot
   return <section className="closing-report-detail" aria-label="รายงานปิดที่บันทึกไว้" aria-busy={!!read && !current}>
     <header className="page-header"><h4 ref={heading} tabIndex={-1}>รายงานปิดที่บันทึกไว้</h4><button type="button" autoFocus={!('requestId' in source)} onClick={close}>ปิดรายละเอียดรายงาน</button></header>
@@ -179,7 +188,7 @@ function Detail({ source, branchId, read, close, heading }: {
     </>}
   </section>
 }
-function ReportList({ port, query }: { port: Port; query: ClosingReportQuery }) {
+function ReportList({ port, query, timeline }: { port: Port; query: ClosingReportQuery; timeline?: TimelineReportSource }) {
   const read = port.closingReports
   const { heading, open, returnToRow } = useHistoryNavigation()
   const [snapshot, setSnapshot] = useState<{
@@ -201,7 +210,7 @@ function ReportList({ port, query }: { port: Port; query: ClosingReportQuery }) 
     return () => { active = false; abort.abort(); more.current?.abort(); more.current = null }
   }, [query, read])
   const current = snapshot?.reader === read ? snapshot : null
-  const page = current?.page
+  const page = current?.page && (!timeline || matchesTimelinePage(current.page, timeline)) ? current.page : null
   const selectedItem = page?.items.find(item => item.requestId === selected)
   async function loadMore() {
     if (!read || !current || !page?.nextCursor || loadingMore || more.current) return
@@ -212,7 +221,7 @@ function ReportList({ port, query }: { port: Port; query: ClosingReportQuery }) 
     try {
       const result = await systemRead(abort, () => read({ ...query, cursor }, abort.signal))
       if (more.current !== abort) return
-      if (result.kind !== 'ok' || result.value.branchId !== page.branchId) {
+      if (result.kind !== 'ok' || result.value.branchId !== page.branchId || (timeline && !matchesTimelinePage(result.value, timeline))) {
         setMoreState({ reader: read, loading: false, error: 'ยังอ่านหน้าถัดไปไม่ได้ กรุณาตรวจสอบรายการใหม่' }); return
       }
       const next = result.value
@@ -239,7 +248,7 @@ function ReportList({ port, query }: { port: Port; query: ClosingReportQuery }) 
       {page.nextCursor && <button onClick={() => { void loadMore() }} disabled={loadingMore}>{loadingMore ? 'กำลังอ่านหน้าถัดไป' : 'อ่านรายงานเพิ่มเติม'}</button>}
       {moreError && <p role="alert">{moreError}</p>}
     </>}
-    {selectedItem && page && <Detail key={selected} source={selectedItem} branchId={page.branchId} read={port.closingReportDetail} heading={heading} close={() => { setSelection(null); returnToRow() }} />}
+    {selectedItem && page && <Detail key={selected} timeline={timeline} source={selectedItem} branchId={page.branchId} read={port.closingReportDetail} heading={heading} close={() => { setSelection(null); returnToRow() }} />}
   </>
 }
 const deliveryLabels = { All: 'ทั้งหมด', Pending: 'ยังไม่ยืนยัน', Delivered: 'ยืนยันแล้ว', NotRecorded: 'ไม่มีข้อมูลที่บันทึกไว้' }
@@ -258,8 +267,14 @@ function Workspace({ port, focus, investigation }: { port: Port; focus?: Closing
   const [showInvestigation, setShowInvestigation] = useState(investigation?.target !== undefined && investigation.target !== 'all')
   const [store, setStore] = useState(focus?.storeSessionId ?? '')
   const [shift, setShift] = useState(focus?.shiftId ?? '')
-  const [day, setDay] = useState('')
-  const [query, setQuery] = useState<ClosingReportQuery>(() => ({ ...initialQuery, ...(focus ? { storeSessionId: focus.storeSessionId, shiftId: focus.shiftId } : {}) }))
+  const [day, setDay] = useState(focus?.timeline?.store.businessDate ?? '')
+  const [query, setQuery] = useState<ClosingReportQuery>(() => ({
+    ...initialQuery, ...(focus ? { storeSessionId: focus.storeSessionId, shiftId: focus.shiftId } : {}),
+    ...(day ? { businessDate: day } : {}),
+  }))
+  const timeline = focus?.timeline && query.storeSessionId === focus.timeline.store.storeSessionId &&
+    query.shiftId === focus.timeline.shift.shiftId && query.businessDate === focus.timeline.store.businessDate
+    ? focus.timeline : undefined
   const [revision, setRevision] = useState(0)
   const firstFilter = useRef<HTMLSelectElement>(null)
   const [invalid, setInvalid] = useState(false)
@@ -308,9 +323,13 @@ function Workspace({ port, focus, investigation }: { port: Port; focus?: Closing
     {invalid && <p role="alert">ตรวจวันธุรกิจและรหัสรอบร้านหรือกะ รหัสต้องเป็น GUID แบบมีขีดคั่น ผลค้นหายังใช้เงื่อนไขเดิม</p>}
     {dirty && <p role="status">ยังไม่ได้ใช้ตัวกรองรายงานที่แก้ไข การตรวจสอบใหม่และอ่านหน้าถัดไปยังใช้เงื่อนไขเดิม</p>}
     <AppliedFilters query={query} />
+    {timeline && <div className="closing-report-filters">
+      <span>ตรวจสอบรายงานจากประวัติกะที่เลือก</span>
+      {focus?.returnToShift && <button type="button" onClick={focus.returnToShift}>กลับไปยังกะที่เลือก</button>}
+    </div>}
     <p>รายงานหลักและข้อมูลเปิดร้านและกะมีการยืนยันแยกกัน การยืนยันรายงานหลักไม่ได้หมายความว่าข้อมูลเปิดร้านและกะได้รับการยืนยันแล้ว</p>
     {query.lifecycleStatus === 'NotRecorded' && <p>กำลังค้นหารายงานที่ไม่มีข้อมูลเปิดร้านและกะบันทึกไว้ ไม่ถือว่าได้รับการยืนยันหรือเป็นงานค้างส่ง</p>}
-    <ReportList key={JSON.stringify(query) + ':' + revision} port={port} query={query} />
+    <ReportList key={JSON.stringify(query) + ':' + revision} port={port} query={query} timeline={timeline} />
   </section>
 }
 export function ClosingReportWorkspace({ port, scopeKey, refreshKey, focus, investigation }: { port: Port; scopeKey: string; refreshKey: number; focus?: ClosingReportFocus | null; investigation?: ReportInvestigationRequest }) {
