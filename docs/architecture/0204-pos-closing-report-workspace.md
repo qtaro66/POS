@@ -53,6 +53,32 @@ business and delivery records. Run them from PowerShell with this command.
 & ./tests/Pos.PcPos.BrowserHost/Test-EdgeReportReadRecovery.ps1 -Cases ReadOnly,DetailRefresh
 ```
 
+## Inspect the closing report inside cash history
+
+Use ดูรายงานปิดต้นทาง in the report search summary to read the original
+close by request ID. Selecting an earlier shift in a store report still
+opens the store close that initiated the search. History compares the
+original saved snapshot and lifecycle with the new read before displaying
+them. Delivery information can change independently.
+
+For a selected receipt, open กะและใบเสร็จ and use ดูรายงานปิดจากหลักฐานกะ
+on its recorded CloseShift or CloseStore entry. This reads the specific
+close that belongs to that receipt. The action needs both report reads
+and a closing request in the supported ID format. An opening event alone
+or an older unsupported identifier offers no shortcut.
+
+The receipt path checks the branch, business date, store, shift, request,
+operation, closing operator, device, local date, UTC instant and cash
+amounts. Conflicting or missing evidence leaves the report unavailable.
+The operator may retry the same read explicitly. Closing the panel returns
+focus to its button without reloading the cash list or changing the selected
+receipt. The report can be previewed without printing or navigating again.
+The current search, unsubmitted filters and selected receipt stay in place.
+
+The Edge CashHistory Flow case covers both kinds of close from real sales
+in the disposable Branch fixture. The ReportReadRecovery cases above also
+cover reopening a source report and recovering from a missing read.
+
 ## Delivery interpretation
 
 Delivered means a matching Central acknowledgement was recorded. InFlight means

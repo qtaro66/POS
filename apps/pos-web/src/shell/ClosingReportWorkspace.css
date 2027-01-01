@@ -9,6 +9,11 @@
 .closing-report-delivery { padding: .75rem; background: #f3f5f8; border-radius: .5rem; }
 .closing-report-detail { margin-top: 1rem; padding: 1rem; border: 1px solid #c7d2e2; border-radius: .5rem; min-width: 0; }
 .closing-report-detail h5 { font-size: 1rem; }
+.history-closing-report { min-width: 0; margin-block: .75rem; overflow-wrap: anywhere; }
+.history-closing-report .page-header { flex-wrap: wrap; gap: .75rem; }
+.history-closing-report button { min-height: 2.75rem; max-width: 100%; white-space: normal; }
+.history-closing-report button:focus-visible { outline: 3px solid #007d93; outline-offset: 3px; }
+.history-closing-report .store-attribution > div { flex-wrap: wrap; }
 @media (max-width: 640px) { .closing-report-detail { padding: .75rem; } .closing-report-filters > button { width: 100%; } }
 
 .closing-report-document { background: #fff; color: #162536; border: 1px solid #c7d2e2; padding: 1.5rem; max-width: 70rem; margin: 1rem auto; }

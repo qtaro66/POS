@@ -14,9 +14,10 @@ internal static class CashHistoryFixture
     {
         if (additionalCaptures is not (0 or 23)) { throw new ArgumentOutOfRangeException(nameof(additionalCaptures)); }
         const string device = "TEST-HISTORY-DEVICE";
-        const string originalStore = "HISTORY-STORE-ONE";
-        const string firstShift = "HISTORY-SHIFT-ONE";
-        const string secondShift = "HISTORY-SHIFT-TWO";
+        // The closing report API accepts GUIDs for the original store, shift and closing requests.
+        const string originalStore = "ec470a3d-9a60-4535-88d9-312bcf4a1001";
+        const string firstShift = "ec470a3d-9a60-4535-88d9-312bcf4a1002";
+        const string secondShift = "ec470a3d-9a60-4535-88d9-312bcf4a1003";
         // The larger historical dataset uses one past Bangkok day, avoiding midnight seed races.
         var historicalDay = BranchDate(DateTimeOffset.UtcNow).AddDays(-1);
         var clock = new FixtureClock(additionalCaptures == 0 ? null :
@@ -32,10 +33,10 @@ internal static class CashHistoryFixture
         await store.ExecuteStoreLifecycleAsync(branch, Lifecycle("HISTORY-OPEN-STORE", firstShift, StoreLifecycleAction.OpenStore, 500));
         await Capture("ONE", "A01", [new("ITEM-1", 2, FulfillmentType.DineIn, "Original cancelled line"),
             new("ITEM-1", 1, FulfillmentType.Takeaway, "Original takeaway\nNo current-data fallback")], true);
-        await store.ExecuteStoreLifecycleAsync(branch, Lifecycle("HISTORY-CLOSE-SHIFT", firstShift, StoreLifecycleAction.CloseShift, null));
+        await store.ExecuteStoreLifecycleAsync(branch, Lifecycle(Guid.NewGuid().ToString("D"), firstShift, StoreLifecycleAction.CloseShift, null));
         await store.ExecuteStoreLifecycleAsync(branch, Lifecycle("HISTORY-OPEN-SHIFT-TWO", secondShift, StoreLifecycleAction.OpenShift, 300));
         await Capture("TWO", "A02", [new("ITEM-1", 2, FulfillmentType.DineIn, "Original second sale")], false);
-        await store.ExecuteStoreLifecycleAsync(branch, Lifecycle("HISTORY-CLOSE-STORE", secondShift, StoreLifecycleAction.CloseStore, 790));
+        await store.ExecuteStoreLifecycleAsync(branch, Lifecycle(Guid.NewGuid().ToString("D"), secondShift, StoreLifecycleAction.CloseStore, 790));
         await store.ExecuteStoreLifecycleAsync(branch, Lifecycle("HISTORY-OPEN-CURRENT", "HISTORY-SHIFT-CURRENT",
             StoreLifecycleAction.OpenStore, 50, "HISTORY-STORE-CURRENT"));
         for (var index = 1; index <= additionalCaptures; index++)

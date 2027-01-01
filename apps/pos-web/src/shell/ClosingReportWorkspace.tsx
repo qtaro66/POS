@@ -3,7 +3,8 @@ import { systemRead } from './systemReadDeadline.ts'
 import type { OrderingReadClient } from '../ordering/readController.ts'
 import type { ClosingLifecycleFilter, ClosingReportDelivery, ClosingReportDetail, ClosingReportFailure, ClosingReportFilter, ClosingReportItem, ClosingReportPage, ClosingReportQuery, ClosingReportState } from '../api/closingReportWorkspaceContracts.ts'
 import type { StoreCashTotals } from '../api/storeLifecycleContracts.ts'
-import { ReportCashNavigation } from './reportCashHistory.ts'
+import { isClosingReportId } from '../api/closingReportWorkspaceContracts.ts'
+import { HistoryReportReader, matchesHistoryReport, ReportCashNavigation, type HistoryReportSource } from './reportCashHistory.ts'
 import './ClosingReportWorkspace.css'
 import { ClosingReportLifecycleView } from './ClosingReportLifecycleView.tsx'
 import { reportInvestigationQuery, type ReportInvestigationRequest } from './reportInvestigation.ts'
@@ -92,7 +93,8 @@ function ReportCashLinks({ detail, item, branchId }: { detail: ClosingReportDeta
   const wholeStore = saved.operation === 'CloseStore'
   const shifts = wholeStore ? detail.lifecycle?.shifts : undefined
   const selected = wholeStore ? shiftId : saved.shiftId
-  const target = { branchId, reportRequestId: saved.requestId, businessDate: saved.businessDate, storeSessionId: saved.storeSessionId }
+  const target = { branchId, reportRequestId: saved.requestId, businessDate: saved.businessDate, storeSessionId: saved.storeSessionId,
+    original: { snapshot: saved, lifecycle: detail.lifecycle } }
   return <section aria-label="ตรวจสอบบิลเงินสดของรายงาน">
     <p>เปิดประวัติเงินสดตามวันธุรกิจและรอบร้านที่บันทึกไว้ ยอดในรายงานจะไม่เปลี่ยนแปลง</p>
     <div className="closing-report-filters">
@@ -107,8 +109,22 @@ function ReportCashLinks({ detail, item, branchId }: { detail: ClosingReportDeta
   </section>
 }
 
-function Detail({ item, branchId, read, close }: { item: ClosingReportItem; branchId: string; read: Port['closingReportDetail']; close: () => void }) {
-  const requestId = item.requestId
+export function HistoryReportLink({ source }: { source: HistoryReportSource }) {
+  const read = useContext(HistoryReportReader)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const [open, setOpen] = useState(false)
+  const requestId = 'entry' in source ? source.entry.requestId : source.reportRequestId
+  if (!read || !isClosingReportId(requestId)) return null
+  const label = 'entry' in source ? 'ดูรายงานปิดจากหลักฐานกะ' : 'ดูรายงานปิดต้นทาง'
+  return <div className="history-closing-report">
+    <button ref={trigger} type="button" className="refresh-button" aria-expanded={open} onClick={() => setOpen(value => !value)}>{label}</button>
+    {open && <Detail key={requestId} source={source} branchId={source.branchId} read={read}
+      close={() => { setOpen(false); trigger.current?.focus() }} />}
+  </div>
+}
+
+function Detail({ source, branchId, read, close }: { source: ClosingReportItem | HistoryReportSource; branchId: string; read: Port['closingReportDetail']; close: () => void }) {
+  const requestId = 'requestId' in source ? source.requestId : 'entry' in source ? source.entry.requestId : source.reportRequestId
   const [preview, setPreview] = useState(false)
   const [revision, setRevision] = useState(0)
   const [snapshot, setSnapshot] = useState<{ reader: typeof read; revision: number; value: ClosingReportDetail | null; missing: boolean } | null>(null)
@@ -121,13 +137,14 @@ function Detail({ item, branchId, read, close }: { item: ClosingReportItem; bran
     return () => { active = false; abort.abort() }
   }, [read, requestId, revision])
   const current = snapshot && snapshot.reader === read && snapshot.revision === revision ? snapshot : null
-  const saved = current?.value?.snapshot
+  const conflict = current?.value && !('requestId' in source) && !matchesHistoryReport(current.value, source)
+  const saved = conflict ? undefined : current?.value?.snapshot
   return <section className="closing-report-detail" aria-label="รายงานปิดที่บันทึกไว้" aria-busy={!!read && !current}>
-    <header className="page-header"><h4>รายงานปิดที่บันทึกไว้</h4><button onClick={close}>ปิดรายละเอียดรายงาน</button></header>
+    <header className="page-header"><h4>รายงานปิดที่บันทึกไว้</h4><button type="button" autoFocus={!('requestId' in source)} onClick={close}>ปิดรายละเอียดรายงาน</button></header>
     <button type="button" disabled={!read} onClick={() => setRevision(value => value + 1)}>อ่านรายงานนี้อีกครั้ง</button>
-    {!current && read ? <p role="status">กำลังอ่านรายงานที่บันทึกไว้</p> : !saved ? <p role="alert">{current?.missing ? 'ไม่พบรายงานนี้ในสาขา' : 'ยังอ่านรายงานนี้ไม่ได้ กรุณาตรวจสอบรายการอีกครั้ง'}</p> : <>
+    {!current && read ? <p role="status">กำลังอ่านรายงานที่บันทึกไว้</p> : !saved ? <p role="alert">{conflict ? 'ข้อมูลรายงานไม่ตรงกับหลักฐานเดิม กรุณาอ่านรายงานนี้อีกครั้ง' : current?.missing ? 'ไม่พบรายงานนี้ในสาขา' : 'ยังอ่านรายงานนี้ไม่ได้ กรุณาตรวจสอบรายการอีกครั้ง'}</p> : <>
       <button type="button" aria-pressed={preview} onClick={() => setPreview(value => !value)}>{preview ? 'กลับมุมมองรายละเอียดรายงาน' : 'เปิดตัวอย่างเอกสารรายงาน'}</button>
-      {!preview && <ReportCashLinks detail={current!.value!} item={item} branchId={branchId} />}
+      {!preview && 'requestId' in source && <ReportCashLinks detail={current!.value!} item={source} branchId={branchId} />}
       <article className={preview ? 'closing-report-document' : undefined} aria-label={preview ? 'ตัวอย่างเอกสารรายงานปิด' : 'รายละเอียดที่บันทึก ณ เวลาปิด'}>
       {preview && <h4>{saved.operation === 'CloseStore' ? 'รายงานปิดร้าน' : 'รายงานปิดกะ'} · {saved.businessDate}</h4>}
       <p>ข้อมูล ณ เวลาปิดที่บันทึกไว้ ไม่คำนวณใหม่จากยอดปัจจุบัน</p>
@@ -199,7 +216,7 @@ function ReportList({ port, query }: { port: Port; query: ClosingReportQuery }) 
       {page.nextCursor && <button onClick={() => { void loadMore() }} disabled={loadingMore}>{loadingMore ? 'กำลังอ่านหน้าถัดไป' : 'อ่านรายงานเพิ่มเติม'}</button>}
       {moreError && <p role="alert">{moreError}</p>}
     </>}
-    {selectedItem && page && <Detail key={selected} item={selectedItem} branchId={page.branchId} read={port.closingReportDetail} close={() => setSelection(null)} />}
+    {selectedItem && page && <Detail key={selected} source={selectedItem} branchId={page.branchId} read={port.closingReportDetail} close={() => setSelection(null)} />}
   </>
 }
 function Workspace({ port, focus, investigation }: { port: Port; focus?: ClosingReportFocus | null; investigation?: ReportInvestigationRequest }) {
