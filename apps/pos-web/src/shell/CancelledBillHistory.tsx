@@ -1,3 +1,4 @@
+import { HistoryPaging } from './HistoryPaging.tsx'
 import { appendHistoryRows } from './historyContinuation.ts'
 import { HistoryBillNavigation } from './HistoryBillNavigation.tsx'
 import { HistorySections } from './HistorySections.tsx'
@@ -97,6 +98,7 @@ function Results({ port, criteria, target }: HistoryProps & { criteria: Cancelle
   const [failure, setFailure] = useState<'initial' | 'mismatch' | 'interrupted' | 'invalid' | null>(null)
   const [selected, setSelected] = useState<CancelBillReceipt | null>(null), [detail, setDetail] = useState<CancelledBillDetail | null>(null), [detailBusy, setDetailBusy] = useState(false), [detailError, setDetailError] = useState<'interrupted' | 'invalid' | null>(null)
   const alive = useRef(true), lock = useRef(false), listAbort = useRef<AbortController | null>(null), detailAbort = useRef<AbortController | null>(null), sequence = useRef(0), cursors = useRef(new Set<string>())
+  const list = useRef<HTMLOListElement>(null)
   const { origin, heading, open: openDetail, moveToBill, returnToRow } = useHistoryNavigation(!!target && !!selected)
   const read = port.cancelledBills, readDetail = port.cancelledBillDetail
   const inspect = useCallback(async (item: CancelBillReceipt) => {
@@ -163,10 +165,11 @@ function Results({ port, criteria, target }: HistoryProps & { criteria: Cancelle
     {busy && <p role="status">กำลังอ่านประวัติบิลยกเลิก</p>}
     {failure === 'mismatch' && <p role="alert">ยังยืนยันบิลที่ยกเลิกไม่ได้ กรุณาอ่านประวัติบิลยกเลิกใหม่</p>}
     {failure === 'initial' && <p role="alert">อ่านประวัติบิลยกเลิกไม่ได้ กรุณาอ่านใหม่</p>}
-    {page && <><p>เริ่มอ่านประวัติบิลยกเลิกเมื่อ <Time value={page.observedAt} /></p>{page.items.length === 0 ? <p>ไม่พบบิลยกเลิกตามเงื่อนไข</p> : <ol className="cancelled-history-list">{page.items.map(item => <li key={item.command.commandRequestId}><p>โต๊ะ {item.tableId} · รอบ {item.command.tableSessionId} · <Time value={item.committedAt} /></p><p>ผู้ทำรายการ {item.requesterEmployeeId} · ผู้อนุมัติ {item.approverEmployeeId} · รายการประวัติ {item.historicalLineCount}</p>{item.command.reason && <p>เหตุผล: {item.command.reason}</p>}<button ref={selected === item ? origin : undefined} type="button" aria-pressed={selected?.command.commandRequestId === item.command.commandRequestId} onClick={event => { openDetail(event.currentTarget); void inspect(item) }}>ดูบิลยกเลิก {item.command.commandRequestId}</button></li>)}</ol>}
-      {failure === 'invalid' && <p role="alert">อ่านหน้าถัดไปไม่ได้ คงผลเดิมไว้ กรุณาอ่านประวัติใหม่</p>}
-      {failure === 'interrupted' && <p role="alert">อ่านหน้าถัดไปไม่สำเร็จ คงผลเดิมไว้ กดอ่านบิลยกเลิกหน้าถัดไปเพื่อลองอีกครั้ง</p>}
-      {page.nextCursor && <button type="button" disabled={busy || failure === 'invalid'} onClick={() => { void more() }}>อ่านบิลยกเลิกหน้าถัดไป</button>}
+    {page && <><p>เริ่มอ่านประวัติบิลยกเลิกเมื่อ <Time value={page.observedAt} /></p>{page.items.length === 0 ? <p>ไม่พบบิลยกเลิกตามเงื่อนไข</p> : <ol ref={list} className="cancelled-history-list">{page.items.map(item => <li key={item.command.commandRequestId}><p>โต๊ะ {item.tableId} · รอบ {item.command.tableSessionId} · <Time value={item.committedAt} /></p><p>ผู้ทำรายการ {item.requesterEmployeeId} · ผู้อนุมัติ {item.approverEmployeeId} · รายการประวัติ {item.historicalLineCount}</p>{item.command.reason && <p>เหตุผล: {item.command.reason}</p>}<button ref={selected === item ? origin : undefined} type="button" aria-pressed={selected?.command.commandRequestId === item.command.commandRequestId} onClick={event => { openDetail(event.currentTarget); void inspect(item) }}>ดูบิลยกเลิก {item.command.commandRequestId}</button></li>)}</ol>}
+      <HistoryPaging list={list} count={page.items.length} hasMore={!!page.nextCursor} loading={busy}
+        label="อ่านบิลยกเลิกหน้าถัดไป" blocked={failure === 'invalid'} onMore={more}
+        error={failure === 'invalid' ? 'อ่านหน้าถัดไปไม่ได้ คงผลเดิมไว้ กรุณาอ่านประวัติใหม่'
+          : failure === 'interrupted' ? 'อ่านหน้าถัดไปไม่สำเร็จ คงผลเดิมไว้ กดอ่านบิลยกเลิกหน้าถัดไปเพื่อลองอีกครั้ง' : undefined} />
     </>}
     </section>
     {selected ? <section key={selected.command.commandRequestId} aria-label="รายละเอียดบิลยกเลิก" className="cash-history-detail">

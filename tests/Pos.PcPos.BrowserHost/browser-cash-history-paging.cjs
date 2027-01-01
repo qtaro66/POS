@@ -131,7 +131,7 @@ async function run(dist, caseName) {
   }
   async function continuePage(expected) {
     const pending = page.waitForResponse(response => new URL(response.url()).pathname === listPath && new URL(response.url()).searchParams.has('cursor'))
-    await more().click(); const response = await pending, body = await response.json()
+    await more().press('Enter'); const response = await pending, body = await response.json()
     const value = { response, body, url: response.url() }; wire(value, expected, 'continuation'); return value
   }
   async function holdContinuation() {
@@ -195,6 +195,9 @@ async function run(dist, caseName) {
       equal(JSON.stringify(second.body.criteria), JSON.stringify(first.body.criteria), 'criteria retained across actual cash pages')
       equal(await applied().locator('time').getAttribute('datetime'), observed, 'continuation retains first observation time')
       equal(await more().count(), 0, 'last page has no continuation')
+      await require('./history-navigation-checks.cjs').checkAppendedBills({
+        list: list(), rows: rows().getByRole('button'), start: 20, total: data.length, check,
+      })
       await history().getByLabel('เลขใบเสร็จ', { exact: true }).fill('')
       stage('second-page-detail')
       const oldest = data[24], captured = page.waitForResponse(response => new URL(response.url()).pathname === listPath + '/' + encodeURIComponent(oldest.requestId))
@@ -314,6 +317,7 @@ async function run(dist, caseName) {
           await page.route(pattern, handler); const attempted = reads
           await more().click(); await hasText(list(), 'ยังอ่านหน้าถัดไปไม่ได้')
           await expectRows(data.slice(0, 20), 'invalid-continuation-not-appended')
+          check(await more().evaluate(node => document.activeElement === node), 'cash-retry-retains-focus')
           equal(reads, attempted + 1, 'failed continuation does not auto-retry')
           await hasText(applied(), day); await page.unroute(pattern, handler)
           await hasText(applied(), 'ผลจำลองใบเสร็จเมื่อเริ่มค้นหา · จำลองไม่สำเร็จ')
