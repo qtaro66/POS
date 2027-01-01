@@ -3,6 +3,7 @@ import type { CancelBillReceipt } from '../api/cancelBillContracts.ts'
 import type { CashHistoryTarget } from '../ordering/cashCompletion.ts'
 import { strings as s } from '../ordering/strings.ts'
 import type { ReportInvestigationRequest, ReportInvestigationTarget } from './reportInvestigation.ts'
+import { ReportCashNavigation, type ReportCashTarget } from './reportCashHistory.ts'
 import './PcPosShell.css'
 
 const pages = [
@@ -13,17 +14,18 @@ const pages = [
   { id: 'reports', label: 'รายงานปิด', icon: '▤' },
   { id: 'system', label: 'สถานะระบบ', icon: '⚙' },
 ] as const
-type HistoryTarget = CashHistoryTarget | CancelBillReceipt
+type HistoryTarget = CashHistoryTarget | CancelBillReceipt | ReportCashTarget
 type OpenReceipt = (target: HistoryTarget) => void
 type PageId = typeof pages[number]['id']
 export type SystemFocusTarget = 'print-attention-title' | 'cloud-outbox-title'
 
-export function PcPosShell({ branchLabel, preview, onLock, children, sidebarStatus, systemPage, homePage, storePage, reportsPage, reportScopeKey, historyPage, operator, leaveTables }: {
+export function PcPosShell({ branchLabel, preview, onLock, children, sidebarStatus, systemPage, homePage, storePage, reportsPage, reportScopeKey, historyPage, historyBranchId, operator, leaveTables }: {
   branchLabel: string; preview: boolean; onLock: () => void; children: ReactNode | ((openReceipt: OpenReceipt) => ReactNode); sidebarStatus?: ReactNode; systemPage?: ReactNode | ((openReports: (target: ReportInvestigationTarget) => void, openReceipt: OpenReceipt) => ReactNode); storePage?: ReactNode
   homePage?: (openTables: () => void, openSystem: (target?: SystemFocusTarget) => void, openStore: () => void) => ReactNode
   reportsPage?: (request: ReportInvestigationRequest) => ReactNode
   historyPage?: ReactNode | ((target?: HistoryTarget) => ReactNode)
   reportScopeKey?: string
+  historyBranchId?: string
   operator?: ReactNode
   leaveTables?: (destination: string, proceed: () => void) => void
 }) {
@@ -69,6 +71,8 @@ export function PcPosShell({ branchLabel, preview, onLock, children, sidebarStat
           <span aria-hidden="true">{value.icon}</span>{value.label}</button>)}
       </nav>{sidebarStatus ?? <p>ข้อมูลจากบริการสาขา<br />ตามเวลาที่อ่านล่าสุด</p>}</aside>
       <main className="ordering-main" ref={main} tabIndex={-1} aria-label={selected.label}>
+        <ReportCashNavigation.Provider value={!preview && historyBranchId && typeof historyPage === 'function'
+          ? { branchId: historyBranchId, open: openReceipt } : undefined}>
         {page === 'tables' ? (typeof children === 'function' ? children(openReceipt) : children)
           : page === 'history' && historyPage ? (typeof historyPage === 'function' ? historyPage(navigation.owner === reportScopeKey ? navigation.receipt : undefined) : historyPage)
           : page === 'home' && homePage ? homePage(() => navigate('tables'), target => navigate('system', target), () => navigate('store')) : page === 'system' && systemPage ? (typeof systemPage === 'function' ? systemPage(openReports, openReceipt) : systemPage) : page === 'store' && storePage ? storePage : page === 'reports' && reportsPage ? reportsPage(activeReportRequest) : <section className="shell-unavailable panel" aria-labelledby="shell-page-title">
@@ -76,6 +80,7 @@ export function PcPosShell({ branchLabel, preview, onLock, children, sidebarStat
           <p role="status">หน้านี้ยังไม่เชื่อมต่อข้อมูลและคำสั่ง จึงยังไม่พร้อมใช้งาน</p>
           <p>เลือกโต๊ะจากเมนูหลักเพื่อกลับไปยังงานเดิม</p>
         </section>}
+        </ReportCashNavigation.Provider>
       </main>
     </div>
   </div>

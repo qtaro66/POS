@@ -21,6 +21,38 @@ Queries do not claim, retry, renew, confirm, retire or delete work. They reuse t
 existing atomic Branch command-store transaction boundary but execute only reads.
 The browser never connects to SQLite or edits worker configuration.
 
+## Open cash receipts from a saved report
+
+D04.11.7 and D18.8 share a read-only path in the PC report browser, including
+the browser embedded in Store and shifts. With both cash history reads available,
+open a saved report and use its cash history action outside document preview.
+The action appears only when the list entry and saved detail agree on the
+branch and immutable report identity. Delivery state can change independently.
+
+- A shift close opens the recorded business date, store session and shift.
+- A store close starts with every shift in that store session on the recorded
+  business date. The final shift ID on the report does not limit this search.
+  When the frozen lifecycle lists earlier shifts, the operator can select one
+  before opening history. Legacy reports use only the scope they recorded.
+
+History shows the source closing request and applied scope. Only the date,
+store and optional shift become filters. Cashiers choose a receipt explicitly.
+The matching receipts reflect the Branch read at search time. They never
+replace the immutable closing totals or fill a missing summary. An empty list
+does not establish a zero closing balance.
+
+Refresh retains the report search even while edits are pending. Applying a
+valid search, resetting the filters or replacing the signed-in client ends the
+report link. The link sends no command and does not persist across sessions.
+
+The ReadOnly and DetailRefresh cases exercise a real Branch shift report,
+preview isolation, the first cash query, empty results, reset and unchanged
+business and delivery records. Run them from PowerShell with this command.
+
+```powershell
+& ./tests/Pos.PcPos.BrowserHost/Test-EdgeReportReadRecovery.ps1 -Cases ReadOnly,DetailRefresh
+```
+
 ## Delivery interpretation
 
 Delivered means a matching Central acknowledgement was recorded. InFlight means
