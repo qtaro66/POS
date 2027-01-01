@@ -21,7 +21,7 @@ import { validateCancelledBillPagingQuery, type CancelledBillPagingQuery, parseC
 import { validatePriceOverrideCommand, parsePriceOverrideReceipt, PriceOverrideRejected, type PriceOverrideCommand } from './priceOverrideContracts.ts'
 import { parseDraftPriceHead } from './draftPriceHeadContracts.ts'
 import { validateCancelBillCommand, parseCancelBillReceipt, CancelBillRejected, type CancelBillCommand } from './cancelBillContracts.ts'
-import { normalizeCancelledBillCriteria, parseCancelledBillPage, parseCancelledBillDetail, isCancelledBillCursor, type CancelledBillCriteria } from './cancelledBillHistoryContracts.ts'
+import { CancelledHistoryReadInterrupted, normalizeCancelledBillCriteria, parseCancelledBillPage, parseCancelledBillDetail, isCancelledBillCursor, type CancelledBillCriteria } from './cancelledBillHistoryContracts.ts'
 import { validateCancelledBillEventQuery, parseCancelledBillEventPage, type CancelledBillEventPage } from './cancelledBillEventContracts.ts'
 import type { CancelledBillDetail } from './cancelledBillHistoryContracts.ts'
 import type { DraftPriceReceipt } from './draftPriceContracts.ts'
@@ -419,12 +419,18 @@ export function createOrderingClient(session: OrderingSession, options: ClientOp
       if (criteria.businessDate !== undefined) query.set('businessDate', criteria.businessDate)
       if (cursor !== undefined) { requireValid(criteria.businessDate !== 'Today' && isCancelledBillCursor(cursor)); query.set('cursor', cursor) }
       const result = await request('/transaction-history/cancelled-bills?' + query, 'GET', undefined, signal)
+      if ('reason' in result && (result.reason === 'timeout' || result.reason === 'network')) {
+        throw new CancelledHistoryReadInterrupted('Cancelled bill history interrupted.')
+      }
       if (!('status' in result) || result.status !== 200) throw new Error('Cancelled bill history unavailable.')
       return parseCancelledBillPage(result.body, { ...scope, employeeId: identity.employeeId }, criteria)
     },
     async cancelledBillDetail(id: string, signal?: AbortSignal) {
       requireValid(isNoticeCopyCommandId(id))
       const result = await request('/transaction-history/cancelled-bills/' + id, 'GET', undefined, signal)
+      if ('reason' in result && (result.reason === 'timeout' || result.reason === 'network')) {
+        throw new CancelledHistoryReadInterrupted('Cancelled bill detail interrupted.')
+      }
       if (!('status' in result) || result.status !== 200) throw new Error('Cancelled bill detail unavailable.')
       return parseCancelledBillDetail(result.body, { ...scope, employeeId: identity.employeeId }, id)
     },

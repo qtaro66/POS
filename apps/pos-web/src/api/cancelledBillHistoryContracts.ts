@@ -5,6 +5,10 @@ import { isNoticeCopyCommandId } from './noticeReprintContracts.ts'
 import { isUtcTimestamp } from './printAttentionContracts.ts'
 import type { NoticeCopyScope } from '../ordering/noticeReprintJournal.ts'
 
+// Only transport interruptions allow an in-place continuation retry.
+// HTTP failures and unverifiable pages still require a new search.
+export class CancelledHistoryReadInterrupted extends Error {}
+
 export interface CancelledBillCriteria { readonly tableId: string | null; readonly tableSessionId: string | null; readonly commandRequestId: string | null; readonly limit: number; readonly businessDate?: string; readonly requesterEmployeeId?: string; readonly approverEmployeeId?: string; readonly reasonContains?: string }
 export interface CancelledBillPage { readonly schemaVersion: 1; readonly branchId: string; readonly criteria: CancelledBillCriteria; readonly items: readonly CancelBillReceipt[]; readonly nextCursor: string | null; readonly observedAt: string }
 export interface CancelledBillLine { readonly orderLineId: string; readonly sellableItemId: string; readonly displayName: string; readonly originalQuantity: number; readonly activeQuantity: 0; readonly status: 'Active' | 'Cancelled'; readonly unitPrice: number; readonly masterUnitPrice: number; readonly fulfillmentType: 'DineIn' | 'Takeaway'; readonly comment: string | null }

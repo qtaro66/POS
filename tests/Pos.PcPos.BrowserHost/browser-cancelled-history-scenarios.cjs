@@ -52,8 +52,16 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     if (result.Case === 'Paging') {
       await panel().getByLabel('จำนวนบิลยกเลิกต่อหน้า').selectOption('10'); await panel().getByRole('button', { name: 'ค้นหาบิลยกเลิก', exact: true }).click(); await panel().getByRole('button', { name: 'อ่านบิลยกเลิกหน้าถัดไป', exact: true }).waitFor(); check(await rowButtons().count() === 10, 'bounded-first-page')
       const newer = await seed(13), afterSeed = fingerprint(), afterWrites = mutations.length
+      result.Phase = 'interrupted-continuation'
+      const more = panel().getByRole('button', { name: 'อ่านบิลยกเลิกหน้าถัดไป', exact: true })
+      const attempts = () => queries.map(r => new URL(r.url())).filter(url => url.pathname === path && url.searchParams.has('cursor'))
+      await page.route('**' + path + '?*', route => route.abort('failed'), { times: 1 })
+      await more.click()
+      await panel().getByText(/^อ่านหน้าถัดไปไม่สำเร็จ/).waitFor()
+      check(await more.isEnabled() && await rowButtons().count() === 10 && attempts().length === 1, 'interrupted-page-remains-retryable')
       await panel().getByRole('button', { name: 'อ่านบิลยกเลิกหน้าถัดไป', exact: true }).click(); await listReady()
       check(await rowButtons().count() === 12 && await panel().getByRole('button', { name: 'ดูบิลยกเลิก ' + newer.command.commandRequestId, exact: true }).count() === 0 && fingerprint() === afterSeed && mutations.length === afterWrites, 'stable-pages-exclude-later-cancellation-with-no-writes')
+      check(attempts().length === 2 && attempts()[0].href === attempts()[1].href, 'retry-same-cursor-and-pinned-day')
       result.Phase = 'return-to-cancellation'
       const listReads = () => queries.filter(request => new URL(request.url()).pathname === path).length
       const beforeNavigation = listReads()
@@ -84,7 +92,20 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
         await page.route('**' + path + '/*', async route => { const response = await route.fetch(), value = await response.json(); value.receipt.approverEmployeeId = 'CHANGED'; await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(value) }) })
         await panel().getByRole('button', { name: 'ดูบิลยกเลิก ' + receipt.command.commandRequestId, exact: true }).click(); await detail().getByText('อ่านหลักฐานบิลยกเลิกไม่ได้ กรุณาค้นหาใหม่', { exact: true }).waitFor(); check(await detail().getByText('บิลนี้ไม่มีรายการที่เคยส่ง', { exact: true }).count() === 0, 'changed-detail-never-displays-proof'); await page.unroute('**' + path + '/*')
       }
-      await inspect(receipt.command.commandRequestId); check((await detail().textContent()).includes(receipt.approverEmployeeId) && (await detail().textContent()).includes(receipt.requesterEmployeeId) && (await detail().textContent()).includes('Recorded first cancellation'), 'recorded-actors-reason-and-empty-evidence')
+      if (result.Case === 'TransportFailure') {
+        result.Phase = 'interrupted-detail'
+        const target = path + '/' + receipt.command.commandRequestId
+        const details = () => queries.filter(r => new URL(r.url()).pathname === target).length
+        await page.route('**' + target, route => route.abort('failed'), { times: 1 })
+        await rowButtons().first().click()
+        const retry = detail().getByRole('button', { name: 'อ่านหลักฐานบิลยกเลิกนี้ใหม่', exact: true })
+        await retry.waitFor()
+        check(details() === 1 && await detail().getByText('บิลนี้ไม่มีรายการที่เคยส่ง').count() === 0, 'no-auto-retry-or-unverified-detail')
+        await retry.press('Enter')
+        await detail().getByText('บิลนี้ไม่มีรายการที่เคยส่ง', { exact: true }).waitFor()
+        check(details() === 2 && await retry.count() === 0, 'same-cancellation-recovered-on-request')
+      } else await inspect(receipt.command.commandRequestId)
+      check((await detail().textContent()).includes(receipt.approverEmployeeId) && (await detail().textContent()).includes(receipt.requesterEmployeeId) && (await detail().textContent()).includes('Recorded first cancellation'), 'recorded-actors-reason-and-empty-evidence')
       if (result.Case === 'StaffIsolation') check((await api('GET', '/api/v1/ordering/tables/cancel-bill/' + receipt.command.commandRequestId))?.status === 404, 'branch-history-does-not-expand-private-command-recovery')
       await detail().getByRole('button', { name: 'ปิดรายละเอียดบิลยกเลิก', exact: true }).click(); check(await detail().count() === 0, 'explicit-detail-close')
     }

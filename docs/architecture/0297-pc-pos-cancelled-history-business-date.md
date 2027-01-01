@@ -17,6 +17,11 @@ Bangkok day, detach/freeze the resolved criteria and never use browser time for
 Today. More sends that concrete day, not the original Today sentinel. Clock crossing
 midnight cannot change the continuation; explicit refresh re-resolves Today. Invalid,
 empty, changed or repeated continuations preserve earlier rows and require refresh.
+If the client times out or loses the connection, the cashier can explicitly
+[retry the interrupted read](0330-pc-pos-transaction-history-read-recovery.md)
+with the same opaque cursor and concrete date. A failed attempt does not
+consume the cursor. The original observation, selected detail and unsaved
+edits remain in place. HTTP errors still require refresh for pagination.
 UI defaults to Today, shows the applied day/time zone, applies edited filters only
 on search and clears to Today. Existing root/owner/abort/late-detail guards remain.
 

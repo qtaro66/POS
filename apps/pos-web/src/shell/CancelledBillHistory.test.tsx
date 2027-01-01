@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import { createOrderingClient } from '../api/orderingClient.ts'
-import { normalizeCancelledBillCriteria, parseCancelledBillDetail, parseCancelledBillPage } from '../api/cancelledBillHistoryContracts.ts'
+import { CancelledHistoryReadInterrupted, normalizeCancelledBillCriteria, parseCancelledBillDetail, parseCancelledBillPage } from '../api/cancelledBillHistoryContracts.ts'
 import { CancelledBillHistory } from './CancelledBillHistory.tsx'
 
 const identity = { serviceOrigin: 'https://branch.test', branchId: 'BRANCH', deviceId: 'VIEWER-DEVICE', employeeId: 'VIEWER', deviceCredential: 'v1.device', employeeSessionToken: 'v1.session' }
@@ -264,4 +264,34 @@ it('clears obsolete filter errors on edit and restores all dates after refreshin
   expect(mode.value).toBe('All')
   expect(h.calls).toHaveLength(3)
   expect(h.calls[2].url.searchParams.has('businessDate')).toBe(false)
+})
+
+it('distinguishes lost reads from HTTP, protocol and caller cancellation failures', async () => {
+  const signal = new AbortController()
+  signal.abort()
+  const lost = createOrderingClient(identity, { fetch: async () => { throw new TypeError('offline') } })
+  await expect(lost.cancelledBills()).rejects.toBeInstanceOf(CancelledHistoryReadInterrupted)
+  await expect(lost.cancelledBillDetail(id())).rejects.toBeInstanceOf(CancelledHistoryReadInterrupted)
+  await expect(lost.cancelledBills({}, undefined, signal.signal)).rejects.toThrow('history unavailable')
+  await expect(lost.cancelledBillDetail(id(), signal.signal)).rejects.toThrow('detail unavailable')
+  for (const response of [() => json({}, 503), () => new Response('invalid', { headers: { 'Content-Type': 'application/json' } })]) {
+    const bad = createOrderingClient(identity, { fetch: async () => response() })
+    await expect(bad.cancelledBills()).rejects.toThrow('history unavailable')
+    await expect(bad.cancelledBillDetail(id())).rejects.toThrow('detail unavailable')
+  }
+})
+
+it('keeps a server rejection blocked even when the next attempt could succeed', async () => {
+  const h = harness()
+  h.state.pages = true
+  render(<CancelledBillHistory port={h.client} scopeKey="server" />)
+  const next = await screen.findByRole('button', { name: 'อ่านบิลยกเลิกหน้าถัดไป' }) as HTMLButtonElement
+  h.state.mode = '503'
+  fireEvent.click(next)
+  await screen.findByText('อ่านหน้าถัดไปไม่ได้ คงผลเดิมไว้ กรุณาอ่านประวัติใหม่')
+  expect(next.disabled).toBe(true)
+  h.state.mode = 'ok'
+  fireEvent.click(next)
+  expect(h.calls).toHaveLength(2)
+  expect(screen.getAllByRole('button', { name: /^ดูบิลยกเลิก / })).toHaveLength(20)
 })
