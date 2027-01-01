@@ -204,6 +204,16 @@ async function run(dist, caseName) {
       await detail().getByRole('heading', { name: oldest.sale.ReceiptNumber, exact: true }).waitFor()
       await detail().getByRole('region', { name: 'รายการสินค้าจากใบคิดเงินเดิม', exact: true }).waitFor()
       check(!(await detail().innerText()).includes('CURRENT-MENU-NAME'), 'second-page detail does not reprice current master data')
+      if (caseName === 'Paging') {
+        stage('return-to-receipt')
+        const beforeNavigation = reads
+        await require('./history-navigation-checks.cjs').checkHistoryNavigation({
+          page, list: list(), detail: detail(), row: rows().last().getByRole('button'),
+          closeName: 'กลับไปรายการเงินสด', check,
+        })
+        equal(reads, beforeNavigation, 'navigation does not reload the search')
+        await expectRows(data, 'all pages retained after return')
+      }
       if (caseName === 'Filters') {
         stage('filtered-paging')
         await history().getByRole('combobox', { name: /^ช่องทางชำระ/ }).selectOption('Cash')

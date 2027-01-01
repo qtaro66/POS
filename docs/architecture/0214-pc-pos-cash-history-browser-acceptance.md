@@ -5,6 +5,24 @@ against the existing loopback Branch fixture. It covers the implemented D18.8
 and D01.4 read-only cash slice; it does not declare all transaction sources,
 authorized reprint or physical receipt requirements complete.
 
+## D18.8 list and detail navigation
+
+Cash receipts and cancelled bills each own a search and a selected row.
+Above 46rem of available workspace width the list and detail scroll separately.
+At 46rem or less the detail follows the list. Selecting a row marks its button
+as pressed and focuses the detail heading immediately, including while the
+read is pending. A response arriving later must leave keyboard focus alone.
+
+Use the return button in the cash detail or the close button in the cancelled
+bill detail to focus the originating row. Closing clears that selection and
+cancels the pending detail read. A late response cannot reopen the panel.
+The loaded pages, applied criteria, continuation and any unsubmitted filter
+edits stay in place. A fresh search starts a new result set with no selection.
+These controls only navigate existing evidence and issue no business commands.
+
+See the [paging acceptance steps](../testing/cash-history-paging-acceptance.md)
+for the two browser fixtures that exercise this interaction.
+
 ## Isolated fixture boundary
 
 POS_BROWSER_HISTORY_FIXTURE=1 selects an explicit mode in the non-publishable

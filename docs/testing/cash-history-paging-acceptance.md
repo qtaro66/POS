@@ -27,6 +27,26 @@ original seven-case plan uses its existing report protocol. Both reports and the
 full gate must identify the same final commit. Dirty/subset iterations do not
 replace final acceptance. Together the two plans contain14 browser cases.
 
+## Returning to a row on page two
+
+The Paging case in CashHistoryPaging and the corresponding case in
+CancelledBillHistory share a keyboard and layout check. Run the cancelled
+bill suite sequentially with the cash suites on the same clean commit.
+
+```powershell
+pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeCancelledBillHistory.ps1 `
+  -ReportPath .handoff/<branch-slug>--<branch-id>/edge-cancelled-history.json
+```
+
+After loading page two, select the last row in the scrolled list. Expect
+side-by-side panels, a pressed row and focus on the visible detail heading.
+Press Enter on the return or close button. Focus must land on the same visible
+row, now unpressed. At 620 by 800 pixels, reopen with Enter and repeat. Check
+that the detail follows the list and the list fits horizontally. Neither trip
+may reload the list or write business data. All 25 receipts or 12 cancellations
+must remain available. The subsequent explicit cancellation refresh can then
+show the newer record excluded from the original pages.
+
 ## What the larger fixture establishes
 
 The25 synthetic captures are deliberately on one past Bangkok day. The browser

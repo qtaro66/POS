@@ -167,3 +167,41 @@ it('rejects a cursor cycle before rendering its rows and keeps the selected canc
   await screen.findByRole('button', { name: 'ดูบิลยกเลิก ' + id(61) })
   expect(read.mock.calls.map(call => call[1])).toEqual([undefined, 'A', 'B', undefined, 'B'])
 })
+
+it('returns to the exact cancelled bill on page two without reloading or applying draft filters', async () => {
+  const h = harness()
+  h.state.pages = true
+  render(<CancelledBillHistory port={h.client} scopeKey="navigation" />)
+  fireEvent.click(await screen.findByRole('button', { name: 'อ่านบิลยกเลิกหน้าถัดไป' }))
+  const row = await screen.findByRole('button', { name: 'ดูบิลยกเลิก ' + id(21) })
+  fireEvent.change(screen.getByLabelText('รหัสโต๊ะตอนยกเลิก'), { target: { value: 'UNAPPLIED' } })
+  fireEvent.click(row)
+  await screen.findByText('Recorded item')
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'หลักฐานตอนยกเลิกบิล' }))
+  expect(row.getAttribute('aria-pressed')).toBe('true')
+  fireEvent.click(screen.getByRole('button', { name: 'ปิดรายละเอียดบิลยกเลิก' }))
+  expect(document.activeElement).toBe(row)
+  expect(row.getAttribute('aria-pressed')).toBe('false')
+  expect(screen.getByDisplayValue('UNAPPLIED')).toBeTruthy()
+  expect(h.calls.filter(call => call.url.pathname.endsWith('/cancelled-bills'))).toHaveLength(2)
+})
+
+it('restores focus after closing a failed cancellation and forgets the selection on refresh', async () => {
+  const h = harness()
+  h.state.mode = 'wrongDetail'
+  render(<CancelledBillHistory port={h.client} scopeKey="failed-navigation" />)
+  const row = await screen.findByRole('button', { name: 'ดูบิลยกเลิก ' + id() })
+  fireEvent.click(row)
+  await screen.findByText(/อ่านหลักฐานบิลยกเลิกไม่ได้/)
+  fireEvent.click(screen.getByRole('button', { name: 'ปิดรายละเอียดบิลยกเลิก' }))
+  expect(document.activeElement).toBe(row)
+  h.state.mode = 'ok'
+  fireEvent.click(row)
+  await screen.findByText('Recorded item')
+  const refresh = screen.getByRole('button', { name: 'อ่านประวัติบิลยกเลิกใหม่' })
+  refresh.focus()
+  fireEvent.click(refresh)
+  const newRow = await screen.findByRole('button', { name: 'ดูบิลยกเลิก ' + id() })
+  expect(newRow.getAttribute('aria-pressed')).toBe('false')
+  expect(document.activeElement).toBe(refresh)
+})
