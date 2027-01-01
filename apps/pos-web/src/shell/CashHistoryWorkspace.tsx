@@ -1,3 +1,4 @@
+import { HistoryBillNavigation } from './HistoryBillNavigation.tsx'
 import { HistorySections } from './HistorySections.tsx'
 import { useHistoryNavigation } from './useHistoryNavigation.ts'
 import { historyRead } from './historyRead.ts'
@@ -109,7 +110,7 @@ function Results({ port, query, target, report }: { port: Port; query: CashHisto
     owner: typeof read; page: CashHistoryPage | null; consumed: ReadonlySet<string>
   } | null>(null)
   const [selected, setSelected] = useState<CashHistoryItem | null>(null)
-  const { origin, heading, open: openDetail, returnToRow } = useHistoryNavigation(!!target && !!selected)
+  const { origin, heading, open: openDetail, moveToBill, returnToRow } = useHistoryNavigation(!!target && !!selected)
   const [moreState, setMoreState] = useState({ loading: false, error: '' })
   const continuation = useRef<AbortController | null>(null)
   useEffect(() => {
@@ -165,7 +166,7 @@ function Results({ port, query, target, report }: { port: Port; query: CashHisto
         ] as const).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
       </section>
       {page.items.length === 0 ? <p>ไม่พบธุรกรรมตามตัวกรองนี้</p> : <ol className="cash-history-list">{page.items.map(item => <li key={item.requestId}>
-        <button ref={target ? origin : undefined} type="button" aria-pressed={selected?.requestId === item.requestId} onClick={event => { openDetail(event.currentTarget); setSelected(item) }}>
+        <button ref={selected === item ? origin : undefined} type="button" aria-pressed={selected?.requestId === item.requestId} onClick={event => { openDetail(event.currentTarget); setSelected(item) }}>
           <strong>{item.receiptNumber}</strong><span>เงินสด · ชำระสำเร็จ · {money(item.appliedAmount)} บาท</span>
           <span>{item.tableId ? `รหัสโต๊ะเดิม ${item.tableId}` : item.tableId === null ? 'ไม่มีรหัสโต๊ะเดิมที่บันทึกไว้' : 'ยังไม่ทราบรหัสโต๊ะเดิม'}</span>
           {item.orderBatchIds && <span>ชุดออเดอร์เดิม {item.orderBatchIds.join(', ') || 'ไม่มีรายการชุดออเดอร์'}</span>}
@@ -179,6 +180,7 @@ function Results({ port, query, target, report }: { port: Port; query: CashHisto
       <h3 tabIndex={-1} ref={heading}>รายละเอียดที่บันทึกไว้</h3>
       <button type="button" onClick={() => { setSelected(null); returnToRow() }}>กลับไปรายการเงินสด</button>
     </header>
+    <HistoryBillNavigation items={page.items} selected={selected} onSelect={item => { moveToBill(); setSelected(item) }} />
     <Detail item={selected} branchId={page.branchId} read={port.cashHistoryDetail} tableChangesRead={port.tableChangeHistory} tableChangesPrint={port.tableChangePrint} tableChangeCopiesRead={port.tableChangeCopies} tableChangeCopyAttemptsRead={port.tableChangeCopyAttempts} tableChangesAttempts={port.tableChangePrintAttempts} copiesRead={port.cashTransferCopies} copyAttemptsRead={port.cashTransferCopyAttempts} transferPrintRead={port.cashTransferPrint} transferAttemptsRead={port.cashTransferPrintAttempts} transferRead={port.cashTransfers} priceRead={port.cashPriceHistory} eventsRead={port.cashHistoryEvents} productionRead={port.cashHistoryProductionOrders} productionDetailRead={port.cashHistoryProductionOrderDetail} shiftRead={port.cashHistoryShiftContext} receiptRead={port.cashHistoryReceiptEvidence} previewRead={port.cashHistoryReceiptPreview} printRead={port.cashHistoryPrintEvidence} printAttemptsRead={port.cashHistoryPrintAttempts} reprintsRead={port.cashHistoryKitchenReprints} reprintAttemptsRead={port.cashHistoryKitchenReprintAttempts} />
   </section> : <p className="history-placeholder">เลือกรายการเพื่อดูรายละเอียดที่บันทึกไว้</p>}</div>
 }

@@ -1,4 +1,5 @@
 import { appendHistoryRows } from './historyContinuation.ts'
+import { HistoryBillNavigation } from './HistoryBillNavigation.tsx'
 import { HistorySections } from './HistorySections.tsx'
 import { useHistoryNavigation } from './useHistoryNavigation.ts'
 import { historyRead } from './historyRead.ts'
@@ -96,7 +97,7 @@ function Results({ port, criteria, target }: HistoryProps & { criteria: Cancelle
   const [failure, setFailure] = useState<'initial' | 'mismatch' | 'interrupted' | 'invalid' | null>(null)
   const [selected, setSelected] = useState<CancelBillReceipt | null>(null), [detail, setDetail] = useState<CancelledBillDetail | null>(null), [detailBusy, setDetailBusy] = useState(false), [detailError, setDetailError] = useState<'interrupted' | 'invalid' | null>(null)
   const alive = useRef(true), lock = useRef(false), listAbort = useRef<AbortController | null>(null), detailAbort = useRef<AbortController | null>(null), sequence = useRef(0), cursors = useRef(new Set<string>())
-  const { origin, heading, open: openDetail, returnToRow } = useHistoryNavigation(!!target && !!selected)
+  const { origin, heading, open: openDetail, moveToBill, returnToRow } = useHistoryNavigation(!!target && !!selected)
   const read = port.cancelledBills, readDetail = port.cancelledBillDetail
   const inspect = useCallback(async (item: CancelBillReceipt) => {
     detailAbort.current?.abort(); const abort = new AbortController(); detailAbort.current = abort; const current = ++sequence.current
@@ -162,7 +163,7 @@ function Results({ port, criteria, target }: HistoryProps & { criteria: Cancelle
     {busy && <p role="status">กำลังอ่านประวัติบิลยกเลิก</p>}
     {failure === 'mismatch' && <p role="alert">ยังยืนยันบิลที่ยกเลิกไม่ได้ กรุณาอ่านประวัติบิลยกเลิกใหม่</p>}
     {failure === 'initial' && <p role="alert">อ่านประวัติบิลยกเลิกไม่ได้ กรุณาอ่านใหม่</p>}
-    {page && <><p>เริ่มอ่านประวัติบิลยกเลิกเมื่อ <Time value={page.observedAt} /></p>{page.items.length === 0 ? <p>ไม่พบบิลยกเลิกตามเงื่อนไข</p> : <ol className="cancelled-history-list">{page.items.map(item => <li key={item.command.commandRequestId}><p>โต๊ะ {item.tableId} · รอบ {item.command.tableSessionId} · <Time value={item.committedAt} /></p><p>ผู้ทำรายการ {item.requesterEmployeeId} · ผู้อนุมัติ {item.approverEmployeeId} · รายการประวัติ {item.historicalLineCount}</p>{item.command.reason && <p>เหตุผล: {item.command.reason}</p>}<button ref={target ? origin : undefined} type="button" aria-pressed={selected?.command.commandRequestId === item.command.commandRequestId} onClick={event => { openDetail(event.currentTarget); void inspect(item) }}>ดูบิลยกเลิก {item.command.commandRequestId}</button></li>)}</ol>}
+    {page && <><p>เริ่มอ่านประวัติบิลยกเลิกเมื่อ <Time value={page.observedAt} /></p>{page.items.length === 0 ? <p>ไม่พบบิลยกเลิกตามเงื่อนไข</p> : <ol className="cancelled-history-list">{page.items.map(item => <li key={item.command.commandRequestId}><p>โต๊ะ {item.tableId} · รอบ {item.command.tableSessionId} · <Time value={item.committedAt} /></p><p>ผู้ทำรายการ {item.requesterEmployeeId} · ผู้อนุมัติ {item.approverEmployeeId} · รายการประวัติ {item.historicalLineCount}</p>{item.command.reason && <p>เหตุผล: {item.command.reason}</p>}<button ref={selected === item ? origin : undefined} type="button" aria-pressed={selected?.command.commandRequestId === item.command.commandRequestId} onClick={event => { openDetail(event.currentTarget); void inspect(item) }}>ดูบิลยกเลิก {item.command.commandRequestId}</button></li>)}</ol>}
       {failure === 'invalid' && <p role="alert">อ่านหน้าถัดไปไม่ได้ คงผลเดิมไว้ กรุณาอ่านประวัติใหม่</p>}
       {failure === 'interrupted' && <p role="alert">อ่านหน้าถัดไปไม่สำเร็จ คงผลเดิมไว้ กดอ่านบิลยกเลิกหน้าถัดไปเพื่อลองอีกครั้ง</p>}
       {page.nextCursor && <button type="button" disabled={busy || failure === 'invalid'} onClick={() => { void more() }}>อ่านบิลยกเลิกหน้าถัดไป</button>}
@@ -173,6 +174,7 @@ function Results({ port, criteria, target }: HistoryProps & { criteria: Cancelle
         <h3 ref={heading} tabIndex={-1}>หลักฐานตอนยกเลิกบิล</h3>
         <button type="button" onClick={closeDetail}>ปิดรายละเอียดบิลยกเลิก</button>
       </header>
+      {page && <HistoryBillNavigation items={page.items} selected={selected} onSelect={item => { moveToBill(); void inspect(item) }} />}
       <p>คำขอ {selected.command.commandRequestId}</p>
       {detailBusy && <p role="status">กำลังอ่านหลักฐานบิลยกเลิก</p>}
       {detailError === 'invalid' && <p role="alert">อ่านหลักฐานบิลยกเลิกไม่ได้ กรุณาค้นหาใหม่</p>}

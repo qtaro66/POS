@@ -462,3 +462,100 @@ it('omits the section index for a cancelled bill with only original lines availa
   expect(screen.queryByRole('navigation')).toBeNull()
   expect(h.calls).toHaveLength(2)
 })
+
+const cancelButton = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement
+function adjacentCancelledPort() {
+  const h = harness()
+  h.state.pages = true
+  return { cancelledBills: vi.fn(h.client.cancelledBills), cancelledBillDetail: vi.fn(h.client.cancelledBillDetail) }
+}
+
+it('browses only the loaded cancelled bills in Branch order and returns to the new selection', async () => {
+  const port = adjacentCancelledPort()
+  render(<CancelledBillHistory port={port} scopeKey="browse" />)
+  const first = await screen.findByRole('button', { name: 'ดูบิลยกเลิก ' + id(1) })
+  const second = cancelButton('ดูบิลยกเลิก ' + id(2))
+  fireEvent.click(first)
+  await screen.findByText('เหตุผลที่บันทึก: Recorded reason 1')
+  expect(cancelButton('บิลก่อนหน้า').disabled).toBe(true)
+  fireEvent.click(cancelButton('บิลก่อนหน้า'))
+  fireEvent.change(screen.getByLabelText('รหัสโต๊ะตอนยกเลิก'), { target: { value: 'DRAFT' } })
+  fireEvent.click(cancelButton('บิลถัดไป'))
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'หลักฐานตอนยกเลิกบิล' }))
+  expect(screen.getByText('บิลที่ 2 จาก 20 ที่โหลดแล้ว')).toBeTruthy()
+  await screen.findByText('เหตุผลที่บันทึก: Recorded reason 2')
+  expect(first.getAttribute('aria-pressed')).toBe('false')
+  expect(second.getAttribute('aria-pressed')).toBe('true')
+  fireEvent.click(cancelButton('ปิดรายละเอียดบิลยกเลิก'))
+  expect(document.activeElement).toBe(second)
+  expect(screen.getByDisplayValue('DRAFT')).toBeTruthy()
+  expect(port.cancelledBills).toHaveBeenCalledOnce()
+  expect(port.cancelledBillDetail.mock.calls.map(([key]) => key)).toEqual([id(1), id(2)])
+})
+
+it('preserves the selected cancellation across an explicit page append then moves both ways', async () => {
+  const port = adjacentCancelledPort()
+  render(<CancelledBillHistory port={port} scopeKey="browse" />)
+  fireEvent.click(await screen.findByRole('button', { name: 'ดูบิลยกเลิก ' + id(20) }))
+  const original = await screen.findByText('เหตุผลที่บันทึก: Recorded reason 20')
+  expect(cancelButton('บิลถัดไป').disabled).toBe(true)
+  fireEvent.click(cancelButton('บิลถัดไป'))
+  expect(port.cancelledBills).toHaveBeenCalledOnce()
+  fireEvent.click(cancelButton('อ่านบิลยกเลิกหน้าถัดไป'))
+  await screen.findByText('บิลที่ 20 จาก 21 ที่โหลดแล้ว')
+  expect(screen.getByText('เหตุผลที่บันทึก: Recorded reason 20')).toBe(original)
+  fireEvent.click(cancelButton('บิลถัดไป'))
+  await screen.findByText('เหตุผลที่บันทึก: Recorded reason 21')
+  expect(cancelButton('บิลถัดไป').disabled).toBe(true)
+  fireEvent.click(cancelButton('บิลก่อนหน้า'))
+  await screen.findByText('เหตุผลที่บันทึก: Recorded reason 20')
+  expect(port.cancelledBills).toHaveBeenCalledTimes(2)
+  expect(port.cancelledBillDetail.mock.calls.map(([key]) => key)).toEqual([id(20), id(21), id(20)])
+})
+
+it.each(['return', 'close', 'search'])('discards the prior cancellation response on %s during an adjacent read', async action => {
+  const port = adjacentCancelledPort()
+  type Result = Awaited<ReturnType<typeof port.cancelledBillDetail>>
+  let finish!: (result: Result) => void
+  const pending = new Promise<Result>(resolve => { finish = resolve })
+  port.cancelledBillDetail.mockResolvedValueOnce(parseCancelledBillDetail(detail(1), scope, id(1))).mockReturnValueOnce(pending)
+  render(<CancelledBillHistory port={port} scopeKey="browse" />)
+  fireEvent.click(await screen.findByRole('button', { name: 'ดูบิลยกเลิก ' + id(1) }))
+  await screen.findByText('เหตุผลที่บันทึก: Recorded reason 1')
+  fireEvent.click(cancelButton('บิลถัดไป'))
+  expect(screen.queryByText('เหตุผลที่บันทึก: Recorded reason 1')).toBeNull()
+  const signal = port.cancelledBillDetail.mock.calls[1][1]!
+  fireEvent.click(cancelButton(action === 'return' ? 'บิลก่อนหน้า' : action === 'close' ? 'ปิดรายละเอียดบิลยกเลิก' : 'อ่านประวัติบิลยกเลิกใหม่'))
+  expect(signal.aborted).toBe(true)
+  const getter = vi.fn(() => 'BRANCH')
+  await act(async () => finish({ ...parseCancelledBillDetail(detail(2), scope, id(2)), get branchId() { return getter() } }))
+  expect(getter).not.toHaveBeenCalled()
+  expect(screen.queryByText('เหตุผลที่บันทึก: Recorded reason 2')).toBeNull()
+  if (action === 'return') await screen.findByText('เหตุผลที่บันทึก: Recorded reason 1')
+  else expect(screen.queryByText('บิลถัดไป')).toBeNull()
+})
+
+it('withholds the wrong cancellation when browsing and allows moving back', async () => {
+  const port = adjacentCancelledPort()
+  port.cancelledBillDetail.mockResolvedValueOnce(parseCancelledBillDetail(detail(1), scope, id(1)))
+    .mockResolvedValueOnce(parseCancelledBillDetail(detail(3), scope, id(3)))
+  render(<CancelledBillHistory port={port} scopeKey="browse" />)
+  fireEvent.click(await screen.findByRole('button', { name: 'ดูบิลยกเลิก ' + id(1) }))
+  await screen.findByText('Recorded item')
+  fireEvent.click(cancelButton('บิลถัดไป'))
+  await screen.findByText('อ่านหลักฐานบิลยกเลิกไม่ได้ กรุณาค้นหาใหม่')
+  expect(screen.queryByText('Recorded item')).toBeNull()
+  fireEvent.click(cancelButton('บิลก่อนหน้า'))
+  await screen.findByText('เหตุผลที่บันทึก: Recorded reason 1')
+  expect(port.cancelledBills).toHaveBeenCalledOnce()
+})
+
+it('omits adjacent actions for a single linked cancellation and returns focus to its row', async () => {
+  const { port, target } = linkedCancellation()
+  render(<CancelledBillHistory port={port} scopeKey="browse" target={target} />)
+  await screen.findByText('Recorded item')
+  expect(screen.queryByText('บิลก่อนหน้า')).toBeNull()
+  expect(screen.queryByText('บิลถัดไป')).toBeNull()
+  fireEvent.click(cancelButton('ปิดรายละเอียดบิลยกเลิก'))
+  expect(document.activeElement).toBe(cancelButton('ดูบิลยกเลิก ' + id()))
+})

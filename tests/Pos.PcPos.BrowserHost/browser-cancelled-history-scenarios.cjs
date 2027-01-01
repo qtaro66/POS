@@ -97,7 +97,7 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
       await inspect(receipt.command.commandRequestId)
       await require('./history-navigation-checks.cjs').checkHistoryNavigation({
         page, list: panel().getByRole('region', { name: 'รายการบิลยกเลิก', exact: true }), detail: detail(),
-        row: rowButtons().last(), closeName: 'ปิดรายละเอียดบิลยกเลิก', check,
+        row: rowButtons().last(), closeName: 'ปิดรายละเอียดบิลยกเลิก', firstPageSize: 10, check,
       })
       result.Phase = 'restore-cancellation-filters'
       await inspect(receipt.command.commandRequestId)

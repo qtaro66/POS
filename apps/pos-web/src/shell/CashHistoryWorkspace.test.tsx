@@ -435,3 +435,102 @@ it('keeps a focused jump visible as earlier evidence loads and stops following a
     vi.unstubAllGlobals()
   }
 })
+
+const adjacentCash = [cashItem(), cashItem({ requestId: 'CASH-2', receiptNumber: 'TEST-002' }), cashItem({ requestId: 'CASH-3', receiptNumber: 'TEST-003' })]
+const cashButton = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement
+function adjacentCashPort() {
+  const port = ports()
+  port.cashHistory.mockResolvedValue(ok(cashPage(adjacentCash.slice(0, 2), 'PAGE2')))
+  port.cashHistoryDetail.mockImplementation(async requestId => ok(cashDetail(adjacentCash.find(row => row.requestId === requestId)!)))
+  return port
+}
+
+it('moves through loaded receipts only and returns to the newly selected row with the draft intact', async () => {
+  const port = adjacentCashPort()
+  render(<CashHistoryWorkspace port={port} scopeKey="adjacent" />)
+  const rows = await screen.findAllByRole('button', { name: /TEST-00/ })
+  fireEvent.click(rows[0])
+  await screen.findByRole('heading', { name: 'TEST-001' })
+  expect(cashButton('บิลก่อนหน้า').disabled).toBe(true)
+  fireEvent.click(cashButton('บิลก่อนหน้า'))
+  fireEvent.change(screen.getByLabelText('เลขใบเสร็จ'), { target: { value: 'DRAFT' } })
+  fireEvent.click(cashButton('งานผลิต'))
+  fireEvent.click(cashButton('บิลถัดไป'))
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'รายละเอียดที่บันทึกไว้' }))
+  expect(screen.getByText('บิลที่ 2 จาก 2 ที่โหลดแล้ว')).toBeTruthy()
+  await screen.findByRole('heading', { name: 'TEST-002' })
+  expect(screen.queryByRole('button', { name: /กลับไปเลือกหัวข้อ/ })).toBeNull()
+  expect(cashButton('บิลถัดไป').disabled).toBe(true)
+  fireEvent.click(cashButton('บิลถัดไป'))
+  expect(rows[1].getAttribute('aria-pressed')).toBe('true')
+  fireEvent.click(cashButton('กลับไปรายการเงินสด'))
+  expect(document.activeElement).toBe(rows[1])
+  expect(screen.getByDisplayValue('DRAFT')).toBeTruthy()
+  expect(port.cashHistoryDetail.mock.calls.map(([id]) => id)).toEqual(['CASH-1', 'CASH-2'])
+  expect(port.cashHistory).toHaveBeenCalledOnce()
+})
+
+it('extends receipt navigation only after accepting a continuation and keeps the current detail mounted', async () => {
+  const port = adjacentCashPort()
+  port.cashHistory.mockResolvedValueOnce(ok(cashPage(adjacentCash.slice(0, 2), 'PAGE2')))
+    .mockResolvedValueOnce(ok(cashPage([adjacentCash[1]]))).mockResolvedValueOnce(ok(cashPage([adjacentCash[2]])))
+  render(<CashHistoryWorkspace port={port} scopeKey="adjacent" />)
+  fireEvent.click(await screen.findByRole('button', { name: /TEST-002/ }))
+  const original = await screen.findByRole('heading', { name: 'TEST-002' })
+  fireEvent.click(cashButton('อ่านธุรกรรมเพิ่มเติม'))
+  await screen.findByText('ยังอ่านหน้าถัดไปไม่ได้ กรุณาค้นหาใหม่')
+  expect(cashButton('บิลถัดไป').disabled).toBe(true)
+  fireEvent.click(cashButton('อ่านธุรกรรมเพิ่มเติม'))
+  await screen.findByText('บิลที่ 2 จาก 3 ที่โหลดแล้ว')
+  expect(screen.getByRole('heading', { name: 'TEST-002' })).toBe(original)
+  expect(port.cashHistoryDetail).toHaveBeenCalledOnce()
+  fireEvent.click(cashButton('บิลถัดไป'))
+  await screen.findByRole('heading', { name: 'TEST-003' })
+  fireEvent.click(cashButton('บิลก่อนหน้า'))
+  await screen.findByRole('heading', { name: 'TEST-002' })
+  expect(port.cashHistory).toHaveBeenCalledTimes(3)
+  expect(port.cashHistoryDetail.mock.calls.map(([id]) => id)).toEqual(['CASH-2', 'CASH-3', 'CASH-2'])
+})
+
+it.each(['return', 'close', 'search'])('discards late adjacent cash detail on %s', async action => {
+  const port = adjacentCashPort()
+  let finish!: (value: QueryResult<CashHistoryDetail>) => void
+  port.cashHistoryDetail.mockResolvedValueOnce(ok(cashDetail())).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  render(<CashHistoryWorkspace port={port} scopeKey="adjacent" />)
+  fireEvent.click(await screen.findByRole('button', { name: /TEST-001/ }))
+  await screen.findByRole('heading', { name: 'TEST-001' })
+  fireEvent.click(cashButton('บิลถัดไป'))
+  expect(screen.queryByRole('heading', { name: 'TEST-001' })).toBeNull()
+  const signal = port.cashHistoryDetail.mock.calls[1][1]!
+  fireEvent.click(cashButton(action === 'return' ? 'บิลก่อนหน้า' : action === 'close' ? 'กลับไปรายการเงินสด' : 'อ่านประวัติใหม่'))
+  expect(signal.aborted).toBe(true)
+  const getter = vi.fn(() => cashDetail(adjacentCash[1]))
+  await act(async () => finish({ kind: 'ok', get value() { return getter() } }))
+  expect(getter).not.toHaveBeenCalled()
+  expect(screen.queryByRole('heading', { name: 'TEST-002' })).toBeNull()
+  if (action === 'return') expect(screen.getByRole('heading', { name: 'TEST-001' })).toBeTruthy()
+  else expect(screen.queryByText('บิลถัดไป')).toBeNull()
+})
+
+it('permits returning to the previous receipt after a mismatched detail without showing the wrong bill', async () => {
+  const port = adjacentCashPort()
+  port.cashHistoryDetail.mockResolvedValueOnce(ok(cashDetail())).mockResolvedValueOnce(ok(cashDetail(adjacentCash[2])))
+  render(<CashHistoryWorkspace port={port} scopeKey="adjacent" />)
+  fireEvent.click(await screen.findByRole('button', { name: /TEST-001/ }))
+  await screen.findByRole('heading', { name: 'TEST-001' })
+  fireEvent.click(cashButton('บิลถัดไป'))
+  await screen.findByText('ยังอ่านรายละเอียดนี้ไม่ได้ กรุณาค้นหาใหม่')
+  expect(screen.queryByRole('heading', { name: /TEST-/ })).toBeNull()
+  fireEvent.click(cashButton('บิลก่อนหน้า'))
+  await screen.findByRole('heading', { name: 'TEST-001' })
+  expect(port.cashHistory).toHaveBeenCalledOnce()
+})
+
+it('offers no adjacent actions on a single linked receipt', async () => {
+  render(<CashHistoryWorkspace port={ports()} scopeKey="one" target={link} />)
+  await screen.findByRole('heading', { name: link.receipt })
+  expect(screen.queryByText('บิลก่อนหน้า')).toBeNull()
+  expect(screen.queryByText('บิลถัดไป')).toBeNull()
+  fireEvent.click(cashButton('กลับไปรายการเงินสด'))
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: /TEST-001/ }))
+})
