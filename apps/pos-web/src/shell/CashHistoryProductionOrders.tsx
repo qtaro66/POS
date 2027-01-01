@@ -1,3 +1,4 @@
+import { appendHistoryRows } from './historyContinuation.ts'
 import { historyRead } from './historyRead.ts'
 import { CashHistoryPrintEvidence } from './CashHistoryPrintEvidence.tsx'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
@@ -36,6 +37,7 @@ function Results({ read, detailRead, branchId, requestId, tableSessionId, query,
   const [selected, setSelected] = useState<{ owner: Read; item: CashHistoryProductionItem } | null>(null)
   const [moreState, setMoreState] = useState<{ owner: Read; loading: boolean; error: string } | null>(null)
   const continuation = useRef<AbortController | null>(null)
+  const seen = useRef(new Set<string>())
   const moreLoading = moreState !== null && moreState.owner === read && moreState.loading
   useEffect(() => {
     const abort = new AbortController()
@@ -43,6 +45,7 @@ function Results({ read, detailRead, branchId, requestId, tableSessionId, query,
       if (abort.signal.aborted) return
       let page: CashHistoryProductionPage | null = null
       try { if (result.kind === 'ok') page = parseCashHistoryProductionPage(result.value, branchId, requestId, query, tableSessionId) } catch { /* Invalid source remains unavailable. */ }
+      seen.current.clear()
       setState({ owner: read, page })
     }).catch(() => { if (!abort.signal.aborted) setState({ owner: read, page: null }) })
     return () => { abort.abort(); continuation.current?.abort() }
@@ -57,8 +60,9 @@ function Results({ read, detailRead, branchId, requestId, tableSessionId, query,
       if (abort.signal.aborted) return
       if (result.kind !== 'ok') throw new Error('Unavailable')
       const next = parseCashHistoryProductionPage(result.value, branchId, requestId, query, tableSessionId)
-      if (next.nextCursor === cursor || next.items.some(i => page.items.some(old => old.snapshotId === i.snapshotId))) throw new Error('Invalid continuation')
-      setState({ owner: read, page: { ...next, items: [...page.items, ...next.items] } })
+      const items = appendHistoryRows(page, next, seen.current, item => item.snapshotId)
+      seen.current.add(cursor)
+      setState({ owner: read, page: { ...next, items } })
     } catch { if (!abort.signal.aborted) setMoreState({ owner: read, loading: false, error: 'ยังอ่านงานผลิตเดิมเพิ่มเติมไม่ได้ กรุณาอ่านใหม่' }) }
     finally { if (!abort.signal.aborted) setMoreState(old => old?.owner === read ? { ...old, loading: false } : old) }
   }

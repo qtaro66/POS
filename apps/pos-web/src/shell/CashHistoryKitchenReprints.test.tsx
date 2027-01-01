@@ -144,3 +144,42 @@ it.each(['copies', 'attempts'])('retires incomplete kitchen %s on timeout until 
     expect(vi.getTimerCount()).toBe(0)
   } finally { vi.useRealTimers() }
 })
+
+it.each(['cycle', 'empty'])('hides an inconsistent kitchen copy list after a %s until explicit refresh', async fault => {
+  const read = reader().mockResolvedValueOnce(ok(copyPage([copyEntry(3)], 'A')))
+    .mockResolvedValueOnce(ok(copyPage([copyEntry(2)], 'B')))
+    .mockResolvedValueOnce(ok(fault === 'cycle' ? copyPage([copyEntry(1)], 'A') : copyPage([])))
+    .mockResolvedValueOnce(ok(copyPage([copyEntry(3)], 'B')))
+    .mockResolvedValueOnce(ok(copyPage([copyEntry(2)], 'A')))
+  render(<CashHistoryKitchenReprints {...props} read={read} />)
+  const more = async () => userEvent.click(await panel().findByRole('button', { name: 'อ่านสำเนาครัวเพิ่มเติม' }))
+  await more()
+  await more()
+  await panel().findByRole('alert')
+  expect(panel().queryByText(/ผู้ขอ requester/)).toBeNull()
+  expect(read).toHaveBeenCalledTimes(3)
+  await userEvent.click(panel().getByRole('button', { name: 'อ่านประวัติสำเนาครัวใหม่' }))
+  await more()
+  await waitFor(() => expect(panel().getAllByRole('button', { name: 'ดูครั้งที่พยายามส่งสำเนานี้' })).toHaveLength(2))
+  expect(panel().queryByRole('alert')).toBeNull()
+})
+
+it.each(['cycle', 'empty'])('isolates a %s in kitchen copy attempts from the parent copy list', async fault => {
+  const attempt = (n: number, cursor: string | null) => ({
+    ...copyAttempts(copyEntry(), cursor), items: [{ ...copyAttempts().items[0], printAttemptId: 'att-' + n, attemptNumber: n }],
+  })
+  const read = reader(), attempts = attemptsReader().mockResolvedValueOnce(ok(attempt(3, 'A')))
+    .mockResolvedValueOnce(ok(attempt(2, 'B')))
+    .mockResolvedValueOnce(ok(fault === 'cycle' ? attempt(1, 'A') : { ...copyAttempts(), items: [] }))
+  render(<CashHistoryKitchenReprints {...props} read={read} attemptsRead={attempts} />)
+  await userEvent.click(await panel().findByRole('button', { name: 'ดูครั้งที่พยายามส่งสำเนานี้' }))
+  const more = async () => userEvent.click(await attemptPanel().findByRole('button', { name: 'อ่านครั้งที่พยายามส่งสำเนาเพิ่มเติม' }))
+  await more()
+  await attemptPanel().findByText(/ครั้งที่ 2/)
+  await more()
+  await attemptPanel().findByRole('alert')
+  expect(attemptPanel().queryByText(/ครั้งที่ 1/)).toBeNull()
+  expect(panel().getByText(/ผู้ขอ requester/)).toBeTruthy()
+  expect(attempts).toHaveBeenCalledTimes(3)
+  expect(read).toHaveBeenCalledOnce()
+})

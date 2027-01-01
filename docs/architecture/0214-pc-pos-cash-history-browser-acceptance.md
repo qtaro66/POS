@@ -30,6 +30,25 @@ changes. A successful simulated receipt and a failed result remain distinct from
 original kitchen print evidence. More than twenty attempts exercise actual
 continuation instead of fabricating a future multi-job source.
 
+## Continuation integrity
+
+The PrintPaging fixture retains 22 actual attempt records. After the first
+20 rows, the browser test splits the remaining two records into two reads.
+It returns the earlier cursor on the third page, then injects an empty
+continuation on explicit retry. Both responses must leave exactly the same
+21 accepted rows visible. A final explicit read recovers the last attempt,
+clears the error and ends the list. No automatic read or print command is
+allowed. The extra page boundary and faults are local browser test inputs.
+
+PC POS checks each traversal independently across production snapshots,
+original print attempts, kitchen copies, copy attempts, price actions, bill
+transfers and table changes. The table-change panel is shared with cancelled
+bills. No continuation may be empty, repeat a record or point to a consumed
+cursor. Production and original print views retain previous rows for manual
+read retry. Kitchen copy views hide inconsistent results until refresh.
+Prices and movements keep their accepted rows and require refresh. Refresh
+resets the cursor history. The Branch contract and permissions are unchanged.
+
 ## Receipt simulation filter checks
 
 Filters selects each outcome on the original business date. The failed and

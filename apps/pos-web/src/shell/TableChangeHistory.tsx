@@ -1,3 +1,4 @@
+import { appendHistoryRows } from './historyContinuation.ts'
 import { historyRead } from './historyRead.ts'
 import { TableChangePrint } from './TableChangePrint.tsx'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -21,8 +22,10 @@ function Source({ subject, read, print, attempts, copies, copyAttempts }: Source
     try {
       const result = await historyRead(abort.signal, signal => read(subject, { cursor }, signal)); if (!alive.current || abort.signal.aborted) return
       if (result.kind !== 'ok') throw new Error(); const next = parseTableChangeHistory(result.value, subject, { cursor }), prior = page.items.at(-1), first = next.items[0]
-      if (seen.current.has(cursor) || next.nextCursor === cursor || next.boundaryVersion !== page.boundaryVersion || next.items.some(item => page.items.some(old => old.requestId === item.requestId || old.transferEventId === item.transferEventId)) || prior && first && (first.tableVersion >= prior.tableVersion || first.destinationTableId !== prior.sourceTableId)) throw new Error()
-      seen.current.add(cursor); setState({ owner: read, page: { ...next, items: [...page.items, ...next.items] }, error: false })
+      if (next.boundaryVersion !== page.boundaryVersion ||
+        (prior && first && (first.tableVersion >= prior.tableVersion || first.destinationTableId !== prior.sourceTableId))) throw new Error('Invalid continuation')
+      const items = appendHistoryRows(page, next, seen.current, item => item.requestId, item => item.transferEventId)
+      seen.current.add(cursor); setState({ owner: read, page: { ...next, items }, error: false })
     } catch { if (!abort.signal.aborted) setState(old => old?.owner === read ? { ...old, error: true } : old) }
     finally { if (continuation.current === abort) lock.current = false; if (!abort.signal.aborted) setBusy(false) }
   }

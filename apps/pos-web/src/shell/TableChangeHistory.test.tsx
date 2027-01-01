@@ -22,6 +22,7 @@ function harness(s = subject()) {
     const url = new URL(String(input)); calls.push({ url, init: init! }); if (state.failure === 'http') return json({}, 503)
     const v = page(s); if (state.failure === 'protocol') v.branchId = 'OTHER'; if (state.empty) v.items = []
     if (state.pages) { v.items = url.searchParams.has('cursor') ? [item(state.duplicate ? 1 : 11)] : Array.from({ length: 10 }, (_, i) => item(i + 1)); v.nextCursor = url.searchParams.has('cursor') ? null : 'NEXT' }
+    if (state.empty && url.searchParams.has('cursor')) v.items = []
     if (state.boundary && url.searchParams.has('cursor')) v.boundaryVersion++
     return json(v)
   } }); return { client, calls, state }
@@ -62,9 +63,9 @@ it('distinguishes a valid empty history from an empty original snapshot', async 
 it.each(['http', 'protocol'])('fails closed for %s and refreshes explicitly', async failure => {
   const s = subject(), { client, state } = harness(s); state.failure = failure; render(<TableChangeHistory {...s} read={client.tableChangeHistory} />); await screen.findByRole('alert'); expect(screen.queryByText(/RECORDED-E/)).toBeNull(); state.failure = ''; fireEvent.click(screen.getByRole('button', { name: 'อ่านประวัติเปลี่ยนโต๊ะใหม่' })); await screen.findByText(/RECORDED-E/)
 })
-it('preserves prior rows on duplicate continuation and traverses all pages after refresh', async () => {
-  const s = subject(), { client, state } = harness(s); state.pages = true; const { container } = render(<TableChangeHistory {...s} read={client.tableChangeHistory} />); await screen.findByRole('button', { name: 'อ่านประวัติเปลี่ยนโต๊ะเพิ่มเติม' }); state.duplicate = true; fireEvent.click(screen.getByRole('button', { name: 'อ่านประวัติเปลี่ยนโต๊ะเพิ่มเติม' })); await screen.findByRole('alert'); expect(container.querySelectorAll('.table-change-history-list > li')).toHaveLength(10)
-  state.duplicate = false; fireEvent.click(screen.getByRole('button', { name: 'อ่านประวัติเปลี่ยนโต๊ะใหม่' })); fireEvent.click(await screen.findByRole('button', { name: 'อ่านประวัติเปลี่ยนโต๊ะเพิ่มเติม' })); await waitFor(() => expect(container.querySelectorAll('.table-change-history-list > li')).toHaveLength(11))
+it.each(['duplicate', 'empty'])('preserves prior rows on %s continuation and traverses all pages after refresh', async mode => {
+  const s = subject(), { client, state } = harness(s); state.pages = true; const { container } = render(<TableChangeHistory {...s} read={client.tableChangeHistory} />); await screen.findByRole('button', { name: 'อ่านประวัติเปลี่ยนโต๊ะเพิ่มเติม' }); state.duplicate = mode === 'duplicate'; state.empty = mode === 'empty'; fireEvent.click(screen.getByRole('button', { name: 'อ่านประวัติเปลี่ยนโต๊ะเพิ่มเติม' })); await screen.findByRole('alert'); expect(container.querySelectorAll('.table-change-history-list > li')).toHaveLength(10)
+  state.duplicate = false; state.empty = false; fireEvent.click(screen.getByRole('button', { name: 'อ่านประวัติเปลี่ยนโต๊ะใหม่' })); fireEvent.click(await screen.findByRole('button', { name: 'อ่านประวัติเปลี่ยนโต๊ะเพิ่มเติม' })); await waitFor(() => expect(container.querySelectorAll('.table-change-history-list > li')).toHaveLength(11))
 })
 it('pins the server-proved cash boundary between pages and preserves rows on changed observations', async () => {
   const s = subject(), { client, state } = harness(s); state.pages = true; const { container } = render(<TableChangeHistory {...s} read={client.tableChangeHistory} />); await screen.findByRole('button', { name: 'อ่านประวัติเปลี่ยนโต๊ะเพิ่มเติม' }); state.boundary = true; fireEvent.click(screen.getByRole('button', { name: 'อ่านประวัติเปลี่ยนโต๊ะเพิ่มเติม' })); await screen.findByRole('alert'); expect(container.querySelectorAll('.table-change-history-list > li')).toHaveLength(10)

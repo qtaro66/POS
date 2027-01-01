@@ -18,6 +18,7 @@ function harness() {
     const url = new URL(String(input)); calls.push({ url, init: init! }); if (state.mode === '503') return json({}, 503)
     const v = page(); if (state.mode === 'foreign') v.branchId = 'OTHER'
     if (state.pages) { v.items = url.searchParams.has('cursor') ? [item(state.mode === 'duplicate' ? 1 : 11)] : Array.from({ length: 10 }, (_, i) => item(i + 1)); v.nextCursor = url.searchParams.has('cursor') ? null : 'NEXT' }
+    if (state.mode === 'empty' && url.searchParams.has('cursor')) v.items = []
     return json(v)
   } }); return { client, calls, state }
 }
@@ -44,8 +45,8 @@ it('shows original actors, line options and escaped notes without PIN or transfe
 it.each(['503', 'foreign'])('fails closed for %s and refreshes explicitly', async mode => {
   const { client, state } = harness(); state.mode = mode; render(<CashTransfers read={client.cashTransfers} subject={subject()} />); expect((await screen.findByRole('alert')).textContent).toContain('ยังอ่านหลักฐานการย้าย'); state.mode = 'ok'; fireEvent.click(screen.getByRole('button', { name: 'อ่านหลักฐานการย้ายใหม่' })); await screen.findByText('เหตุผลเดิม: Recorded transfer reason')
 })
-it('rejects duplicate continuation and preserves prior movement rows until refresh', async () => {
-  const { client, state } = harness(); state.pages = true; const { container } = render(<CashTransfers read={client.cashTransfers} subject={subject()} />); await screen.findByRole('button', { name: 'อ่านหลักฐานการย้ายเพิ่มเติม' }); state.mode = 'duplicate'; fireEvent.click(screen.getByRole('button', { name: 'อ่านหลักฐานการย้ายเพิ่มเติม' })); await screen.findByRole('alert'); expect(container.querySelectorAll('.cancelled-transfers-list > li')).toHaveLength(10); state.mode = 'ok'; fireEvent.click(screen.getByRole('button', { name: 'อ่านหลักฐานการย้ายใหม่' })); await screen.findByRole('button', { name: 'อ่านหลักฐานการย้ายเพิ่มเติม' }); fireEvent.click(screen.getByRole('button', { name: 'อ่านหลักฐานการย้ายเพิ่มเติม' })); await waitFor(() => expect(container.querySelectorAll('.cancelled-transfers-list > li')).toHaveLength(11))
+it.each(['duplicate', 'empty'])('rejects %s continuation and preserves prior movement rows until refresh', async mode => {
+  const { client, state } = harness(); state.pages = true; const { container } = render(<CashTransfers read={client.cashTransfers} subject={subject()} />); await screen.findByRole('button', { name: 'อ่านหลักฐานการย้ายเพิ่มเติม' }); state.mode = mode; fireEvent.click(screen.getByRole('button', { name: 'อ่านหลักฐานการย้ายเพิ่มเติม' })); await screen.findByRole('alert'); expect(container.querySelectorAll('.cancelled-transfers-list > li')).toHaveLength(10); state.mode = 'ok'; fireEvent.click(screen.getByRole('button', { name: 'อ่านหลักฐานการย้ายใหม่' })); await screen.findByRole('button', { name: 'อ่านหลักฐานการย้ายเพิ่มเติม' }); fireEvent.click(screen.getByRole('button', { name: 'อ่านหลักฐานการย้ายเพิ่มเติม' })); await waitFor(() => expect(container.querySelectorAll('.cancelled-transfers-list > li')).toHaveLength(11))
 })
 it('does not substitute a late old owner read for current evidence', async () => {
   const { client } = harness(); let release!: () => void; const hold = new Promise<void>(resolve => { release = resolve }), selected = subject(); const read = vi.fn(async () => { await hold; return { kind: 'ok' as const, value: parseCashTransfers({ ...page(), items: [{ ...item(), reason: 'OLD' }] }, selected, {}) } })
