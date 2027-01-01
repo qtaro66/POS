@@ -23,6 +23,27 @@ These controls only navigate existing evidence and issue no business commands.
 See the [paging acceptance steps](../testing/cash-history-paging-acceptance.md)
 for the two browser fixtures that exercise this interaction.
 
+## Finding a section in a long record
+
+A verified detail with several sections offers a local index. In a cash
+receipt, use it to reach amounts, items, table changes, transfers, prices,
+shift and receipt evidence, events or production orders. A cancelled bill
+has its own index for the original lines, orders, movements, pricing and
+events. The index follows the sections rendered by that view. An unavailable
+source can still have a section explaining the missing evidence.
+
+Choosing a shortcut focuses the return button immediately before the section.
+Tab continues into its controls. Activate the return button to focus the same
+shortcut. The record stays mounted throughout, including independent reads
+and any open order evidence. Closing the record or changing the search
+discards its index. No identifiers are added to the URL or browser storage.
+The jump does not submit a search, create an audit entry or request a reprint.
+
+The main history area scrolls vertically when both workspaces exceed the
+desktop height. Each workspace keeps enough height for its panels. This
+prevents a short cash panel from clipping the selected evidence underneath
+the cancelled bill workspace.
+
 ## Recovering an edited filter
 
 Each view keeps the last submitted criteria separate from the form. The
