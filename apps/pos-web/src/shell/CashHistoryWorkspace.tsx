@@ -15,6 +15,7 @@ import type { CashHistoryTarget } from '../ordering/cashCompletion.ts'
 import type { OrderingReadClient } from '../ordering/readController.ts'
 import { validateCashHistoryQuery } from '../api/cashHistoryContracts.ts'
 import type { CashHistoryBill, CashHistoryDetail, CashHistoryDiscount, CashHistoryItem, CashHistoryPage, CashHistoryQuery, ReceiptOutcome } from '../api/cashHistoryContracts.ts'
+import { matchesReportPage, reportCashQuery, type ReportCashTarget } from './reportCashHistory.ts'
 import './CashHistoryWorkspace.css'
 
 type Port = Pick<OrderingReadClient, 'cancelledTransferPrint' | 'cancelledTransferPrintAttempts' | 'cancelledTransferCopies' | 'cancelledTransferCopyAttempts' | 'cancelledBillPrintEvidence' | 'cancelledBillPrintAttempts' | 'cancelledBillOrders' | 'cancelledBillOrderDetail' | 'tableChangeCopies' | 'tableChangeCopyAttempts' | 'tableChangePrint' | 'tableChangePrintAttempts' | 'tableChangeHistory' | 'cancelledBillTransfers' | 'cancelledBillDraftPrices' | 'cancelledBillAdjustments' | 'cancelledBillEvents' | 'cancelledBills' | 'cancelledBillDetail' | 'kitchenReprintScope' | 'kitchenReprint' | 'kitchenReprintStatus' | 'cashHistory' | 'cashHistoryDetail' | 'cashTransferCopies' | 'cashTransferCopyAttempts' | 'cashTransferPrint' | 'cashTransferPrintAttempts' | 'cashTransfers' | 'cashPriceHistory' | 'cashHistoryEvents' | 'cashHistoryProductionOrders' | 'cashHistoryProductionOrderDetail' | 'cashHistoryShiftContext' | 'cashHistoryReceiptEvidence' | 'cashHistoryReceiptPreview' | 'cashHistoryPrintEvidence' | 'cashHistoryPrintAttempts' | 'cashHistoryKitchenReprints' | 'cashHistoryKitchenReprintAttempts'>
@@ -101,7 +102,7 @@ function matchesReceipt(page: CashHistoryPage, target: CashHistoryTarget) {
     item.requestId === target.requestId && item.receiptNumber === target.receipt && item.tableSessionId === target.tableSessionId
 }
 
-function Results({ port, query, target }: { port: Port; query: CashHistoryQuery; target?: CashHistoryTarget }) {
+function Results({ port, query, target, report }: { port: Port; query: CashHistoryQuery; target?: CashHistoryTarget; report?: ReportCashTarget }) {
   const read = port.cashHistory
   const [snapshot, setSnapshot] = useState<{
     owner: typeof read; page: CashHistoryPage | null; consumed: ReadonlySet<string>
@@ -115,12 +116,12 @@ function Results({ port, query, target }: { port: Port; query: CashHistoryQuery;
     if (read) void historyRead(abort.signal, signal => read(query, signal)).then(result => {
       if (abort.signal.aborted) return
       const page = result.kind === 'ok' ? result.value : null
-      const accepted = page && target && !matchesReceipt(page, target) ? null : page
+      const accepted = page && ((target && !matchesReceipt(page, target)) || (report && !matchesReportPage(page, report))) ? null : page
       setSnapshot({ owner: read, page: accepted, consumed: new Set() })
       if (target && accepted) setSelected(accepted.items[0])
     }).catch(() => { if (!abort.signal.aborted) setSnapshot({ owner: read, page: null, consumed: new Set() }) })
     return () => { abort.abort(); continuation.current?.abort() }
-  }, [query, read, target])
+  }, [query, read, target, report])
   const current = snapshot?.owner === read ? snapshot : null, page = current?.page
   async function more() {
     if (!read || !current || !page?.nextCursor || moreState.loading) return
@@ -134,6 +135,7 @@ function Results({ port, query, target }: { port: Port; query: CashHistoryQuery;
       const requests = new Set(page.items.map(item => item.requestId))
       const receipts = new Set(page.items.map(item => item.receiptNumber))
       if (result.kind !== 'ok' || result.value.branchId !== page.branchId || result.value.businessDate !== page.businessDate ||
+        (report && !matchesReportPage(result.value, report)) ||
         Boolean(result.value.criteria) !== Boolean(page.criteria) || result.value.items.length === 0 ||
         (result.value.nextCursor !== null && consumed.has(result.value.nextCursor)) ||
         result.value.items.some(item => requests.has(item.requestId) || receipts.has(item.receiptNumber))) {
@@ -145,7 +147,7 @@ function Results({ port, query, target }: { port: Port; query: CashHistoryQuery;
   }
   return <div className="cash-history-split"><section className="history-results" aria-label="รายการธุรกรรมเงินสด">
     <h3>รายการล่าสุดก่อน</h3>
-    {!read ? <p>ยังไม่เชื่อมต่อประวัติธุรกรรม</p> : !current ? <p role="status">กำลังอ่านประวัติธุรกรรม</p> : !page ? <p role="alert">{target ? 'ยังยืนยันใบเสร็จที่เลือกไม่ได้ กรุณาอ่านประวัติใหม่' : 'ยังอ่านประวัติธุรกรรมไม่ได้ กรุณาค้นหาใหม่'}</p> : <>
+    {!read ? <p>ยังไม่เชื่อมต่อประวัติธุรกรรม</p> : !current ? <p role="status">กำลังอ่านประวัติธุรกรรม</p> : !page ? <p role="alert">{report ? 'ยังยืนยันรายการเงินสดตามรายงานปิดไม่ได้ กรุณาอ่านประวัติใหม่' : target ? 'ยังยืนยันใบเสร็จที่เลือกไม่ได้ กรุณาอ่านประวัติใหม่' : 'ยังอ่านประวัติธุรกรรมไม่ได้ กรุณาค้นหาใหม่'}</p> : <>
       <section aria-label="เงื่อนไขผลการค้นหาที่แสดง" data-testid="cash-history-applied-search">
         <h4>เงื่อนไขผลการค้นหาที่แสดง</h4>
         <p>{page.criteria ? 'สาขายืนยันเงื่อนไขการค้นหานี้แล้ว' : 'ยังไม่มีข้อมูลยืนยันเงื่อนไขการค้นหาจากสาขา'}</p>
@@ -179,8 +181,14 @@ function Results({ port, query, target }: { port: Port; query: CashHistoryQuery;
     <Detail item={selected} branchId={page.branchId} read={port.cashHistoryDetail} tableChangesRead={port.tableChangeHistory} tableChangesPrint={port.tableChangePrint} tableChangeCopiesRead={port.tableChangeCopies} tableChangeCopyAttemptsRead={port.tableChangeCopyAttempts} tableChangesAttempts={port.tableChangePrintAttempts} copiesRead={port.cashTransferCopies} copyAttemptsRead={port.cashTransferCopyAttempts} transferPrintRead={port.cashTransferPrint} transferAttemptsRead={port.cashTransferPrintAttempts} transferRead={port.cashTransfers} priceRead={port.cashPriceHistory} eventsRead={port.cashHistoryEvents} productionRead={port.cashHistoryProductionOrders} productionDetailRead={port.cashHistoryProductionOrderDetail} shiftRead={port.cashHistoryShiftContext} receiptRead={port.cashHistoryReceiptEvidence} previewRead={port.cashHistoryReceiptPreview} printRead={port.cashHistoryPrintEvidence} printAttemptsRead={port.cashHistoryPrintAttempts} reprintsRead={port.cashHistoryKitchenReprints} reprintAttemptsRead={port.cashHistoryKitchenReprintAttempts} />
   </section> : <p className="history-placeholder">เลือกรายการเพื่อดูรายละเอียดที่บันทึกไว้</p>}</div>
 }
-function Workspace({ port, target }: { port: Port; target?: CashHistoryTarget }) {
+function Workspace({ port, target }: { port: Port; target?: CashHistoryTarget | ReportCashTarget }) {
   const [linked, setLinked] = useState(target)
+  const report = linked && 'reportRequestId' in linked ? linked : undefined
+  const [query, setQuery] = useState<CashHistoryQuery>(() => {
+    if (!target) return { limit: 20 }
+    if ('reportRequestId' in target) return reportCashQuery(target)
+    return { limit: 20, businessDate: target.businessDate, receiptNumber: target.receipt, tableSessionId: target.tableSessionId }
+  })
   const [source, setSource] = useState({ list: port.cashHistory, detail: port.cashHistoryDetail, revision: 0 })
   if (source.list !== port.cashHistory || source.detail !== port.cashHistoryDetail) {
     setSource({ list: port.cashHistory, detail: port.cashHistoryDetail, revision: source.revision + 1 })
@@ -189,15 +197,13 @@ function Workspace({ port, target }: { port: Port; target?: CashHistoryTarget })
   const [invalid, setInvalid] = useState(false)
   const [dateMode, setDateMode] = useState<'Today' | 'Date' | 'All'>(target ? 'Date' : 'Today')
   const [day, setDay] = useState(target?.businessDate ?? '')
-  const [receipt, setReceipt] = useState(target?.receipt ?? '')
-  const [table, setTable] = useState(target?.tableSessionId ?? '')
-  const [employee, setEmployee] = useState(''), [store, setStore] = useState(''), [shift, setShift] = useState('')
+  const [receipt, setReceipt] = useState(query.receiptNumber ?? '')
+  const [table, setTable] = useState(query.tableSessionId ?? '')
+  const [employee, setEmployee] = useState(''), [store, setStore] = useState(query.storeSessionId ?? ''), [shift, setShift] = useState(query.shiftId ?? '')
   const [recordedTable, setRecordedTable] = useState(''), [batch, setBatch] = useState('')
   const [outcome, setOutcome] = useState<ReceiptOutcome | 'All'>('All')
   const [method, setMethod] = useState<'All' | 'Cash'>('All'), [status, setStatus] = useState<'All' | 'Completed'>('All')
-  const [query, setQuery] = useState<CashHistoryQuery>(() => target
-    ? { limit: 20, businessDate: target.businessDate, receiptNumber: target.receipt, tableSessionId: target.tableSessionId }
-    : { limit: 20 }), [revision, setRevision] = useState(0)
+  const [revision, setRevision] = useState(0)
   const draft: CashHistoryQuery = { limit: 20, paymentMethod: method, status,
     ...(outcome === 'All' ? {} : { receiptOutcome: outcome }),
     ...(dateMode === 'All' ? { allDates: true } : dateMode === 'Date' ? { businessDate: day } : {}), ...(receipt.trim() ? { receiptNumber: receipt.trim() } : {}), ...(table.trim() ? { tableSessionId: table.trim() } : {}),
@@ -240,7 +246,10 @@ function Workspace({ port, target }: { port: Port; target?: CashHistoryTarget })
   return <section className="panel cash-history-workspace" aria-label="ประวัติรายการชำระเงินสด">
     <header className="page-header"><h2>ประวัติธุรกรรม</h2><button type="button" onClick={() => setRevision(value => value + 1)}>อ่านประวัติใหม่</button></header>
     <p>อ่านอย่างเดียว · มุมมองนี้แสดงรายการชำระเงินสดที่บันทึกไว้ในสาขานี้ ใบเสร็จเป็นข้อมูลจากขั้นตอนจำลองในระบบปัจจุบัน</p>
-    <p>{linked ? 'เปิดจากใบเสร็จ ' + linked.receipt + ' · วันธุรกิจ ' + linked.businessDate : 'มุมมองเงินสดนี้เริ่มต้นด้วยวันธุรกิจปัจจุบันจากสาขา'}</p>
+    {report ? <section aria-label="เงื่อนไขจากรายงานปิด">
+      <p>เปิดจากรายงานปิด · วันธุรกิจ {report.businessDate} · รอบร้าน {report.storeSessionId} · {report.shiftId ? 'กะ ' + report.shiftId : 'ทุกกะในรอบร้าน'}</p>
+      <p>คำขอปิด {report.reportRequestId} · แสดงบิลเงินสดที่สาขาอ่านได้ในขณะนี้ ยอดในรายงานยังเป็นยอดที่บันทึกไว้เมื่อปิด</p>
+    </section> : <p>{linked && 'receipt' in linked ? 'เปิดจากใบเสร็จ ' + linked.receipt + ' · วันธุรกิจ ' + linked.businessDate : 'มุมมองเงินสดนี้เริ่มต้นด้วยวันธุรกิจปัจจุบันจากสาขา'}</p>}
     <form className="cash-history-filters" onSubmit={apply} onChange={() => setInvalid(false)}>
       <label>ช่วงวันธุรกรรมเงินสด<select ref={dateFilter} value={dateMode} onChange={event => { const value = event.target.value as typeof dateMode; setDateMode(value); if (value !== 'Date') setDay('') }}><option value="Today">วันนี้ของสาขา</option><option value="Date">วันที่ระบุ</option><option value="All">ทุกวัน</option></select></label>
       <label>วันธุรกิจ<input type="date" value={day} disabled={dateMode === 'All'} required={dateMode === 'Date'} onChange={event => { setDay(event.target.value); setDateMode(event.target.value ? 'Date' : 'Today') }} /></label>
@@ -263,16 +272,16 @@ function Workspace({ port, target }: { port: Port; target?: CashHistoryTarget })
     </form>
     {invalid && <p role="alert">ตรวจวันธุรกิจ เลขใบเสร็จ และรหัสค้นหาเงินสด ผลลัพธ์ยังเป็นเงื่อนไขเดิม</p>}
     {dirty && <p role="status">ยังไม่ได้ใช้ตัวกรองที่แก้ไข กดค้นหาธุรกรรมเพื่อเปลี่ยนผลลัพธ์ การอ่านประวัติใหม่ยังใช้เงื่อนไขเดิม</p>}
-    <Results key={JSON.stringify([source.revision, query, revision])} port={port} query={query} target={linked} />
+    <Results key={JSON.stringify([source.revision, query, revision])} port={port} query={query} report={report} target={linked && 'receipt' in linked ? linked : undefined} />
   </section>
 }
-export function CashHistoryWorkspace({ port, scopeKey, target }: { port: Port; scopeKey: string; target?: CashHistoryTarget | CancelBillReceipt }) {
+export function CashHistoryWorkspace({ port, scopeKey, target }: { port: Port; scopeKey: string; target?: CashHistoryTarget | CancelBillReceipt | ReportCashTarget }) {
   const cancellation = target && 'command' in target ? target : undefined
   const cancelledHistory = port.cancelledBills && port.cancelledBillDetail &&
     <CancelledBillHistory port={port as CancelledBillHistoryPort} scopeKey={scopeKey} target={cancellation} />
   return <KitchenReprintWorkspace key={scopeKey} port={port.kitchenReprintScope && port.kitchenReprint && port.kitchenReprintStatus ? port as KitchenReprintPort : undefined}>
     {cancellation && cancelledHistory}
-    <Workspace port={port} target={target && 'receipt' in target ? target : undefined} />
+    <Workspace port={port} target={target && 'command' in target ? undefined : target} />
     {!cancellation && cancelledHistory}
   </KitchenReprintWorkspace>
 }

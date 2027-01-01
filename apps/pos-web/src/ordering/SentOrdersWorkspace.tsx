@@ -168,6 +168,7 @@ export function SentOrdersWorkspace({ client, branchLabel, preview, onLock, reco
   </section>
   return <PcPosShell leaveTables={leaveTables} reportScopeKey={reportScope} branchLabel={branchLabel} preview={preview} onLock={onLock}
     operator={<CurrentOperator client={client} preview={preview} compact />}
+    historyBranchId={canReadHistory ? client.scope?.branchId : undefined}
     historyPage={canReadHistory ? target => <CashHistoryWorkspace target={target} key={reportScope} port={client} scopeKey={reportScope} /> : undefined}
     reportsPage={canReadReports ? investigation => <ClosingReportWorkspace key={reportScope} port={client}
       scopeKey={reportScope} refreshKey={0} investigation={investigation} /> : undefined}

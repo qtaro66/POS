@@ -38,6 +38,32 @@ async function execute({page,setup,login,api,button,check,rows,fingerprint,resul
    check(requests===(later||refreshing?3:2),'one-explicit-report-recovery')
   }
  }
+ if (mode === 'ReadOnly' || mode === 'DetailRefresh') {
+  result.Phase = 'report-cash-history'
+  if (mode === 'ReadOnly') await list().getByRole('button', { name: 'ดูรายงานที่บันทึกไว้', exact: true }).first().click()
+  const cashPath = '/api/v1/ordering/transaction-history/cash-sales'
+  const cashReads = () => reads.filter(r => new URL(r.url()).pathname === cashPath)
+  const link = detail().getByRole('button', { name: 'ดูบิลเงินสดของกะ', exact: true })
+  await link.waitFor()
+  check(report.operation === 'CloseShift' && cashReads().length === 0, 'no-speculative-cash-query')
+  await button('เปิดตัวอย่างเอกสารรายงาน').click()
+  check(await link.count() === 0, 'preview-excludes-history-actions')
+  await button('กลับมุมมองรายละเอียดรายงาน').click()
+  await link.click()
+  const cash = page.getByRole('region', { name: 'ประวัติรายการชำระเงินสด', exact: true })
+  await cash.getByText('ไม่พบธุรกรรมตามตัวกรองนี้', { exact: true }).waitFor()
+  const origin = cash.getByRole('region', { name: 'เงื่อนไขจากรายงานปิด', exact: true })
+  check((await origin.innerText()).includes(report.requestId), 'visible-report-source')
+  check(cashReads().length === 1 && cashReads()[0].postData() === null, 'one-cash-list-get')
+  const url = new URL(cashReads()[0].url())
+  const keys = ['businessDate', 'storeSessionId', 'shiftId']
+  check(keys.every(key => url.searchParams.get(key) === report[key]), 'report-scope-used-verbatim')
+  check(!['employeeId', 'pin', 'requestId', 'receiptNumber', 'allDates'].some(key => url.searchParams.has(key)), 'no-unrelated-cash-criteria')
+  check(await page.getByRole('region', { name: 'รายละเอียดธุรกรรมเงินสด', exact: true }).count() === 0, 'no-auto-selection')
+  await button('ล้างตัวกรองธุรกรรม').click()
+  await cash.getByText('ไม่พบธุรกรรมตามตัวกรองนี้', { exact: true }).waitFor()
+  check(await origin.count() === 0 && cashReads().length === 2 && keys.every(key => !new URL(cashReads()[1].url()).searchParams.has(key)), 'manual-reset-clears-report-context')
+ }
  const commands=writes.slice(writeCount);check(commands.length===(lock?1:0)&&commands.every(r=>new URL(r.url()).pathname==='/api/v1/ordering/session/end'),'report-no-business-or-device-command');check(reads.filter(r=>new URL(r.url()).pathname.startsWith(root)).every(r=>r.postData()===null),'report-gets-no-body-or-pin');check(fingerprint()===before&&extra()===extraBefore,'frozen-report-business-delivery-audit-ledgers-unchanged')
  result.State='Passed';result.Phase='completed';result.ReportReadRecoveryInvariantsPreserved=true;result.HardwareFree=true
 }

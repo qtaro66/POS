@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useContext, useEffect, useRef, useState, type FormEvent } from 'react'
 import { systemRead } from './systemReadDeadline.ts'
 import type { OrderingReadClient } from '../ordering/readController.ts'
 import type { ClosingLifecycleFilter, ClosingReportDelivery, ClosingReportDetail, ClosingReportFailure, ClosingReportFilter, ClosingReportItem, ClosingReportPage, ClosingReportQuery, ClosingReportState } from '../api/closingReportWorkspaceContracts.ts'
 import type { StoreCashTotals } from '../api/storeLifecycleContracts.ts'
+import { ReportCashNavigation } from './reportCashHistory.ts'
 import './ClosingReportWorkspace.css'
 import { ClosingReportLifecycleView } from './ClosingReportLifecycleView.tsx'
 import { reportInvestigationQuery, type ReportInvestigationRequest } from './reportInvestigation.ts'
@@ -80,7 +81,34 @@ function Totals({ value, title }: { value: StoreCashTotals; title: string }) {
     {value.financials && (Object.keys(financialLabels) as (keyof typeof financialLabels)[]).map(key => <div key={key}><dt>{financialLabels[key]}</dt><dd>{money(value.financials![key])} บาท</dd></div>)}
   </dl>{!value.financials && <p>ยังไม่มีรายละเอียดภาษีและส่วนลดที่บันทึกไว้ครบ</p>}</section>
 }
-function Detail({ requestId, read, close }: { requestId: string; read: Port['closingReportDetail']; close: () => void }) {
+function ReportCashLinks({ detail, item, branchId }: { detail: ClosingReportDetail; item: ClosingReportItem; branchId: string }) {
+  const navigation = useContext(ReportCashNavigation)
+  const saved = detail.snapshot
+  const [shiftId, setShiftId] = useState('')
+  if (!navigation || navigation.branchId !== branchId || detail.branchId !== branchId || saved.branchId !== branchId ||
+    (['reportId', 'requestId', 'operation', 'businessDate', 'storeSessionId', 'shiftId'] as const)
+      .some(key => item[key] !== saved[key] || detail.report[key] !== saved[key])) return null
+
+  const wholeStore = saved.operation === 'CloseStore'
+  const shifts = wholeStore ? detail.lifecycle?.shifts : undefined
+  const selected = wholeStore ? shiftId : saved.shiftId
+  const target = { branchId, reportRequestId: saved.requestId, businessDate: saved.businessDate, storeSessionId: saved.storeSessionId }
+  return <section aria-label="ตรวจสอบบิลเงินสดของรายงาน">
+    <p>เปิดประวัติเงินสดตามวันธุรกิจและรอบร้านที่บันทึกไว้ ยอดในรายงานจะไม่เปลี่ยนแปลง</p>
+    <div className="closing-report-filters">
+      {shifts && shifts.length > 0 && <label>ขอบเขตบิลเงินสด<select value={shiftId} onChange={event => setShiftId(event.target.value)}>
+        <option value="">ทุกกะในรอบร้าน</option>
+        {shifts.map((shift, index) => <option key={shift.shiftId} value={shift.shiftId}>กะ {index + 1} · {shift.shiftId}</option>)}
+      </select></label>}
+      <button type="button" className="refresh-button" onClick={() => navigation.open(selected ? { ...target, shiftId: selected } : target)}>
+        {selected ? 'ดูบิลเงินสดของกะ' : 'ดูบิลเงินสดทั้งรอบร้าน'}
+      </button>
+    </div>
+  </section>
+}
+
+function Detail({ item, branchId, read, close }: { item: ClosingReportItem; branchId: string; read: Port['closingReportDetail']; close: () => void }) {
+  const requestId = item.requestId
   const [preview, setPreview] = useState(false)
   const [revision, setRevision] = useState(0)
   const [snapshot, setSnapshot] = useState<{ reader: typeof read; revision: number; value: ClosingReportDetail | null; missing: boolean } | null>(null)
@@ -99,6 +127,7 @@ function Detail({ requestId, read, close }: { requestId: string; read: Port['clo
     <button type="button" disabled={!read} onClick={() => setRevision(value => value + 1)}>อ่านรายงานนี้อีกครั้ง</button>
     {!current && read ? <p role="status">กำลังอ่านรายงานที่บันทึกไว้</p> : !saved ? <p role="alert">{current?.missing ? 'ไม่พบรายงานนี้ในสาขา' : 'ยังอ่านรายงานนี้ไม่ได้ กรุณาตรวจสอบรายการอีกครั้ง'}</p> : <>
       <button type="button" aria-pressed={preview} onClick={() => setPreview(value => !value)}>{preview ? 'กลับมุมมองรายละเอียดรายงาน' : 'เปิดตัวอย่างเอกสารรายงาน'}</button>
+      {!preview && <ReportCashLinks detail={current!.value!} item={item} branchId={branchId} />}
       <article className={preview ? 'closing-report-document' : undefined} aria-label={preview ? 'ตัวอย่างเอกสารรายงานปิด' : 'รายละเอียดที่บันทึก ณ เวลาปิด'}>
       {preview && <h4>{saved.operation === 'CloseStore' ? 'รายงานปิดร้าน' : 'รายงานปิดกะ'} · {saved.businessDate}</h4>}
       <p>ข้อมูล ณ เวลาปิดที่บันทึกไว้ ไม่คำนวณใหม่จากยอดปัจจุบัน</p>
@@ -143,6 +172,7 @@ function ReportList({ port, query }: { port: Port; query: ClosingReportQuery }) 
   }, [query, read])
   const current = snapshot?.reader === read ? snapshot : null
   const page = current?.page
+  const selectedItem = page?.items.find(item => item.requestId === selected)
   async function loadMore() {
     if (!read || !page?.nextCursor || loadingMore) return
     more.current?.abort()
@@ -169,7 +199,7 @@ function ReportList({ port, query }: { port: Port; query: ClosingReportQuery }) 
       {page.nextCursor && <button onClick={() => { void loadMore() }} disabled={loadingMore}>{loadingMore ? 'กำลังอ่านหน้าถัดไป' : 'อ่านรายงานเพิ่มเติม'}</button>}
       {moreError && <p role="alert">{moreError}</p>}
     </>}
-    {selected && current && <Detail key={selected} requestId={selected} read={port.closingReportDetail} close={() => setSelection(null)} />}
+    {selectedItem && page && <Detail key={selected} item={selectedItem} branchId={page.branchId} read={port.closingReportDetail} close={() => setSelection(null)} />}
   </>
 }
 function Workspace({ port, focus, investigation }: { port: Port; focus?: ClosingReportFocus | null; investigation?: ReportInvestigationRequest }) {
