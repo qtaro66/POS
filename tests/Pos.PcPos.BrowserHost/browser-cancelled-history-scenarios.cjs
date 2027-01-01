@@ -36,7 +36,36 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     })
   }
   result.Phase = 'read-history'; const before = fingerprint(), writes = mutations.length
-  await button('ประวัติธุรกรรม').click(); await panel().waitFor()
+  if (result.Case === 'Flow' || result.Case === 'Filters') {
+    result.Phase = 'open-recorded-cancellation'
+    if (result.Case === 'Filters') {
+      await page.route('**' + path + '?*', async route => {
+        const response = await route.fetch(), value = await response.json()
+        value.items[0].approverEmployeeId = 'CHANGED'
+        await route.fulfill({ response, json: value })
+      }, { times: 1 })
+    }
+    await button('ดูประวัติบิลที่ยกเลิก').click()
+    if (result.Case === 'Filters') {
+      await panel().getByText('ยังยืนยันบิลที่ยกเลิกไม่ได้ กรุณาอ่านประวัติบิลยกเลิกใหม่', { exact: true }).waitFor()
+      check(await rowButtons().count() === 0 && await detail().count() === 0 && queries.length === 1, 'changed-receipt-never-opens')
+      await button('อ่านประวัติบิลยกเลิกใหม่').click()
+    }
+    await detail().getByText('บิลนี้ไม่มีรายการที่เคยส่ง', { exact: true }).waitFor()
+    const urls = queries.map(request => new URL(request.url()))
+    const lists = urls.filter(url => url.pathname === path)
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok' }).format(new Date(receipt.committedAt))
+    const expected = { tableId: receipt.tableId, tableSessionId: receipt.command.tableSessionId,
+      commandRequestId: receipt.command.commandRequestId, businessDate: day, limit: '20' }
+    check(lists.length === (result.Case === 'Filters' ? 2 : 1) && lists.every(url => url.href === lists[0].href), 'same-target-on-explicit-refresh')
+    check(lists[0].searchParams.size === 5 && Object.entries(expected).every(([k, v]) => lists[0].searchParams.get(k) === v), 'exact-branch-day-and-original-ids-only')
+    check(urls.filter(url => url.pathname === path + '/' + expected.commandRequestId).length === 1, 'original-detail-once')
+    check(await rowButtons().count() === 1 && await rowButtons().first().getAttribute('aria-pressed') === 'true', 'one-matching-cancellation-selected')
+    await button('ปิดรายละเอียดบิลยกเลิก').click()
+    check(await rowButtons().first().evaluate(el => document.activeElement === el), 'linked-return-focus')
+    check(fingerprint() === before && mutations.length === writes, 'link-is-read-only')
+  } else await button('ประวัติธุรกรรม').click()
+  await panel().waitFor()
   if (result.Case === 'MalformedList' || result.Case === 'TransportFailure') {
     await panel().getByText('อ่านประวัติบิลยกเลิกไม่ได้ กรุณาอ่านใหม่', { exact: true }).waitFor(); check(await rowButtons().count() === 0 && fingerprint() === before, 'failed-history-never-displays-foreign-or-stale-rows'); await page.unroute('**' + path + '?*'); await panel().getByRole('button', { name: 'อ่านประวัติบิลยกเลิกใหม่', exact: true }).click()
   }

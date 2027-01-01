@@ -35,6 +35,39 @@ it('reserves one owner-scoped PIN-free intent across tabs and refuses mismatched
   const saved = (await a.load())!; await expect(a.clear({ ...saved, commandRequestId: '11111111-2222-4333-8444-555555555556' })).rejects.toThrow(); expect(JSON.stringify(saved)).not.toMatch(/pin|credential|token/i)
   for (const key of ['serviceOrigin', 'branchId', 'deviceId', 'employeeId']) expect(await createCancelBillJournal({ ...scope, [key]: 'OTHER' }, f).load()).toBeNull()
 })
+it('offers a history link only for a confirmed outcome and passes the original receipt without a second command', async () => {
+  const h = harness(), openHistory = vi.fn()
+  const view = render(<CancelBillWorkspace port={h} detail={detail()} refresh={h.refresh} openHistory={openHistory} />)
+  const link = () => screen.queryByRole('button', { name: 'ดูประวัติบิลที่ยกเลิก' })
+  expect(link()).toBeNull()
+  await prepare()
+  await send()
+  await screen.findByRole('region', { name: 'ผลยกเลิกบิลที่บันทึกแล้ว' })
+  expect(openHistory).not.toHaveBeenCalled()
+  fireEvent.click(link()!)
+  expect(openHistory).toHaveBeenCalledExactlyOnceWith(receipt(JSON.parse(String(h.calls[0].init.body)).command))
+  expect(h.calls).toHaveLength(1)
+  view.rerender(<CancelBillWorkspace port={h} detail={null} refresh={h.refresh} />)
+  expect(link()).toBeNull()
+})
+
+it('links a recovered cancellation only after the original lookup succeeds', async () => {
+  const h = harness(), openHistory = vi.fn()
+  h.state.mode = 'lost'
+  render(<CancelBillWorkspace port={h} detail={detail()} refresh={h.refresh} openHistory={openHistory} />)
+  await prepare()
+  await send()
+  await waitFor(() => expect(h.calls).toHaveLength(1))
+  const lookup = await screen.findByRole('button', { name: 'ตรวจผลยกเลิกบิลที่ค้าง' })
+  await waitFor(() => expect(lookup).toHaveProperty('disabled', false))
+  expect(screen.queryByRole('button', { name: 'ดูประวัติบิลที่ยกเลิก' })).toBeNull()
+  h.state.mode = 'ok'
+  fireEvent.click(lookup)
+  fireEvent.click(await screen.findByRole('button', { name: 'ดูประวัติบิลที่ยกเลิก' }))
+  expect(openHistory).toHaveBeenCalledExactlyOnceWith(receipt(JSON.parse(String(h.calls[0].init.body)).command))
+  expect(h.calls.map(call => call.init.method)).toEqual(['POST', 'GET'])
+})
+
 it('persists before POST, requires explicit empty fresh PIN, trims optional reason and keeps the recorded outcome', async () => {
   const h = harness(); render(<CancelBillWorkspace port={h} detail={detail()} refresh={h.refresh} />); await prepare(); expect(screen.getByLabelText('PIN ผู้อนุมัติยกเลิกบิล')).toHaveProperty('value', ''); fireEvent.click(screen.getByRole('button', { name: 'ยกเลิกการกรอก PIN ยกเลิกบิล' })); expect(h.calls).toHaveLength(0)
   await userEvent.type(screen.getByLabelText('เหตุผลยกเลิกบิล (ไม่บังคับ)'), '  Mistake  '); await prepare(); await send(); await screen.findByRole('region', { name: 'ผลยกเลิกบิลที่บันทึกแล้ว' }); await waitFor(async () => expect(await h.journal.load()).toBeNull()); const body = JSON.parse(String(h.calls[0].init.body)); expect(body.command.reason).toBe('Mistake'); expect(body.pin).toBe('654321'); expect(h.refresh).toHaveBeenCalledOnce(); expect(screen.queryByLabelText('PIN ผู้อนุมัติยกเลิกบิล')).toBeNull()

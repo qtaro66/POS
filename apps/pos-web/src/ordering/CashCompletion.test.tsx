@@ -334,7 +334,7 @@ describe('receipt history links', () => {
     const leave = vi.fn<(_label: string, _proceed: () => void) => void>()
     const receipt = { ...sale, branchId: scope.branchId, receipt: sale.receiptNumber, requestId: 'CASH' }
     render(<PcPosShell branchLabel="Test" preview={false} onLock={vi.fn()} leaveTables={leave}
-      historyPage={target => <p>{target?.receipt}</p>}>
+      historyPage={target => <p>{target && 'receipt' in target && target.receipt}</p>}>
       {openReceipt => <button onClick={() => openReceipt(receipt)}>inspect</button>}
     </PcPosShell>)
     await click('inspect')

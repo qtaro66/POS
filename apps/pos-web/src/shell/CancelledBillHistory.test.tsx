@@ -38,6 +38,98 @@ function harness() {
   } })
   return { client, calls, state }
 }
+function linkedCancellation() {
+  const target = parseCancelledBillDetail(detail(), scope, id()).receipt
+  const criteria = normalizeCancelledBillCriteria({ tableId: target.tableId, tableSessionId: target.command.tableSessionId,
+    commandRequestId: id(), businessDate: '2026-12-07' })
+  const first = parseCancelledBillPage(page([receipt()], criteria), scope, criteria)
+  const port = {
+    cancelledBills: vi.fn<ReturnType<typeof createOrderingClient>['cancelledBills']>().mockResolvedValue(first),
+    cancelledBillDetail: vi.fn<ReturnType<typeof createOrderingClient>['cancelledBillDetail']>().mockResolvedValue(parseCancelledBillDetail(detail(), scope, id())),
+  }
+  return { target, criteria, first, port }
+}
+
+it.each([
+  ['wrong branch', { branchId: 'OTHER' }],
+  ['other request', { items: [receipt(2)] }],
+  ['changed approver', { items: [{ ...receipt(), approverEmployeeId: 'OTHER' }] }],
+  ['changed reason', { items: [{ ...receipt(), command: { ...receipt().command, reason: null } }] }],
+  ['changed time', { items: [{ ...receipt(), committedAt: '2026-12-07T01:05:00Z' }] }],
+  ['wrong filters', { criteria: normalizeCancelledBillCriteria() }],
+  ['no result', { items: [] }],
+  ['ambiguous', { items: [receipt(), receipt(2)] }],
+  ['incomplete', { nextCursor: 'NEXT' }],
+] as const)('withholds a linked cancellation on %s and verifies the same query on refresh', async (_, changes) => {
+  const { target, port, criteria, first } = linkedCancellation()
+  port.cancelledBills.mockResolvedValueOnce({ ...first, ...changes } as typeof first)
+  render(<CancelledBillHistory port={port} scopeKey="one" target={target} />)
+  await screen.findByText(/ยังยืนยันบิลที่ยกเลิกไม่ได้/)
+  expect(screen.queryByRole('button', { name: /^ดูบิลยกเลิก / })).toBeNull()
+  expect(port.cancelledBillDetail).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'อ่านประวัติบิลยกเลิกใหม่' }))
+  await screen.findByText('Recorded item')
+  expect(port.cancelledBills.mock.calls.map(call => call[0])).toEqual([criteria, criteria])
+  expect(port.cancelledBillDetail).toHaveBeenCalledExactlyOnceWith(id(), expect.any(AbortSignal))
+})
+
+it('links the Branch calendar day at midnight and sends only the exact identifiers without PIN or audit text', async () => {
+  const h = harness(), { target } = linkedCancellation()
+  const atMidnight = { ...target, committedAt: '2026-12-06T17:00:00Z' }
+  const port = { cancelledBills: h.client.cancelledBills, cancelledBillDetail: h.client.cancelledBillDetail }
+  render(<CancelledBillHistory port={port} scopeKey="one" target={atMidnight} />)
+  await screen.findByText(/ยังยืนยันบิลที่ยกเลิกไม่ได้/)
+  expect(h.calls).toHaveLength(1)
+  expect(h.calls[0].init.method).toBe('GET')
+  expect(Object.fromEntries(h.calls[0].url.searchParams)).toEqual({ businessDate: '2026-12-07', limit: '20',
+    commandRequestId: id(), tableId: 'A01', tableSessionId: 'SESSION-1' })
+  expect(screen.getByDisplayValue('2026-12-07')).toBeDefined()
+})
+
+it('keeps a draft and focus on delayed reads, then detaches the link on explicit search and reset', async () => {
+  const { target, port, first } = linkedCancellation()
+  let release!: () => void
+  port.cancelledBills.mockReturnValueOnce(new Promise(resolve => { release = () => resolve(first) }))
+  render(<CancelledBillHistory port={port} scopeKey="one" target={target} />)
+  const input = screen.getByLabelText('รหัสโต๊ะตอนยกเลิก')
+  input.focus()
+  fireEvent.change(input, { target: { value: 'A02' } })
+  await act(async () => release())
+  expect(screen.getByText('Recorded item')).toBeDefined()
+  expect(document.activeElement).toBe(input)
+  expect(input).toHaveProperty('value', 'A02')
+  fireEvent.click(screen.getByRole('button', { name: 'ปิดรายละเอียดบิลยกเลิก' }))
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'ดูบิลยกเลิก ' + id() }))
+  fireEvent.click(screen.getByRole('button', { name: 'คืนค่าตัวกรองบิลยกเลิกที่ใช้ค้นหา' }))
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'ค้นหาบิลยกเลิก' })))
+  expect(screen.queryByText(/เปิดจากผลยกเลิกบิล/)).toBeNull()
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'ล้างตัวกรองบิลยกเลิก' })))
+  expect(port.cancelledBills.mock.calls[2][0]).toEqual(normalizeCancelledBillCriteria({ businessDate: 'Today' }))
+  expect(port.cancelledBillDetail).toHaveBeenCalledOnce()
+})
+
+it('discards a late linked list when the workspace changes owners', async () => {
+  const { target, port, first } = linkedCancellation()
+  let release!: () => void
+  port.cancelledBills.mockReturnValueOnce(new Promise(resolve => { release = () => resolve(first) }))
+  const view = render(<CancelledBillHistory port={port} scopeKey="one" target={target} />)
+  port.cancelledBills.mockResolvedValueOnce({ ...first, items: [] })
+  view.rerender(<CancelledBillHistory port={port} scopeKey="two" />)
+  await act(async () => release())
+  expect(port.cancelledBills.mock.calls[0][2]?.aborted).toBe(true)
+  expect(port.cancelledBills.mock.calls[1][0]).toEqual(normalizeCancelledBillCriteria({ businessDate: 'Today' }))
+  expect(screen.queryByDisplayValue(id())).toBeNull()
+  expect(port.cancelledBillDetail).not.toHaveBeenCalled()
+})
+
+it('keeps a conflicting detail branch out of a linked result', async () => {
+  const { port, target } = linkedCancellation()
+  port.cancelledBillDetail.mockResolvedValueOnce({ ...parseCancelledBillDetail(detail(), scope, id()), branchId: 'OTHER' })
+  render(<CancelledBillHistory port={port} scopeKey="one" target={target} />)
+  await screen.findByText('อ่านหลักฐานบิลยกเลิกไม่ได้ กรุณาค้นหาใหม่')
+  expect(screen.queryByText('Recorded item')).toBeNull()
+})
+
 it('binds branch-wide immutable receipts to exact criteria without inheriting requester ownership', () => {
   const parsed = parseCancelledBillPage(page(), scope, normalizeCancelledBillCriteria()); expect(parsed.items[0].requesterEmployeeId).toBe('ORIGINAL'); expect(Object.isFrozen(parsed.items[0].command)).toBe(true); expect(Object.isFrozen(parsed.items)).toBe(true)
   for (const changed of [{ branchId: 'OTHER' }, { schemaVersion: 2 }, { pin: 'PRIVATE' }, { nextCursor: 'bad=' }, { observedAt: 'bad' }, { criteria: { ...normalizeCancelledBillCriteria(), tableId: 'A02' } }, { items: [receipt(), receipt()] }]) expect(() => parseCancelledBillPage({ ...page(), ...changed }, scope, normalizeCancelledBillCriteria())).toThrow()

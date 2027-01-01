@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import type { CancelBillReceipt } from '../api/cancelBillContracts.ts'
 import type { CashHistoryTarget } from '../ordering/cashCompletion.ts'
 import { strings as s } from '../ordering/strings.ts'
 import type { ReportInvestigationRequest, ReportInvestigationTarget } from './reportInvestigation.ts'
@@ -12,7 +13,8 @@ const pages = [
   { id: 'reports', label: 'รายงานปิด', icon: '▤' },
   { id: 'system', label: 'สถานะระบบ', icon: '⚙' },
 ] as const
-type OpenReceipt = (target: CashHistoryTarget) => void
+type HistoryTarget = CashHistoryTarget | CancelBillReceipt
+type OpenReceipt = (target: HistoryTarget) => void
 type PageId = typeof pages[number]['id']
 export type SystemFocusTarget = 'print-attention-title' | 'cloud-outbox-title'
 
@@ -20,12 +22,12 @@ export function PcPosShell({ branchLabel, preview, onLock, children, sidebarStat
   branchLabel: string; preview: boolean; onLock: () => void; children: ReactNode | ((openReceipt: OpenReceipt) => ReactNode); sidebarStatus?: ReactNode; systemPage?: ReactNode | ((openReports: (target: ReportInvestigationTarget) => void, openReceipt: OpenReceipt) => ReactNode); storePage?: ReactNode
   homePage?: (openTables: () => void, openSystem: (target?: SystemFocusTarget) => void, openStore: () => void) => ReactNode
   reportsPage?: (request: ReportInvestigationRequest) => ReactNode
-  historyPage?: ReactNode | ((target?: CashHistoryTarget) => ReactNode)
+  historyPage?: ReactNode | ((target?: HistoryTarget) => ReactNode)
   reportScopeKey?: string
   operator?: ReactNode
   leaveTables?: (destination: string, proceed: () => void) => void
 }) {
-  const [navigation, setNavigation] = useState<{ page: PageId; revision: number; target?: string; receipt?: CashHistoryTarget; owner?: string }>({ page: 'tables', revision: 0 })
+  const [navigation, setNavigation] = useState<{ page: PageId; revision: number; target?: string; receipt?: HistoryTarget; owner?: string }>({ page: 'tables', revision: 0 })
   const page = navigation.page
   const [reportRequest, setReportRequest] = useState<ReportInvestigationRequest & { owner?: string }>({ target: 'all', revision: 0, owner: reportScopeKey })
   const activeReportRequest: ReportInvestigationRequest = reportRequest.owner === reportScopeKey
@@ -39,12 +41,12 @@ export function PcPosShell({ branchLabel, preview, onLock, children, sidebarStat
     }
   }, [navigation])
   const selected = pages.find(value => value.id === page)!
-  function navigate(next: PageId, target?: SystemFocusTarget, receipt?: CashHistoryTarget) {
+  function navigate(next: PageId, target?: SystemFocusTarget, receipt?: HistoryTarget) {
     if (next === 'reports') { openReports('all'); return }
     if (page === next) return
     setNavigation(previous => ({ page: next, revision: previous.revision + 1, target, receipt, owner: reportScopeKey }))
   }
-  function openReceipt(receipt: CashHistoryTarget) {
+  function openReceipt(receipt: HistoryTarget) {
     const proceed = () => navigate('history', undefined, receipt)
     if (page === 'tables' && leaveTables) leaveTables('ประวัติธุรกรรม', proceed)
     else proceed()

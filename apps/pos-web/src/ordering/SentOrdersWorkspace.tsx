@@ -205,6 +205,7 @@ export function SentOrdersWorkspace({ client, branchLabel, preview, onLock, reco
         {!preview && ordering && <PriceOverrideWorkspace key={'price:' + reportScope} port={ordering} detail={detail}
           refresh={() => { setFloorRefresh(version => version + 1); void controller.refresh(); void freshness.refresh() }} />}
         {!preview && ordering && <CancelBillWorkspace key={'cancel-bill:' + reportScope} port={ordering} detail={detail}
+          openHistory={canReadHistory && client.cancelledBills && client.cancelledBillDetail ? openReceipt : undefined}
           refresh={() => { setFloorRefresh(version => version + 1); void controller.refresh(); void freshness.refresh() }} />}
         {!preview && ordering && <DiscountWorkspace key={'discount:' + reportScope} port={ordering} detail={detail}
           refresh={() => { setFloorRefresh(version => version + 1); void controller.refresh(); void freshness.refresh() }} />}
