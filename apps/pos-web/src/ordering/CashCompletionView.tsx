@@ -1,11 +1,15 @@
 import { useSyncExternalStore } from 'react'
-import type { createCashCompletion } from './cashCompletion.ts'
+import type { CashHistoryTarget, createCashCompletion } from './cashCompletion.ts'
 import './CashCompletion.css'
 
 const money = new Intl.NumberFormat('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const failure = { failed: 'พิมพ์ใบเสร็จไม่สำเร็จ', unknown: 'ยังยืนยันผลพิมพ์ใบเสร็จไม่ได้' }
 
-export function CashCompletionView({ source, system = false }: { source: ReturnType<typeof createCashCompletion>; system?: boolean }) {
+export function CashCompletionView({ source, system = false, openReceipt }: {
+  source: ReturnType<typeof createCashCompletion>; system?: boolean; openReceipt?: (target: CashHistoryTarget) => void
+}) {
+  const historyLink = (target: CashHistoryTarget) => openReceipt &&
+    <button type="button" aria-label={'ดูประวัติใบเสร็จ ' + target.receipt} onClick={() => openReceipt(target)}>ดูประวัติใบเสร็จ</button>
   const { latest, issues, confirmedReceipt } = useSyncExternalStore(source.subscribe, source.getSnapshot)
   const sale = latest?.sale
   const visibleIssues = issues.filter(issue => system || (issue.status === 'unknown' && source.canCheckReceipt) || !latest?.showingChange || issue.receipt !== sale?.receiptNumber)
@@ -23,6 +27,7 @@ export function CashCompletionView({ source, system = false }: { source: ReturnT
           <strong>ใบเสร็จทดสอบ {sale.receiptNumber}</strong>
           <span>รับเงิน {money.format(sale.tenderedAmount)} บาท · ชำระ {money.format(sale.appliedAmount)} บาท</span>
         </div>
+        {historyLink(latest.target)}
         {source.canSimulate && latest.print === 'ready' && <div className="cash-simulation-actions">
           <button type="button" onClick={() => { void source.simulate(sale.receiptNumber, false) }}>จำลองพิมพ์สำเร็จ</button>
           <button type="button" onClick={() => { void source.simulate(sale.receiptNumber, true) }}>จำลองพิมพ์ล้มเหลว</button>
@@ -36,6 +41,7 @@ export function CashCompletionView({ source, system = false }: { source: ReturnT
     {visibleIssues.length > 0 && <section className="cash-print-issues" aria-label="ใบเสร็จที่ต้องตรวจสอบ">
       {visibleIssues.map(issue => <div className="cash-print-issue" key={issue.requestId}>
         <p role="alert"><strong>{failure[issue.status]}</strong> · ใบเสร็จ {issue.receipt} · บิลปิดแล้ว</p>
+        {(system || issue.requestId !== latest?.target.requestId) && historyLink(issue)}
         {issue.status === 'unknown' && source.canCheckReceipt && <>
           <button type="button" disabled={issue.lookup === 'checking'} aria-label={'ตรวจผลจำลองใบเสร็จ ' + issue.receipt}
             onClick={() => { void source.checkReceipt(issue.requestId) }}>ตรวจผลจำลองใบเสร็จ</button>

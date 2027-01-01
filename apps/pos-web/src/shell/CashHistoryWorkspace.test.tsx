@@ -12,6 +12,59 @@ function ports() {
   return { cashHistory: vi.fn(async (_query: CashHistoryQuery = {}, _signal?: AbortSignal) => ok(cashPage())),
     cashHistoryDetail: vi.fn(async (_requestId: string, _signal?: AbortSignal) => ok(cashDetail())) }
 }
+const link = { branchId: 'branch', receipt: 'TEST-001', requestId: 'CASH-1', tableSessionId: 'SESSION-1', businessDate: '2026-11-24' }
+
+it.each([
+  ['branch', { ...cashPage(), branchId: 'other' }],
+  ['effective date', { ...cashPage(), businessDate: '2026-11-25' }],
+  ['sale date', cashPage([cashItem({ businessDate: '2026-11-25' })])],
+  ['request', cashPage([cashItem({ requestId: 'other' })])],
+  ['receipt', cashPage([cashItem({ receiptNumber: 'other' })])],
+  ['session', cashPage([cashItem({ tableSessionId: 'other' })])],
+  ['missing', cashPage([])],
+  ['multiple', cashPage([cashItem(), cashItem({ requestId: 'other' })])],
+  ['more pages', cashPage([cashItem()], 'next')],
+] as const)('refuses an unverified receipt result (%s) until an exact refresh', async (_, page) => {
+  const port = ports()
+  port.cashHistory.mockResolvedValueOnce(ok(page))
+  render(<CashHistoryWorkspace port={port} scopeKey="owner" target={link} />)
+  await screen.findByText(/ยังยืนยันใบเสร็จที่เลือกไม่ได้/)
+  expect(port.cashHistoryDetail).not.toHaveBeenCalled()
+  expect(screen.queryByRole('button', { name: /TEST-001/ })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'อ่านประวัติใหม่' }))
+  await screen.findByRole('heading', { name: link.receipt })
+  expect(port.cashHistory.mock.calls[1][0]).toEqual(port.cashHistory.mock.calls[0][0])
+  expect(port.cashHistoryDetail).toHaveBeenCalledOnce()
+})
+
+it('rejects a matching transaction returned by a different detail branch', async () => {
+  const port = ports()
+  port.cashHistoryDetail.mockResolvedValueOnce(ok({ ...cashDetail(), branchId: 'other' }))
+  render(<CashHistoryWorkspace port={port} scopeKey="owner" target={link} />)
+  await screen.findByText(/ยังอ่านรายละเอียดนี้ไม่ได้/)
+  expect(screen.queryByRole('heading', { name: link.receipt })).toBeNull()
+})
+
+it('preserves an edited draft and its focus on late receipt lookup and ends linking on manual search or reset', async () => {
+  const port = ports()
+  let reply!: (result: QueryResult<CashHistoryPage>) => void
+  port.cashHistory.mockReturnValueOnce(new Promise(resolve => { reply = resolve }))
+  render(<CashHistoryWorkspace port={port} scopeKey="owner" target={link} />)
+  const input = screen.getByLabelText('เลขใบเสร็จ')
+  input.focus()
+  fireEvent.change(input, { target: { value: 'next' } })
+  await act(async () => reply(ok(cashPage())))
+  expect(screen.getByRole('heading', { name: link.receipt })).toBeDefined()
+  expect(document.activeElement).toBe(input)
+  expect(screen.getByDisplayValue('next')).toBe(input)
+  fireEvent.click(screen.getByRole('button', { name: 'คืนค่าตัวกรองเงินสดที่ใช้ค้นหา' }))
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'ค้นหาธุรกรรม' })))
+  expect(screen.queryByRole('region', { name: 'รายละเอียดธุรกรรมเงินสด' })).toBeNull()
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'ล้างตัวกรองธุรกรรม' })))
+  expect(port.cashHistory.mock.calls[2][0]).toEqual({ limit: 20 })
+  expect(port.cashHistoryDetail).toHaveBeenCalledOnce()
+})
+
 it('uses server effective business date, opens immutable details beside list and exposes no mutation controls', async () => {
   const port = ports(), stored = JSON.stringify(Object.entries(localStorage))
   render(<CashHistoryWorkspace port={port} scopeKey="branch" />)
