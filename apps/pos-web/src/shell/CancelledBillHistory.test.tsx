@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import { createOrderingClient } from '../api/orderingClient.ts'
@@ -13,10 +13,11 @@ const line = () => ({ orderLineId: 'LINE', sellableItemId: 'ITEM', displayName: 
 const page = (items = [receipt()], criteria = normalizeCancelledBillCriteria(), nextCursor: string | null = null) => ({ schemaVersion: 1, branchId: 'BRANCH', criteria, items, nextCursor, observedAt: '2026-12-07T02:00:00Z' })
 const detail = (n = 1) => ({ schemaVersion: 1, branchId: 'BRANCH', receipt: receipt(n), lines: [line()], observedAt: '2026-12-07T02:00:00Z' })
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } })
-function harness() {
+function harness(holdPanels?: Promise<void>) {
   const calls: { url: URL; init: RequestInit }[] = [], state = { mode: 'ok', pages: false }
   const client = createOrderingClient(identity, { fetch: async (input, init) => {
     const url = new URL(String(input)); calls.push({ url, init: init! })
+    if (holdPanels && url.pathname.includes('/cancelled-bills/' + id() + '/')) await holdPanels
     if (state.mode === '503') return json({}, 503)
     if (url.pathname.endsWith('/draft-prices')) { const commandRequestId = url.pathname.split('/').at(-2)!, n = Number(commandRequestId.split('-').at(-1)); return json({ schemaVersion: 1, branchId: 'BRANCH', asOf: '2026-12-07T02:00:00Z', commandRequestId, tableSessionId: 'SESSION-' + n, items: [], nextCursor: null }) }
     if (url.pathname.endsWith('/adjustments')) { const commandRequestId = url.pathname.split('/').at(-2)!, n = Number(commandRequestId.split('-').at(-1)); return json({ schemaVersion: 1, branchId: 'BRANCH', asOf: '2026-12-07T02:00:00Z', commandRequestId, tableSessionId: 'SESSION-' + n, source: url.searchParams.get('source'), items: [], nextCursor: null }) }
@@ -388,6 +389,15 @@ it('keeps a server rejection blocked even when the next attempt could succeed', 
   expect(screen.getAllByRole('button', { name: /^ดูบิลยกเลิก / })).toHaveLength(20)
 })
 
+// The index can render before the six independent panel effects start.
+async function expectInitialReads(h: ReturnType<typeof harness>) {
+  const root = '/transaction-history/cancelled-bills'
+  const expected = [root, root + '/' + id(), ...['production-orders', 'table-changes', 'transfers', 'draft-prices', 'adjustments', 'events']
+    .map(name => root + '/' + id() + '/' + name)].sort()
+  await waitFor(() => expect(h.calls.map(({ url }) => url.pathname.slice(url.pathname.indexOf(root))).sort()).toEqual(expected))
+  expect(h.calls.every(call => call.init.method === 'GET')).toBe(true)
+}
+
 it('keeps cancelled history navigation local to the selected bill and available panels', async () => {
   const h = harness()
   render(<CancelledBillHistory port={h.client} scopeKey="bill" />)
@@ -396,6 +406,7 @@ it('keeps cancelled history navigation local to the selected bill and available 
   const menu = await screen.findByRole('navigation', { name: 'หัวข้อบิลยกเลิก' })
   const shortcut = within(menu).getByRole('button', { name: 'เหตุการณ์' })
   const record = screen.getByText('Recorded item')
+  await expectInitialReads(h)
   const count = h.calls.length
   fireEvent.click(shortcut)
   const back = screen.getByRole('button', { name: 'กลับไปเลือกหัวข้อ · เหตุการณ์' })
@@ -408,6 +419,38 @@ it('keeps cancelled history navigation local to the selected bill and available 
   fireEvent.click(screen.getByRole('button', { name: 'ปิดรายละเอียดบิลยกเลิก' }))
   expect(document.activeElement).toBe(row)
   expect(menu.isConnected).toBe(false)
+})
+
+it('keeps all six panel reads alive through keyboard jumps and their eventual replies', async () => {
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  const h = harness(pending)
+  render(<CancelledBillHistory port={h.client} scopeKey="held-navigation" />)
+  const user = userEvent.setup()
+  const row = await screen.findByRole('button', { name: 'ดูบิลยกเลิก ' + id() })
+  fireEvent.click(row)
+  const menu = within(await screen.findByRole('navigation', { name: 'หัวข้อบิลยกเลิก' }))
+  try {
+    await expectInitialReads(h)
+    const shortcuts = menu.getAllByRole('button')
+    expect(shortcuts).toHaveLength(7)
+    for (const shortcut of shortcuts) {
+      shortcut.focus()
+      await user.keyboard('{Enter}')
+      const back = screen.getByRole('button', { name: 'กลับไปเลือกหัวข้อ · ' + shortcut.textContent })
+      expect(document.activeElement).toBe(back)
+      expect(back.parentElement?.id).toBe(shortcut.getAttribute('aria-controls'))
+      if (shortcut === shortcuts.at(-1)) {
+        expect(h.calls.slice(2).every(call => call.init.signal?.aborted === false)).toBe(true)
+        await act(async () => { release(); await pending })
+        expect(document.activeElement).toBe(back)
+      }
+      await user.keyboard('{Enter}')
+      expect(document.activeElement).toBe(shortcut)
+    }
+    expect(h.calls).toHaveLength(8)
+    expect(row.getAttribute('aria-pressed')).toBe('true')
+  } finally { release() }
 })
 
 it('omits the section index for a cancelled bill with only original lines available', async () => {

@@ -347,6 +347,30 @@ it('jumps through the selected receipt without remounting its evidence or reload
   expect(port.cashHistoryDetail).toHaveBeenCalledOnce()
 })
 
+it('keeps the same shift read and destination when evidence arrives during a cash history jump', async () => {
+  const port = ports()
+  let finish!: (value: { kind: 'notFound' }) => void
+  const pending = new Promise<{ kind: 'notFound' }>(resolve => { finish = resolve })
+  const shift = vi.fn((_id: string, _signal?: AbortSignal) => pending)
+  render(<CashHistoryWorkspace port={{ ...port, cashHistoryShiftContext: shift }} scopeKey="held-shift" />)
+  fireEvent.click(await screen.findByRole('button', { name: /TEST-001/ }))
+  await screen.findByText('กำลังอ่านหลักฐานรอบร้านและกะ')
+  const shortcut = screen.getByRole('button', { name: 'กะและใบเสร็จ' })
+  fireEvent.click(shortcut)
+  const back = screen.getByRole('button', { name: 'กลับไปเลือกหัวข้อ · กะและใบเสร็จ' })
+  expect(shift.mock.calls[0][1]?.aborted).toBe(false)
+  expect(shortcut.getAttribute('aria-current')).toBe('location')
+  await act(async () => { finish({ kind: 'notFound' }); await pending })
+  await screen.findByText('ยังอ่านหลักฐานรอบร้านและกะไม่ได้ ยอดชำระที่บันทึกยังคงเดิม')
+  expect(document.activeElement).toBe(back)
+  fireEvent.click(back)
+  expect(document.activeElement).toBe(shortcut)
+  expect(shortcut.hasAttribute('aria-current')).toBe(false)
+  expect(shift).toHaveBeenCalledOnce()
+  expect(port.cashHistory).toHaveBeenCalledOnce()
+  expect(port.cashHistoryDetail).toHaveBeenCalledOnce()
+})
+
 it('discards section navigation when the selected receipt changes or its next read fails', async () => {
   const port = ports(), next = cashItem({ requestId: 'SECOND', receiptNumber: 'TEST-002' })
   port.cashHistory.mockResolvedValueOnce(ok(cashPage([cashItem(), next])))
