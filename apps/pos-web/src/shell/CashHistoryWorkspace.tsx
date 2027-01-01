@@ -1,3 +1,4 @@
+import { useHistoryNavigation } from './useHistoryNavigation.ts'
 import { historyRead } from './historyRead.ts'
 import { TableChangeHistory } from './TableChangeHistory.tsx'
 import { CashTransfers } from './CashTransfers.tsx'
@@ -53,8 +54,7 @@ function Detail({ item, read, tableChangeCopiesRead, tableChangeCopyAttemptsRead
   }, [item, read, attempt])
   const current = snapshot?.owner === read ? snapshot : null
   const detail = current?.value, value = detail?.transaction
-  return <section aria-label="รายละเอียดธุรกรรมเงินสด" className="cash-history-detail">
-    <h3>รายละเอียดที่บันทึกไว้</h3>
+  return <>
     {!read ? <p>ยังไม่เชื่อมต่อรายละเอียดธุรกรรม</p> : !current ? <p role="status">กำลังอ่านรายละเอียดธุรกรรม</p> : !value || !detail ? <>
       <p role="alert">ยังอ่านรายละเอียดนี้ไม่ได้ กรุณาค้นหาใหม่</p>
       <button type="button" onClick={() => { setSnapshot(null); setAttempt(n => n + 1) }}>อ่านรายละเอียดธุรกรรมนี้ใหม่</button>
@@ -79,13 +79,14 @@ function Detail({ item, read, tableChangeCopiesRead, tableChangeCopyAttemptsRead
       <CashHistoryProductionOrders reprintsRead={reprintsRead} reprintAttemptsRead={reprintAttemptsRead} printRead={printRead} attemptsRead={printAttemptsRead} read={productionRead} detailRead={productionDetailRead} branchId={detail.branchId} requestId={value.requestId} tableSessionId={value.tableSessionId} focus={focus} />
       <p>หลักฐานนี้ไม่ครอบคลุมเหตุการณ์ปรับราคาหรือมูลค่าการยกเลิกที่ไม่ได้บันทึกไว้</p>
     </>}
-  </section>
+  </>
 }
 const outcomes: Record<ReceiptOutcome, string> = {
   Simulated: 'จำลองสำเร็จ', Failed: 'จำลองไม่สำเร็จ', Unrecorded: 'ยังไม่มีผลจำลอง',
 }
 
 function Results({ port, query }: { port: Port; query: CashHistoryQuery }) {
+  const navigation = useHistoryNavigation()
   const read = port.cashHistory
   const [snapshot, setSnapshot] = useState<{
     owner: typeof read; page: CashHistoryPage | null; consumed: ReadonlySet<string>
@@ -122,7 +123,7 @@ function Results({ port, query }: { port: Port; query: CashHistoryQuery }) {
     } catch { if (!abort.signal.aborted) setMoreState({ loading: false, error: 'ยังอ่านหน้าถัดไปไม่ได้ กรุณาค้นหาใหม่' }) }
     finally { if (!abort.signal.aborted) setMoreState(previous => ({ ...previous, loading: false })) }
   }
-  return <div className="cash-history-split"><section aria-label="รายการธุรกรรมเงินสด">
+  return <div className="cash-history-split"><section className="history-results" aria-label="รายการธุรกรรมเงินสด">
     <h3>รายการล่าสุดก่อน</h3>
     {!read ? <p>ยังไม่เชื่อมต่อประวัติธุรกรรม</p> : !current ? <p role="status">กำลังอ่านประวัติธุรกรรม</p> : !page ? <p role="alert">ยังอ่านประวัติธุรกรรมไม่ได้ กรุณาค้นหาใหม่</p> : <>
       <section aria-label="เงื่อนไขผลการค้นหาที่แสดง" data-testid="cash-history-applied-search">
@@ -141,7 +142,7 @@ function Results({ port, query }: { port: Port; query: CashHistoryQuery }) {
         ] as const).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
       </section>
       {page.items.length === 0 ? <p>ไม่พบธุรกรรมตามตัวกรองนี้</p> : <ol className="cash-history-list">{page.items.map(item => <li key={item.requestId}>
-        <button type="button" aria-pressed={selected?.requestId === item.requestId} onClick={() => setSelected(item)}>
+        <button type="button" aria-pressed={selected?.requestId === item.requestId} onClick={event => { navigation.open(event.currentTarget); setSelected(item) }}>
           <strong>{item.receiptNumber}</strong><span>เงินสด · ชำระสำเร็จ · {money(item.appliedAmount)} บาท</span>
           <span>{item.tableId ? `รหัสโต๊ะเดิม ${item.tableId}` : item.tableId === null ? 'ไม่มีรหัสโต๊ะเดิมที่บันทึกไว้' : 'ยังไม่ทราบรหัสโต๊ะเดิม'}</span>
           {item.orderBatchIds && <span>ชุดออเดอร์เดิม {item.orderBatchIds.join(', ') || 'ไม่มีรายการชุดออเดอร์'}</span>}
@@ -150,7 +151,13 @@ function Results({ port, query }: { port: Port; query: CashHistoryQuery }) {
       {page.nextCursor && <button type="button" onClick={() => { void more() }} disabled={moreState.loading}>{moreState.loading ? 'กำลังอ่านหน้าถัดไป' : 'อ่านธุรกรรมเพิ่มเติม'}</button>}
       {moreState.error && <p role="alert">{moreState.error}</p>}
     </>}
-  </section>{selected && page ? <Detail key={selected.requestId} item={selected} read={port.cashHistoryDetail} tableChangesRead={port.tableChangeHistory} tableChangesPrint={port.tableChangePrint} tableChangeCopiesRead={port.tableChangeCopies} tableChangeCopyAttemptsRead={port.tableChangeCopyAttempts} tableChangesAttempts={port.tableChangePrintAttempts} copiesRead={port.cashTransferCopies} copyAttemptsRead={port.cashTransferCopyAttempts} transferPrintRead={port.cashTransferPrint} transferAttemptsRead={port.cashTransferPrintAttempts} transferRead={port.cashTransfers} priceRead={port.cashPriceHistory} eventsRead={port.cashHistoryEvents} productionRead={port.cashHistoryProductionOrders} productionDetailRead={port.cashHistoryProductionOrderDetail} shiftRead={port.cashHistoryShiftContext} receiptRead={port.cashHistoryReceiptEvidence} previewRead={port.cashHistoryReceiptPreview} printRead={port.cashHistoryPrintEvidence} printAttemptsRead={port.cashHistoryPrintAttempts} reprintsRead={port.cashHistoryKitchenReprints} reprintAttemptsRead={port.cashHistoryKitchenReprintAttempts} /> : <p className="cash-history-detail">เลือกรายการเพื่อดูรายละเอียดที่บันทึกไว้</p>}</div>
+  </section>{selected && page ? <section key={selected.requestId} aria-label="รายละเอียดธุรกรรมเงินสด" className="cash-history-detail">
+    <header className="history-detail-header">
+      <h3 tabIndex={-1} ref={navigation.heading}>รายละเอียดที่บันทึกไว้</h3>
+      <button type="button" onClick={() => { setSelected(null); navigation.returnToRow() }}>กลับไปรายการเงินสด</button>
+    </header>
+    <Detail item={selected} read={port.cashHistoryDetail} tableChangesRead={port.tableChangeHistory} tableChangesPrint={port.tableChangePrint} tableChangeCopiesRead={port.tableChangeCopies} tableChangeCopyAttemptsRead={port.tableChangeCopyAttempts} tableChangesAttempts={port.tableChangePrintAttempts} copiesRead={port.cashTransferCopies} copyAttemptsRead={port.cashTransferCopyAttempts} transferPrintRead={port.cashTransferPrint} transferAttemptsRead={port.cashTransferPrintAttempts} transferRead={port.cashTransfers} priceRead={port.cashPriceHistory} eventsRead={port.cashHistoryEvents} productionRead={port.cashHistoryProductionOrders} productionDetailRead={port.cashHistoryProductionOrderDetail} shiftRead={port.cashHistoryShiftContext} receiptRead={port.cashHistoryReceiptEvidence} previewRead={port.cashHistoryReceiptPreview} printRead={port.cashHistoryPrintEvidence} printAttemptsRead={port.cashHistoryPrintAttempts} reprintsRead={port.cashHistoryKitchenReprints} reprintAttemptsRead={port.cashHistoryKitchenReprintAttempts} />
+  </section> : <p className="history-placeholder">เลือกรายการเพื่อดูรายละเอียดที่บันทึกไว้</p>}</div>
 }
 function Workspace({ port }: { port: Port }) {
   const [source, setSource] = useState({ list: port.cashHistory, detail: port.cashHistoryDetail, revision: 0 })

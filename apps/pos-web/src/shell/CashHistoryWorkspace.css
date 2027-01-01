@@ -1,14 +1,77 @@
-.cash-history-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 1rem; margin-block: 1rem; }
-.cash-history-filters label { display: grid; gap: .35rem; }
-.cash-history-split { display: grid; grid-template-columns: minmax(15rem, 1fr) minmax(20rem, 2fr); gap: 1.5rem; align-items: start; }
-.cash-history-list { list-style: none; padding: 0; display: grid; gap: .6rem; }
-.cash-history-list button { display: grid; text-align: start; gap: .4rem; width: 100%; padding: .8rem; }
-.cash-history-list button[aria-pressed="true"] { outline: 2px solid currentColor; }
-.cash-history-detail { min-width: 0; overflow-wrap: anywhere; }
+.cash-history-workspace, .cancelled-history-workspace {
+  container-type: inline-size;
+  min-width: 0;
+  padding: 1rem;
+  overflow-wrap: anywhere;
+}
+.cancelled-history-workspace { margin-block-start: 1.5rem; background: white; border: 1px solid #d8e3ed; border-radius: 12px; }
+.cash-history-workspace .page-header { flex-wrap: wrap; }
+.cash-history-filters { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin-block: 1rem; }
+.cash-history-filters label { display: grid; gap: .35rem; min-width: 0; max-width: 100%; }
+.cash-history-filters :is(input, select) { min-width: 0; max-width: 100%; min-height: 2.75rem; padding: .5rem; border: 1px solid #a6bacb; border-radius: .4rem; font: inherit; }
+.cash-history-split { display: grid; grid-template-columns: minmax(16rem, 1fr) minmax(0, 2fr); gap: 1rem; align-items: start; }
+.history-results, .cash-history-detail {
+  min-width: 0;
+  max-height: 72dvh;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  overflow-wrap: anywhere;
+  border: 1px solid #d8e3ed;
+  border-radius: .75rem;
+  padding: 1rem;
+}
+.history-results { background: #f4f8fc; }
+.history-results .store-attribution > div { flex-wrap: wrap; gap: .25rem .75rem; }
+.history-results .store-attribution { gap: .5rem; }
+.cash-history-list, .cancelled-history-list { list-style: none; padding: 0; display: grid; gap: .75rem; }
+.cancelled-history-list > li { background: white; padding: .75rem; border-radius: .5rem; border: 1px solid #d8e3ed; }
+.cancelled-history-list button { margin-block-start: .5rem; }
+.history-results ol > li { min-width: 0; }
+.history-results ol > li > button {
+  display: grid;
+  text-align: start;
+  gap: .35rem;
+  width: 100%;
+  padding: .75rem;
+  border: 1px solid #a6bacb;
+  border-radius: .5rem;
+  background: white;
+  color: #102c4c;
+  overflow-wrap: anywhere;
+}
+.history-results ol > li > button:hover { background: #effbfc; }
+.history-results ol > li > button[aria-pressed="true"] { background: #e0f6f7; border-color: #007d93; box-shadow: inset 4px 0 #007d93; }
+.history-placeholder { padding: 1.5rem; color: #486077; border: 1px dashed #a6bacb; border-radius: .75rem; text-align: center; }
+.cash-history-detail { scroll-padding-block-start: 5rem; }
+.history-detail-header {
+  position: sticky;
+  top: -1rem;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  background: white;
+  margin: -1rem -1rem 1rem;
+  padding: .75rem 1rem;
+  border-bottom: 1px solid #d8e3ed;
+}
+.history-detail-header h3:focus-visible { outline: 3px solid #007d93; outline-offset: 3px; }
+.history-detail-header button { background: #e0f6f7; color: #00596a; border: 1px solid #007d93; border-radius: .5rem; padding: .5rem .8rem; }
+@container (max-width: 46rem) {
+  .cash-history-split { grid-template-columns: minmax(0, 1fr); }
+  .history-results { max-height: 55dvh; }
+  .cash-history-detail { max-height: none; overflow: visible; }
+  .history-detail-header { position: static; }
+}
+@media (max-height: 480px) {
+  .history-detail-header { position: static; }
+  .cash-history-detail { scroll-padding-block-start: 0; }
+}
 .cash-history-recorded-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .cash-history-bill > ol { padding-inline-start: 1.25rem; }
 .cash-history-bill > ol > li { padding-block: .6rem; border-block-end: 1px solid currentColor; }
-@media (max-width: 850px) { .cash-history-split { grid-template-columns: 1fr; } }
 .cash-history-reprint-status:has(> :first-child) { padding: 1rem; border: 1px solid var(--border-color, #64748b); border-radius: .5rem; margin-block: 1rem; }
 .cash-history-reprint-confirmation { display: grid; gap: .75rem; max-width: 44rem; }
 .cash-history-reprint-confirmation label { display: grid; gap: .25rem; }

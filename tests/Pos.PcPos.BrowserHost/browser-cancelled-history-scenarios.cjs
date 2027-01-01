@@ -54,6 +54,16 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
       const newer = await seed(13), afterSeed = fingerprint(), afterWrites = mutations.length
       await panel().getByRole('button', { name: 'อ่านบิลยกเลิกหน้าถัดไป', exact: true }).click(); await listReady()
       check(await rowButtons().count() === 12 && await panel().getByRole('button', { name: 'ดูบิลยกเลิก ' + newer.command.commandRequestId, exact: true }).count() === 0 && fingerprint() === afterSeed && mutations.length === afterWrites, 'stable-pages-exclude-later-cancellation-with-no-writes')
+      result.Phase = 'return-to-cancellation'
+      const listReads = () => queries.filter(request => new URL(request.url()).pathname === path).length
+      const beforeNavigation = listReads()
+      await inspect(receipt.command.commandRequestId)
+      await require('./history-navigation-checks.cjs').checkHistoryNavigation({
+        page, list: panel().getByRole('region', { name: 'รายการบิลยกเลิก', exact: true }), detail: detail(),
+        row: rowButtons().last(), closeName: 'ปิดรายละเอียดบิลยกเลิก', check,
+      })
+      check(listReads() === beforeNavigation && await rowButtons().count() === 12, 'return-preserves-cancellation-pages')
+      check(fingerprint() === afterSeed && mutations.length === afterWrites, 'navigation-never-writes')
       await panel().getByRole('button', { name: 'อ่านประวัติบิลยกเลิกใหม่', exact: true }).click(); await panel().getByRole('button', { name: 'ดูบิลยกเลิก ' + newer.command.commandRequestId, exact: true }).waitFor(); check(await rowButtons().count() === 10, 'fresh-search-includes-new-head')
     } else {
       if (result.Case === 'MalformedDetail') {
