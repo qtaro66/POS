@@ -1,3 +1,4 @@
+import { HistorySections } from './HistorySections.tsx'
 import { useHistoryNavigation } from './useHistoryNavigation.ts'
 import { historyRead } from './historyRead.ts'
 import { TableChangeHistory } from './TableChangeHistory.tsx'
@@ -61,23 +62,28 @@ function Detail({ item, read, tableChangeCopiesRead, tableChangeCopyAttemptsRead
       <button type="button" onClick={() => { setSnapshot(null); setAttempt(n => n + 1) }}>อ่านรายละเอียดธุรกรรมนี้ใหม่</button>
     </> : <>
       <h4>{value.receiptNumber}</h4><p>ชำระเงินสดสำเร็จ · วันธุรกิจ {value.businessDate}</p>
-      <dl className="store-attribution"><div><dt>บันทึกเมื่อ</dt><dd><Time value={value.capturedAt} /></dd></div>
-        <div><dt>รับเงินสด</dt><dd>{money(value.tenderedAmount)} บาท</dd></div><div><dt>ยอดชำระที่มีผล</dt><dd>{money(value.appliedAmount)} บาท</dd></div>
-        <div><dt>เงินทอน</dt><dd>{money(value.changeAmount)} บาท</dd></div><div><dt>พนักงาน</dt><dd>{value.employeeId}</dd></div>
-        <div><dt>อุปกรณ์ที่บันทึก</dt><dd>{value.deviceId}</dd></div><div><dt>รหัสรอบโต๊ะ</dt><dd>{value.tableSessionId}</dd></div>
-        <div><dt>รอบร้าน / กะ</dt><dd>{value.storeSessionId} / {value.shiftId}</dd></div></dl>
-      <p>สถานะใบเสร็จ ณ บันทึก: รอจำลองใบเสร็จ ไม่ใช่หลักฐานว่าสั่งพิมพ์แล้ว</p>
-      {detail.financials ? <section aria-label="ยอดจาก snapshot เดิม"><h4>ยอดจากข้อมูลเดิม</h4><dl className="store-attribution">{([
-        ['ยอดสินค้าก่อนส่วนลด', 'itemGrossAmount'], ['ส่วนลดสินค้า', 'lineDiscountAmount'], ['ส่วนลดท้ายบิล', 'billDiscountAmount'],
-        ['ค่าบริการ', 'serviceChargeAmount'], ['ยอดก่อนปัดเศษ', 'totalBeforeRounding'], ['ปัดเศษ', 'roundingAdjustment'],
-        ['ยอดสุทธิ', 'amountDue'], ['VAT รวมในราคา', 'vatInclusiveAmount'], ['ยอดก่อน VAT', 'amountBeforeVat'],
-      ] as const).map(([label, key]) => <div key={key}><dt>{label}</dt><dd>{money(detail.financials![key])} บาท</dd></div>)}</dl></section> : <p>รายการเดิมไม่มีรายละเอียดส่วนลด ภาษี และยอดแยกที่บันทึกไว้</p>}
-      {detail.bill ? <Bill value={detail.bill} onInspectOrderLine={productionRead && productionDetailRead ? orderLineId => setFocus(old => ({ orderLineId, revision: (old?.revision ?? 0) + 1 })) : undefined} /> : <p>{detail.bill === null ? 'รายการเดิมไม่ได้บันทึกรายละเอียดสินค้าที่อ่านได้' : 'ยังไม่ทราบรายละเอียดสินค้าเดิมจากบริการสาขารุ่นนี้'} ไม่คำนวณย้อนหลังจากข้อมูลปัจจุบัน</p>}
-      {tableChangesRead && detail.bill && <TableChangeHistory kind="CashSale" detail={detail} read={tableChangesRead} print={tableChangesPrint} attempts={tableChangesAttempts} copies={tableChangeCopiesRead} copyAttempts={tableChangeCopyAttemptsRead} />}{transferRead && detail.bill && <CashTransfers read={transferRead} subject={detail} printRead={transferPrintRead} attemptsRead={transferAttemptsRead} copiesRead={copiesRead} copyAttemptsRead={copyAttemptsRead} />}
-      {priceRead && detail.bill && <CashPriceHistory read={priceRead} subject={detail} />}
-      <CashHistoryContextPanels shiftRead={shiftRead} receiptRead={receiptRead} previewRead={previewRead} branchId={detail.branchId} item={value} />
-      <CashHistoryEvents onInspectOrderLine={productionRead && productionDetailRead ? orderLineId => setFocus(old => ({ orderLineId, revision: (old?.revision ?? 0) + 1 })) : undefined} read={eventsRead} branchId={detail.branchId} requestId={value.requestId} tableSessionId={value.tableSessionId} />
-      <CashHistoryProductionOrders reprintsRead={reprintsRead} reprintAttemptsRead={reprintAttemptsRead} printRead={printRead} attemptsRead={printAttemptsRead} read={productionRead} detailRead={productionDetailRead} branchId={detail.branchId} requestId={value.requestId} tableSessionId={value.tableSessionId} focus={focus} />
+      <HistorySections label="หัวข้อบิลเงินสด" sections={[
+        { label: 'ยอดชำระ', content: <>
+          <dl className="store-attribution"><div><dt>บันทึกเมื่อ</dt><dd><Time value={value.capturedAt} /></dd></div>
+            <div><dt>รับเงินสด</dt><dd>{money(value.tenderedAmount)} บาท</dd></div><div><dt>ยอดชำระที่มีผล</dt><dd>{money(value.appliedAmount)} บาท</dd></div>
+            <div><dt>เงินทอน</dt><dd>{money(value.changeAmount)} บาท</dd></div><div><dt>พนักงาน</dt><dd>{value.employeeId}</dd></div>
+            <div><dt>อุปกรณ์ที่บันทึก</dt><dd>{value.deviceId}</dd></div><div><dt>รหัสรอบโต๊ะ</dt><dd>{value.tableSessionId}</dd></div>
+            <div><dt>รอบร้าน / กะ</dt><dd>{value.storeSessionId} / {value.shiftId}</dd></div></dl>
+          <p>สถานะใบเสร็จ ณ บันทึก: รอจำลองใบเสร็จ ไม่ใช่หลักฐานว่าสั่งพิมพ์แล้ว</p>
+          {detail.financials ? <section aria-label="ยอดจาก snapshot เดิม"><h4>ยอดจากข้อมูลเดิม</h4><dl className="store-attribution">{([
+            ['ยอดสินค้าก่อนส่วนลด', 'itemGrossAmount'], ['ส่วนลดสินค้า', 'lineDiscountAmount'], ['ส่วนลดท้ายบิล', 'billDiscountAmount'],
+            ['ค่าบริการ', 'serviceChargeAmount'], ['ยอดก่อนปัดเศษ', 'totalBeforeRounding'], ['ปัดเศษ', 'roundingAdjustment'],
+            ['ยอดสุทธิ', 'amountDue'], ['VAT รวมในราคา', 'vatInclusiveAmount'], ['ยอดก่อน VAT', 'amountBeforeVat'],
+          ] as const).map(([label, key]) => <div key={key}><dt>{label}</dt><dd>{money(detail.financials![key])} บาท</dd></div>)}</dl></section> : <p>รายการเดิมไม่มีรายละเอียดส่วนลด ภาษี และยอดแยกที่บันทึกไว้</p>}
+        </> },
+        { label: 'รายการสินค้า', content: detail.bill ? <Bill value={detail.bill} onInspectOrderLine={productionRead && productionDetailRead ? orderLineId => setFocus(old => ({ orderLineId, revision: (old?.revision ?? 0) + 1 })) : undefined} /> : <p>{detail.bill === null ? 'รายการเดิมไม่ได้บันทึกรายละเอียดสินค้าที่อ่านได้' : 'ยังไม่ทราบรายละเอียดสินค้าเดิมจากบริการสาขารุ่นนี้'} ไม่คำนวณย้อนหลังจากข้อมูลปัจจุบัน</p> },
+        { label: 'เปลี่ยนโต๊ะ', content: tableChangesRead && detail.bill && <TableChangeHistory kind="CashSale" detail={detail} read={tableChangesRead} print={tableChangesPrint} attempts={tableChangesAttempts} copies={tableChangeCopiesRead} copyAttempts={tableChangeCopyAttemptsRead} /> },
+        { label: 'ย้ายรายการ', content: transferRead && detail.bill && <CashTransfers read={transferRead} subject={detail} printRead={transferPrintRead} attemptsRead={transferAttemptsRead} copiesRead={copiesRead} copyAttemptsRead={copyAttemptsRead} /> },
+        { label: 'ส่วนลดและราคา', content: priceRead && detail.bill && <CashPriceHistory read={priceRead} subject={detail} /> },
+        { label: 'กะและใบเสร็จ', content: <CashHistoryContextPanels shiftRead={shiftRead} receiptRead={receiptRead} previewRead={previewRead} branchId={detail.branchId} item={value} /> },
+        { label: 'เหตุการณ์', content: <CashHistoryEvents onInspectOrderLine={productionRead && productionDetailRead ? orderLineId => setFocus(old => ({ orderLineId, revision: (old?.revision ?? 0) + 1 })) : undefined} read={eventsRead} branchId={detail.branchId} requestId={value.requestId} tableSessionId={value.tableSessionId} /> },
+        { label: 'งานผลิต', content: <CashHistoryProductionOrders reprintsRead={reprintsRead} reprintAttemptsRead={reprintAttemptsRead} printRead={printRead} attemptsRead={printAttemptsRead} read={productionRead} detailRead={productionDetailRead} branchId={detail.branchId} requestId={value.requestId} tableSessionId={value.tableSessionId} focus={focus} /> },
+      ]} />
       <p>หลักฐานนี้ไม่ครอบคลุมเหตุการณ์ปรับราคาหรือมูลค่าการยกเลิกที่ไม่ได้บันทึกไว้</p>
     </>}
   </>

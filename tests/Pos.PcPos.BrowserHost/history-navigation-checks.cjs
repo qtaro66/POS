@@ -12,7 +12,30 @@ async function checkHistoryNavigation({ page, list, detail, row, closeName, chec
   const title = detail.locator(':scope > header > h3')
   const close = detail.getByRole('button', { name: closeName, exact: true })
   const origin = await row.textContent()
+  const checkSections = async () => {
+    const menu = detail.getByRole('navigation')
+    await menu.waitFor()
+    const shortcuts = menu.getByRole('button')
+    const last = shortcuts.last()
+    const label = await last.innerText()
+    const url = page.url()
+    const scroll = await list.evaluate(el => el.scrollTop)
+    check(await shortcuts.count() >= 3 && await menu.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'section-index-fits')
+    await last.press('Enter')
+    const back = detail.getByRole('button', { name: 'กลับไปเลือกหัวข้อ · ' + label, exact: true })
+    await back.waitFor()
+    await detail.getByRole('status').filter({ hasText: /กำลัง/ }).first().waitFor({ state: 'hidden' })
+    // Check the final layout after pending evidence and resize observations settle.
+    await back.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+    check(await focused(back), 'section-destination-in-view')
+    check(await back.evaluate(el => !!el.nextElementSibling?.matches('section')), 'destination-precedes-evidence')
+    await back.press('Enter')
+    check(await focused(last) && await back.count() === 0, 'focus-returns-to-shortcut')
+    check(page.url() === url && await row.getAttribute('aria-pressed') === 'true', 'section-preserves-url-and-selection')
+    check(await list.evaluate(el => el.scrollTop) === scroll, 'section-preserves-list-scroll')
+  }
   const returnToRow = async () => {
+    await checkSections()
     await close.press('Enter')
     await detail.waitFor({ state: 'detached' })
     check(await focused(row) && await row.textContent() === origin, 'focus-returns-to-visible-source')
@@ -20,6 +43,10 @@ async function checkHistoryNavigation({ page, list, detail, row, closeName, chec
   }
   await title.waitFor()
   const left = await list.boundingBox(), right = await detail.boundingBox()
+  check(await detail.evaluate(el => {
+    const panel = el.closest('.cash-history-workspace, .cancelled-history-workspace')
+    return panel.clientHeight >= el.clientHeight && panel.scrollHeight <= panel.clientHeight + 1
+  }), 'history-panel-does-not-collapse')
   check(left.x + left.width <= right.x && Math.abs(left.y - right.y) <= 1, 'wide-history-side-by-side')
   check(await list.evaluate(node => node.scrollHeight > node.clientHeight && node.scrollTop > 0), 'long-list-is-scrolled')
   check(await focused(title) && await row.getAttribute('aria-pressed') === 'true', 'wide-selection-focus')

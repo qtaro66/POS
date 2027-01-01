@@ -264,3 +264,97 @@ it('can discard an incomplete explicit day before a cash search', async () => {
   expect(mode.value).toBe('Today')
   expect(port.cashHistory).toHaveBeenCalledOnce()
 })
+
+it('jumps through the selected receipt without remounting its evidence or reloading the search', async () => {
+  const port = ports()
+  const shift = vi.fn(async () => ({ kind: 'notFound' as const }))
+  render(<CashHistoryWorkspace port={{ ...port, cashHistoryShiftContext: shift }} scopeKey="one" />)
+  const row = await screen.findByRole('button', { name: /TEST-001/ })
+  fireEvent.click(row)
+  const menu = within(await screen.findByRole('navigation', { name: 'หัวข้อบิลเงินสด' }))
+  const evidence = screen.getByRole('region', { name: 'หลักฐานรอบร้านและกะ' })
+  expect(menu.queryByRole('button', { name: 'ย้ายรายการ' })).toBeNull()
+  const address = window.location.href
+  fireEvent.change(screen.getByLabelText('เลขใบเสร็จ'), { target: { value: 'DRAFT' } })
+  for (const name of ['ยอดชำระ', 'รายการสินค้า', 'กะและใบเสร็จ', 'เหตุการณ์', 'งานผลิต']) {
+    const shortcut = menu.getByRole('button', { name })
+    fireEvent.click(shortcut)
+    const back = screen.getByRole('button', { name: 'กลับไปเลือกหัวข้อ · ' + name })
+    expect(document.activeElement).toBe(back)
+    if (name === 'กะและใบเสร็จ') expect(back.nextElementSibling).toBe(evidence)
+    fireEvent.click(back)
+    expect(document.activeElement).toBe(shortcut)
+  }
+  expect(window.location.href).toBe(address)
+  expect(row.getAttribute('aria-pressed')).toBe('true')
+  expect(screen.getByDisplayValue('DRAFT')).toBeTruthy()
+  expect(screen.getByRole('region', { name: 'หลักฐานรอบร้านและกะ' })).toBe(evidence)
+  expect(shift).toHaveBeenCalledOnce()
+  expect(port.cashHistory).toHaveBeenCalledOnce()
+  expect(port.cashHistoryDetail).toHaveBeenCalledOnce()
+})
+
+it('discards section navigation when the selected receipt changes or its next read fails', async () => {
+  const port = ports(), next = cashItem({ requestId: 'SECOND', receiptNumber: 'TEST-002' })
+  port.cashHistory.mockResolvedValueOnce(ok(cashPage([cashItem(), next])))
+  port.cashHistoryDetail.mockResolvedValueOnce(ok(cashDetail())).mockResolvedValueOnce({ kind: 'notFound' })
+  render(<CashHistoryWorkspace port={port} scopeKey="one" />)
+  fireEvent.click(await screen.findByRole('button', { name: /TEST-001/ }))
+  fireEvent.click(await screen.findByRole('button', { name: 'ยอดชำระ' }))
+  expect(screen.getByRole('button', { name: /กลับไปเลือกหัวข้อ/ })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: /TEST-002/ }))
+  await screen.findByText('ยังอ่านรายละเอียดนี้ไม่ได้ กรุณาค้นหาใหม่')
+  expect(screen.queryByRole('navigation', { name: 'หัวข้อบิลเงินสด' })).toBeNull()
+  expect(screen.queryByRole('button', { name: /กลับไปเลือกหัวข้อ/ })).toBeNull()
+})
+
+it('keeps the current section when filters change without taking focus from the draft', async () => {
+  const port = ports()
+  render(<CashHistoryWorkspace port={port} scopeKey="one" />)
+  fireEvent.click(await screen.findByRole('button', { name: /TEST-001/ }))
+  const jump = await screen.findByRole('button', { name: 'งานผลิต' })
+  fireEvent.click(jump)
+  const draft = screen.getByLabelText('เลขใบเสร็จ')
+  draft.focus()
+  fireEvent.change(draft, { target: { value: 'UNAPPLIED' } })
+  expect(document.activeElement).toBe(draft)
+  fireEvent.click(jump)
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'กลับไปเลือกหัวข้อ · งานผลิต' }))
+  fireEvent.click(screen.getByRole('button', { name: 'กลับไปรายการเงินสด' }))
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: /TEST-001/ }))
+  expect(screen.queryByRole('navigation', { name: 'หัวข้อบิลเงินสด' })).toBeNull()
+})
+
+it('keeps a focused jump visible as earlier evidence loads and stops following after a manual scroll', async () => {
+  const port = ports()
+  const disconnect = vi.fn()
+  let resize!: () => void
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: () => void) { resize = callback }
+    observe() {}
+    disconnect = disconnect
+  })
+  try {
+    render(<CashHistoryWorkspace port={port} scopeKey="one" />)
+    fireEvent.click(await screen.findByRole('button', { name: /TEST-001/ }))
+    const jump = await screen.findByRole('button', { name: 'งานผลิต' })
+    fireEvent.click(jump)
+    const back = screen.getByRole('button', { name: 'กลับไปเลือกหัวข้อ · งานผลิต' })
+    const reveal = vi.fn()
+    Object.defineProperty(back, 'scrollIntoView', { value: reveal })
+    resize()
+    expect(reveal).not.toHaveBeenCalled()
+    Object.defineProperty(back, 'offsetTop', { configurable: true, value: 800 })
+    resize()
+    expect(reveal).toHaveBeenCalledOnce()
+    fireEvent.wheel(back)
+    expect(disconnect).toHaveBeenCalled()
+    Object.defineProperty(back, 'offsetTop', { value: 900 })
+    resize()
+    expect(reveal).toHaveBeenCalledOnce()
+    fireEvent.click(back)
+    expect(document.activeElement).toBe(jump)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})

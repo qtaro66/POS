@@ -295,3 +295,35 @@ it('keeps a server rejection blocked even when the next attempt could succeed', 
   expect(h.calls).toHaveLength(2)
   expect(screen.getAllByRole('button', { name: /^ดูบิลยกเลิก / })).toHaveLength(20)
 })
+
+it('keeps cancelled history navigation local to the selected bill and available panels', async () => {
+  const h = harness()
+  render(<CancelledBillHistory port={h.client} scopeKey="bill" />)
+  const row = await screen.findByRole('button', { name: 'ดูบิลยกเลิก ' + id() })
+  fireEvent.click(row)
+  const menu = await screen.findByRole('navigation', { name: 'หัวข้อบิลยกเลิก' })
+  const shortcut = within(menu).getByRole('button', { name: 'เหตุการณ์' })
+  const record = screen.getByText('Recorded item')
+  const count = h.calls.length
+  fireEvent.click(shortcut)
+  const back = screen.getByRole('button', { name: 'กลับไปเลือกหัวข้อ · เหตุการณ์' })
+  expect(document.activeElement).toBe(back)
+  expect(back.nextElementSibling).toBe(screen.getByRole('region', { name: 'เหตุการณ์บิลยกเลิก' }))
+  fireEvent.click(back)
+  expect(document.activeElement).toBe(shortcut)
+  expect(screen.getByText('Recorded item')).toBe(record)
+  expect(h.calls).toHaveLength(count)
+  fireEvent.click(screen.getByRole('button', { name: 'ปิดรายละเอียดบิลยกเลิก' }))
+  expect(document.activeElement).toBe(row)
+  expect(menu.isConnected).toBe(false)
+})
+
+it('omits the section index for a cancelled bill with only original lines available', async () => {
+  const h = harness()
+  const port = { cancelledBills: h.client.cancelledBills, cancelledBillDetail: h.client.cancelledBillDetail }
+  render(<CancelledBillHistory port={port} scopeKey="limited" />)
+  fireEvent.click(await screen.findByRole('button', { name: 'ดูบิลยกเลิก ' + id() }))
+  await screen.findByText('Recorded item')
+  expect(screen.queryByRole('navigation')).toBeNull()
+  expect(h.calls).toHaveLength(2)
+})
