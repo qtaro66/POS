@@ -24,7 +24,17 @@ function view(kind: Kind, value: ReturnType<typeof port>) {
 }
 async function flush() { await act(async () => { await Promise.resolve() }) }
 async function advance(ms: number) { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
-async function activate(kind: Kind) { await flush(); if (kind === 'detail') fireEvent.click(screen.getByRole('button', { name: 'ดูรายงานที่บันทึกไว้' })); if (kind === 'closing') fireEvent.click(screen.getByRole('button', { name: 'ดูผลปิดกะ' })); await flush() }
+async function activate(kind: Kind) {
+  await flush()
+  if (kind === 'detail') {
+    fireEvent.click(screen.getByRole('button', { name: 'ดูรายงานที่บันทึกไว้' }))
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'รายงานปิดที่บันทึกไว้' }))
+    // Dispatch jsdom's selectionchange from heading focus without advancing the read deadline.
+    await advance(0)
+  }
+  if (kind === 'closing') fireEvent.click(screen.getByRole('button', { name: 'ดูผลปิดกะ' }))
+  await flush()
+}
 beforeAll(() => { HTMLDialogElement.prototype.showModal = function () { this.open = true } })
 afterEach(() => { cleanup(); vi.useRealTimers() })
 
