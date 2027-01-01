@@ -43,6 +43,28 @@ Run the two focused Edge checks from the repository root in PowerShell.
 & ./tests/Pos.PcPos.BrowserHost/Test-EdgeReportReadRecovery.ps1 -Cases ClosingRefresh,TimelineRefresh
 ```
 
+## Following a shift to its report
+
+The delivery link on a closed shift opens the [report browser](0204-pos-closing-report-workspace.md)
+with the selected business date, store session and shift. It focuses the
+report heading. Selecting a report still requires a separate action. Use the
+return button to focus the original link without reloading or discarding the
+report. If the timeline has replaced that row, focus returns to its heading.
+
+The list and each continuation must belong to the selected branch, day,
+store, shift and closing operation. Before exposing a document, delivery
+details or cash history links, compare the saved close and captured cash
+summary with that timeline entry. If the report includes lifecycle data,
+check the recorded store opening and all shifts in order through the selected
+close. Ignore later shifts and changes to delivery status. Older reports
+without lifecycle data can only be checked against the base evidence.
+
+Delivery filters, draft edits and retries keep these checks while the applied
+date, store and shift still match the selection. A broader search has no
+timeline attribution. Selecting another shift starts a fresh search and
+cancels outstanding reads. The Edge case `TimelineRefresh` exercises the
+link, conflicting attribution, explicit recovery and keyboard return.
+
 ## Scope
 
 This closes the lifecycle timeline and recorded-closing display portion of

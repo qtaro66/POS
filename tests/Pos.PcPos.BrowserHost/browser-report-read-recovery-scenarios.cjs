@@ -71,6 +71,35 @@ async function execute({page,setup,login,api,button,check,rows,fingerprint,resul
   await closing().waitFor({ state: 'detached' })
   check(await opener.evaluate(el => document.activeElement === el), 'escape-focus-last-closed-shift')
   check(requests === 3, 'return-keeps-recovered-timeline')
+  result.Phase = 'timeline-report-link'
+  const link = timelinePanel().getByRole('button', { name: 'ดูการส่งรายงานของกะนี้', exact: true }).nth(1)
+  const chosen = timeline.body.stores[0].shifts[1]
+  await link.click()
+  await list().getByText('ตรวจสอบรายงานจากประวัติกะที่เลือก', { exact: true }).waitFor()
+  const openReport = list().getByRole('button', { name: 'ดูรายงานที่บันทึกไว้', exact: true })
+  await openReport.waitFor()
+  const query = reads.map(r => new URL(r.url())).filter(url => url.pathname === listPath).at(-1).searchParams
+  check(query.get('businessDate') === timeline.body.businessDate && query.get('storeSessionId') === chosen.storeSessionId &&
+   query.get('shiftId') === chosen.shiftId, 'timeline-report-exact-query')
+  check(await openReport.count() === 1 && await list().getByRole('heading', { level: 3 }).evaluate(el => document.activeElement === el), 'unique-shift-report-and-focus')
+
+  result.Phase = 'timeline-report-conflict'
+  await page.route(url => url.pathname.startsWith(listPath + '/') && url.pathname !== listPath + '/delivery', async route => {
+   const response = await route.fetch(), value = await response.json()
+   value.snapshot.closing.context.employeeId = 'OTHER-CLOSER'
+   if (value.lifecycle) value.lifecycle.shifts.at(-1).closing.context.employeeId = 'OTHER-CLOSER'
+   await route.fulfill({ response, json: value })
+  }, { times: 1 })
+  await openReport.click()
+  await detail().getByText(/^ข้อมูลรายงานไม่ตรงกับหลักฐานเดิม/).waitFor()
+  check(await detail().getByRole('article').count() === 0 && await detail().getByRole('button', { name: /^ดูบิลเงินสด/ }).count() === 0, 'timeline-conflicting-report-hidden')
+  await detail().getByRole('button', { name: refresh.Detail, exact: true }).click()
+  await detail().getByRole('article').waitFor()
+  check((await detail().innerText()).includes(chosen.shiftId), 'timeline-matching-report-restored')
+  const readCount = reads.filter(r => new URL(r.url()).pathname.startsWith(root)).length
+  await button('กลับไปยังกะที่เลือก').click()
+  check(await link.evaluate(el => document.activeElement === el), 'timeline-return-focus-on-exact-link')
+  check(reads.filter(r => new URL(r.url()).pathname.startsWith(root)).length === readCount, 'timeline-return-no-extra-reads')
  }
  if (mode === 'ListPageTimeout') {
   result.Phase = 'report-filter-recovery'

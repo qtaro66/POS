@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { QueryResult } from '../api/orderingClient.ts'
-import { matchesShiftClosing } from './shiftClosingEvidence.ts'
+import { matchesShiftClosing, type TimelineReportSource } from './shiftClosingEvidence.ts'
 import { systemRead } from './systemReadDeadline.ts'
 import type { StoreCashSummary, StoreCashTotals, StoreLifecycleState, StoreShiftEntry, StoreWorkspace, StoreTableTotals } from '../api/storeLifecycleContracts.ts'
 import type { OrderingReadClient } from '../ordering/readController.ts'
@@ -54,7 +54,7 @@ function CashSummary({ value, frozen = false, contextLabel }: { value: StoreCash
 type TimelineProps = {
   port: Port
   sourceState: StoreLifecycleState | null
-  onOpenReport?: (storeSessionId: string, shiftId: string) => void
+  onOpenReport?: (source: TimelineReportSource, trigger: HTMLButtonElement) => void
   onLock?: () => void
 }
 
@@ -84,7 +84,7 @@ export function StoreShiftTimeline({ port, sourceState, onOpenReport, onLock }: 
   if (!port.storeLifecycleWorkspace) return null
   const loading = workspace === undefined
   return <section className="panel store-timeline" aria-labelledby="store-timeline-title" aria-busy={loading}>
-    <header><h3 id="store-timeline-title">กะในวันธุรกิจ</h3><button className="refresh-button" onClick={refresh} disabled={loading}>อ่านประวัติกะอีกครั้ง</button></header>
+    <header><h3 id="store-timeline-title" tabIndex={-1}>กะในวันธุรกิจ</h3><button className="refresh-button" onClick={refresh} disabled={loading}>อ่านประวัติกะอีกครั้ง</button></header>
     {loading && <p role="status">กำลังอ่านประวัติกะ</p>}
     {workspace === null && <p role="alert">ยังอ่านประวัติกะไม่ได้</p>}
     {workspace && <TimelineEntries key={port.storeShiftClosing ? 'inspect' : 'list'} workspace={workspace} readClosing={port.storeShiftClosing} onOpenReport={onOpenReport} onLock={onLock} />}
@@ -118,7 +118,7 @@ function TimelineEntries({ workspace, readClosing, onOpenReport, onLock }: Pick<
         <p>เปิด <Timestamp value={shift.opened.occurredAt} /> · ระยะเวลา {duration(shift.opened.occurredAt, shift.closing?.context.occurredAt ?? workspace.asOf)}</p>
         {shift.closing && <><p>ผู้ปิด {shift.closing.context.employeeId} · ปิด <Timestamp value={shift.closing.context.occurredAt} /></p>
           {readClosing && <button className="refresh-button" onClick={event => setViewing({ shift, origin: event.currentTarget })}>ดูผลปิดกะ</button>}
-          {onOpenReport && <button className="refresh-button" onClick={() => onOpenReport(store.storeSessionId, shift.shiftId)}>ดูการส่งรายงานของกะนี้</button>}</>}
+          {onOpenReport && <button className="refresh-button" onClick={event => onOpenReport({ branchId: workspace.branchId, store, shift }, event.currentTarget)}>ดูการส่งรายงานของกะนี้</button>}</>}
       </li>
     ))}</ol>
     {viewing && readClosing && <ClosingDialog shift={viewing.shift} readClosing={readClosing} onLock={onLock}
