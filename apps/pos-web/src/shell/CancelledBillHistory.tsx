@@ -44,7 +44,7 @@ function Results({ port, criteria }: { port: CancelledBillHistoryPort; criteria:
   const [page, setPage] = useState<CancelledBillPage | null>(null), [busy, setBusy] = useState(true), [error, setError] = useState('')
   const [selected, setSelected] = useState<string | null>(null), [detail, setDetail] = useState<CancelledBillDetail | null>(null), [detailBusy, setDetailBusy] = useState(false), [detailError, setDetailError] = useState('')
   const alive = useRef(true), lock = useRef(false), listAbort = useRef<AbortController | null>(null), detailAbort = useRef<AbortController | null>(null), sequence = useRef(0), cursors = useRef(new Set<string>())
-  const navigation = useHistoryNavigation()
+  const { heading, open: openDetail, returnToRow } = useHistoryNavigation()
   const read = port.cancelledBills
   useEffect(() => {
     alive.current = true; const abort = new AbortController(); listAbort.current = abort
@@ -84,17 +84,17 @@ function Results({ port, criteria }: { port: CancelledBillHistoryPort; criteria:
     setDetail(null)
     setDetailError('')
     setDetailBusy(false)
-    navigation.returnToRow()
+    returnToRow()
   }
 
   return <div className="cash-history-split">
     <section className="history-results" aria-label="รายการบิลยกเลิก" aria-busy={busy}>
     <p>วันธุรกิจที่ใช้: {(page?.criteria ?? criteria).businessDate === 'Today' ? 'วันนี้ของสาขา (กำลังอ่าน)' : (page?.criteria ?? criteria).businessDate ?? 'ทุกวัน'} · เวลาสาขา Asia/Bangkok</p><p>เงื่อนไขที่ใช้: โต๊ะ {criteria.tableId ?? 'ทั้งหมด'} · รอบโต๊ะ {criteria.tableSessionId ?? 'ทั้งหมด'} · คำขอ {criteria.commandRequestId ?? 'ทั้งหมด'} · ครั้งละ {criteria.limit}</p><p>ผู้ทำรายการเดิม: {criteria.requesterEmployeeId ?? 'ทั้งหมด'} · ผู้อนุมัติเดิม: {criteria.approverEmployeeId ?? 'ทั้งหมด'} · เหตุผลมีข้อความ: {criteria.reasonContains ?? 'ทั้งหมด'}</p>
-    {busy && <p role="status">กำลังอ่านประวัติบิลยกเลิก</p>}{error && <p role="alert">{error}</p>}{page && <><p>เริ่มอ่านประวัติบิลยกเลิกเมื่อ <Time value={page.observedAt} /></p>{page.items.length === 0 ? <p>ไม่พบบิลยกเลิกตามเงื่อนไข</p> : <ol className="cancelled-history-list">{page.items.map(item => <li key={item.command.commandRequestId}><p>โต๊ะ {item.tableId} · รอบ {item.command.tableSessionId} · <Time value={item.committedAt} /></p><p>ผู้ทำรายการ {item.requesterEmployeeId} · ผู้อนุมัติ {item.approverEmployeeId} · รายการประวัติ {item.historicalLineCount}</p>{item.command.reason && <p>เหตุผล: {item.command.reason}</p>}<button type="button" aria-pressed={selected === item.command.commandRequestId} onClick={event => { navigation.open(event.currentTarget); void inspect(item) }}>ดูบิลยกเลิก {item.command.commandRequestId}</button></li>)}</ol>}{page.nextCursor && <button type="button" disabled={busy || !!error} onClick={() => { void more() }}>อ่านบิลยกเลิกหน้าถัดไป</button>}</>}
+    {busy && <p role="status">กำลังอ่านประวัติบิลยกเลิก</p>}{error && <p role="alert">{error}</p>}{page && <><p>เริ่มอ่านประวัติบิลยกเลิกเมื่อ <Time value={page.observedAt} /></p>{page.items.length === 0 ? <p>ไม่พบบิลยกเลิกตามเงื่อนไข</p> : <ol className="cancelled-history-list">{page.items.map(item => <li key={item.command.commandRequestId}><p>โต๊ะ {item.tableId} · รอบ {item.command.tableSessionId} · <Time value={item.committedAt} /></p><p>ผู้ทำรายการ {item.requesterEmployeeId} · ผู้อนุมัติ {item.approverEmployeeId} · รายการประวัติ {item.historicalLineCount}</p>{item.command.reason && <p>เหตุผล: {item.command.reason}</p>}<button type="button" aria-pressed={selected === item.command.commandRequestId} onClick={event => { openDetail(event.currentTarget); void inspect(item) }}>ดูบิลยกเลิก {item.command.commandRequestId}</button></li>)}</ol>}{page.nextCursor && <button type="button" disabled={busy || !!error} onClick={() => { void more() }}>อ่านบิลยกเลิกหน้าถัดไป</button>}</>}
     </section>
     {selected ? <section key={selected} aria-label="รายละเอียดบิลยกเลิก" className="cash-history-detail">
       <header className="history-detail-header">
-        <h3 ref={navigation.heading} tabIndex={-1}>หลักฐานตอนยกเลิกบิล</h3>
+        <h3 ref={heading} tabIndex={-1}>หลักฐานตอนยกเลิกบิล</h3>
         <button type="button" onClick={closeDetail}>ปิดรายละเอียดบิลยกเลิก</button>
       </header>
       <p>คำขอ {selected}</p>
