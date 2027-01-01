@@ -113,8 +113,10 @@ async function execute({ page, button, check, rows, fingerprint, result, origin 
     } else {
       await timeout(pause, detail, 'detail')
       check(await production.count() === 0 && await print.count() === 0, 'no-actions-without-detail')
-      if (cancelled) await select()
-      else await button('อ่านรายละเอียดธุรกรรมนี้ใหม่').click()
+      if (cancelled) {
+        await button('อ่านหลักฐานบิลยกเลิกนี้ใหม่').press('Enter')
+        check(await detail.locator(':scope > header > h3').evaluate(el => document.activeElement === el), 'retry-focus-on-detail')
+      } else await button('อ่านรายละเอียดธุรกรรมนี้ใหม่').click()
       await isDetail()
       sameRead(pause, 'detail')
       check(requests.filter(r => new URL(r.url()).pathname === path).length === 1, 'detail-retry-preserves-list')
@@ -198,26 +200,38 @@ async function execute({ page, button, check, rows, fingerprint, result, origin 
       ? url.pathname.startsWith(orders + '/') && url.pathname.endsWith('/attempts')
       : url.pathname === (move ? target + '/table-changes' : ordersPage ? orders : path)))
     await button(more).click()
-    await capture(pause, 'paging')
+    const continuation = await capture(pause, 'paging')
+    if (mode === 'CancelledPage') {
+      check(continuation.items.length === 11 && continuation.nextCursor === null, 'remaining-eleven-cancellations')
+    }
     check(!await button(more).count() || await button(more).isDisabled(), 'single-continuation')
     await timeout(pause, area, 'paging')
     check(JSON.stringify(await visible.allTextContents()) === JSON.stringify(original), 'first-page-intact')
-    if (cancelled || move) {
+    if (mode === 'CancelledPage') {
+      await list.getByLabel(/ค้นในเหตุผลเดิม/).fill('unapplied')
+      check(await button(more).isEnabled(), 'cancelled-page-retry-available')
+    } else if (cancelled || move) {
       check(await button(more).isDisabled(), 'restart-required')
       if (move) await button('อ่านประวัติเปลี่ยนโต๊ะใหม่').click()
       else if (ordersPage) await button('อ่านออร์เดอร์เดิมใหม่').click()
-      else if (sending) await button('อ่านหลักฐานงานพิมพ์เดิมใหม่').click()
-      else await refreshList()
+      else await button('อ่านหลักฐานงานพิมพ์เดิมใหม่').click()
       await visible.nth(expected - 1).waitFor()
       check(await button(more).isEnabled(), 'fresh-first-page')
     } else check(await button(more).isEnabled(), 'retry-available')
     result.Phase = 'paging-recovery'
     await button(more).click()
-    const total = move ? 11 : ordersPage ? 23 : sending ? cancelled ? 23 : 22 : cancelled ? 21 : 25
+    const total = move ? 11 : ordersPage ? 23 : sending ? cancelled ? 23 : 22 : cancelled ? 31 : 25
     await visible.nth(total - 1).waitFor()
     check(await visible.count() === total && await button(more).count() === 0, 'complete-page-without-duplicates')
     check(await area.getByRole('alert').count() === 0, 'page-recovered')
-    if (!cancelled && !move) sameRead(pause, 'paging')
+    if (mode === 'CancelledPage') {
+      sameRead(pause, 'paging')
+      const recovered = await visible.allTextContents()
+      const expectedRows = original.concat(continuation.items.map(item => 'ดูบิลยกเลิก ' + item.command.commandRequestId))
+      check(new Set(recovered).size === 31 && JSON.stringify(recovered) === JSON.stringify(expectedRows), 'exact-recovered-row-order')
+      check(requests.filter(r => new URL(r.url()).pathname === path).length === 3, 'no-first-page-reload')
+      check(await list.getByLabel(/ค้นในเหตุผลเดิม/).inputValue() === 'unapplied', 'retry-preserves-draft')
+    } else if (!cancelled && !move) sameRead(pause, 'paging')
     else check(pause.requests.length === 2, 'explicit-restart-then-next')
     if (nested) await isDetail()
   }

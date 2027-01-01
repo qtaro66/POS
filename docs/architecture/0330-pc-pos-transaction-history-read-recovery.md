@@ -23,11 +23,32 @@ evidence. A timeout gives no diagnosis of the Branch, the network or a device.
 | --- | --- |
 | Cash or cancelled bill search | Refresh the applied criteria. Unsubmitted edits remain separate. An unavailable list does not imply zero results. |
 | Selected receipt or original cash order | Read the same detail again without reloading the list. An absent cash detail reader is shown as unavailable. |
-| Cancelled bill or original cancelled order | Select the same recorded identifier again. Closing the detail retires its request. |
+| Cancelled bill | Retry the interrupted detail in its panel. Close retires the request and returns focus to the selected row. |
+| Original cancelled order | Select the same recorded identifier again. Closing the detail retires its request. |
 | Shift, receipt, events, prices, adjustments, transfers and table changes | Read the affected section again. Verified details in independent sections remain available. |
 | Original print jobs, copies and send attempts | Read the existing evidence again. Display the recorded status without sending a job or inferring a physical outcome. |
 | Additional pages | Keep the existing continuation policy. Lists retain their verified rows for an explicit retry or restart. Kitchen-copy history and its attempts hide incomplete results and require a fresh first page. |
 | [Pending kitchen copy](0335-pc-pos-kitchen-reprint-recovery.md) | Keep the pending identifier and the restriction on resubmission. An explicit status check uses the existing GET for that identifier. Only a valid matching status may clear the recovery entry. |
+
+## Cancelled bill recovery
+
+The initial search still uses refresh. A failed request for Today leaves the
+Branch day unconfirmed until a successful read. No local clock supplies a date.
+
+A transport timeout, network interruption or local read deadline leaves the
+next-page control available for an explicit retry. It repeats the GET with
+the same resolved filters, limit and cursor, even across Branch midnight.
+The asserted rows, observation, selected bill and unsaved edits stay in place.
+Only an accepted page consumes the cursor. HTTP errors, malformed responses,
+changed criteria, empty continuations, duplicate records and cursor cycles
+still block pagination until the cashier refreshes the applied search.
+
+An interrupted detail shows a retry button for the same cancellation ID.
+The heading receives focus on retry. The stored receipt must match the
+selected list record before the UI displays lines or reads related evidence.
+A mismatch never offers the interruption shortcut. Closing, replacing the
+selection, changing operator or leaving the page prevents late publication.
+Nested panels keep their existing recovery rules.
 
 Each continuation captures its original cursor. Busy and error states cannot
 authorize a write. Changing the cash list or detail reader starts a fresh
@@ -49,6 +70,21 @@ The UI tests exercise the 9,999 and 10,000 ms boundary, ports that ignore
 abort, immediate exceptions, delayed results and cancellation on replacement.
 They check stale values, explicit retries, draft isolation, timer cleanup,
 access to late fields and the pending kitchen-copy journal.
+
+For the cancelled history change, run these checks sequentially with fresh
+report paths on the same clean commit. The Paging and TransportFailure cases
+interrupt network requests. CancelledPage and CancelledDetail hold replies
+until the real ten-second deadline and check that retry uses the same URL.
+The date suite checks pinned days, stale pages and rejected continuations.
+
+~~~powershell
+pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeCancelledBillHistory.ps1 -ReportPath .handoff/cancelled-bills.json
+pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeCancelledHistoryDate.ps1 -ReportPath .handoff/cancelled-dates.json
+pwsh tests/Pos.PcPos.BrowserHost/Test-EdgeTransactionHistoryAcceptance.ps1 -Suites ReadRecovery -ReportPath .handoff/history-reads.json
+~~~
+
+The selected ReadRecovery suite produces a partial report. Only the full
+manifest below qualifies for the full acceptance check.
 
 TransactionHistoryAcceptance manifest 1 uses report schema 1. It reuses the
 existing native runner definitions. The cash and cancelled suite names gain

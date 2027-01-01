@@ -9,7 +9,7 @@ import { CancelledBillOrders } from './CancelledBillOrders.tsx'
 import { CancelledBillEvents } from './CancelledBillEvents.tsx'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { createOrderingClient } from '../api/orderingClient.ts'
-import { normalizeCancelledBillCriteria, type CancelledBillCriteria, type CancelledBillDetail, type CancelledBillPage } from '../api/cancelledBillHistoryContracts.ts'
+import { CancelledHistoryReadInterrupted, normalizeCancelledBillCriteria, type CancelledBillCriteria, type CancelledBillDetail, type CancelledBillPage } from '../api/cancelledBillHistoryContracts.ts'
 import type { CancelBillReceipt } from '../api/cancelBillContracts.ts'
 
 export type CancelledBillHistoryPort = Pick<ReturnType<typeof createOrderingClient>, 'cancelledBills' | 'cancelledBillDetail'> & Partial<Pick<ReturnType<typeof createOrderingClient>, 'cancelledTransferPrint' | 'cancelledTransferPrintAttempts' | 'cancelledTransferCopies' | 'cancelledTransferCopyAttempts' | 'cancelledBillPrintEvidence' | 'cancelledBillPrintAttempts' | 'cancelledBillOrders' | 'cancelledBillOrderDetail' | 'tableChangeCopies' | 'tableChangeCopyAttempts' | 'tableChangePrint' | 'tableChangePrintAttempts' | 'tableChangeHistory' | 'cancelledBillTransfers' | 'cancelledBillDraftPrices' | 'cancelledBillAdjustments' | 'cancelledBillEvents'>>
@@ -73,20 +73,27 @@ function Filters({ port }: { port: CancelledBillHistoryPort }) {
     <Results key={JSON.stringify(criteria) + ':' + revision} port={port} criteria={criteria} />
   </section>
 }
+// Owner disposal is checked separately, before displaying any recovery action.
+function interrupted(error: unknown) {
+  return error instanceof CancelledHistoryReadInterrupted ||
+    (error instanceof DOMException && error.name === 'AbortError')
+}
+
 function Results({ port, criteria }: { port: CancelledBillHistoryPort; criteria: CancelledBillCriteria }) {
-  const [page, setPage] = useState<CancelledBillPage | null>(null), [busy, setBusy] = useState(true), [error, setError] = useState('')
-  const [selected, setSelected] = useState<string | null>(null), [detail, setDetail] = useState<CancelledBillDetail | null>(null), [detailBusy, setDetailBusy] = useState(false), [detailError, setDetailError] = useState('')
+  const [page, setPage] = useState<CancelledBillPage | null>(null), [busy, setBusy] = useState(true)
+  const [failure, setFailure] = useState<'initial' | 'interrupted' | 'invalid' | null>(null)
+  const [selected, setSelected] = useState<CancelBillReceipt | null>(null), [detail, setDetail] = useState<CancelledBillDetail | null>(null), [detailBusy, setDetailBusy] = useState(false), [detailError, setDetailError] = useState<'interrupted' | 'invalid' | null>(null)
   const alive = useRef(true), lock = useRef(false), listAbort = useRef<AbortController | null>(null), detailAbort = useRef<AbortController | null>(null), sequence = useRef(0), cursors = useRef(new Set<string>())
   const { heading, open: openDetail, returnToRow } = useHistoryNavigation()
   const read = port.cancelledBills
   useEffect(() => {
     alive.current = true; const abort = new AbortController(); listAbort.current = abort
-    void historyRead(abort.signal, signal => read(criteria, undefined, signal)).then(value => { if (alive.current && !abort.signal.aborted) { setPage(value); setBusy(false) } }).catch(() => { if (alive.current && !abort.signal.aborted) { setError('อ่านประวัติบิลยกเลิกไม่ได้ กรุณาอ่านใหม่'); setBusy(false) } })
+    void historyRead(abort.signal, signal => read(criteria, undefined, signal)).then(value => { if (alive.current && !abort.signal.aborted) { setPage(value); setBusy(false) } }).catch(() => { if (alive.current && !abort.signal.aborted) { setFailure('initial'); setBusy(false) } })
     return () => { alive.current = false; abort.abort(); listAbort.current?.abort(); detailAbort.current?.abort() }
   }, [read, criteria])
   async function more() {
-    const cursor = page?.nextCursor; if (!page || !cursor || lock.current || busy) return
-    lock.current = true; setBusy(true); setError(''); const abort = new AbortController(); listAbort.current = abort
+    const cursor = page?.nextCursor; if (!page || !cursor || lock.current || busy || failure === 'invalid') return
+    lock.current = true; setBusy(true); setFailure(null); const abort = new AbortController(); listAbort.current = abort
     try {
       const value = await historyRead(abort.signal, signal => read(page.criteria, cursor, signal))
       if (!alive.current || abort.signal.aborted) return
@@ -96,41 +103,57 @@ function Results({ port, criteria }: { port: CancelledBillHistoryPort; criteria:
       const items = appendHistoryRows(page, value, cursors.current, item => item.command.commandRequestId)
       cursors.current.add(cursor)
       setPage({ ...page, nextCursor: value.nextCursor, items })
-    } catch { if (alive.current && !abort.signal.aborted) setError('อ่านหน้าถัดไปไม่ได้ คงผลเดิมไว้ กรุณาอ่านประวัติใหม่') }
-    finally { lock.current = false; if (alive.current && !abort.signal.aborted) setBusy(false) }
+    } catch (error) {
+      if (alive.current && !abort.signal.aborted) setFailure(interrupted(error) ? 'interrupted' : 'invalid')
+    } finally { lock.current = false; if (alive.current && !abort.signal.aborted) setBusy(false) }
   }
   async function inspect(item: CancelBillReceipt) {
     detailAbort.current?.abort(); const abort = new AbortController(); detailAbort.current = abort; const current = ++sequence.current
-    setSelected(item.command.commandRequestId); setDetail(null); setDetailBusy(true); setDetailError('')
+    setSelected(item); setDetail(null); setDetailBusy(true); setDetailError(null)
     try {
       const value = await historyRead(abort.signal, signal => port.cancelledBillDetail(item.command.commandRequestId, signal))
       if (!alive.current || current !== sequence.current || abort.signal.aborted) return
       if (JSON.stringify(value.receipt) !== JSON.stringify(item)) throw new Error('Changed historical cancellation.')
       setDetail(value)
-    } catch { if (alive.current && current === sequence.current && !abort.signal.aborted) setDetailError('อ่านหลักฐานบิลยกเลิกไม่ได้ กรุณาค้นหาใหม่') }
-    finally { if (alive.current && current === sequence.current && !abort.signal.aborted) setDetailBusy(false) }
+    } catch (error) {
+      if (alive.current && current === sequence.current && !abort.signal.aborted) {
+        setDetailError(interrupted(error) ? 'interrupted' : 'invalid')
+      }
+    } finally { if (alive.current && current === sequence.current && !abort.signal.aborted) setDetailBusy(false) }
   }
   function closeDetail() {
     sequence.current++
     detailAbort.current?.abort()
     setSelected(null)
     setDetail(null)
-    setDetailError('')
+    setDetailError(null)
     setDetailBusy(false)
     returnToRow()
   }
 
   return <div className="cash-history-split">
     <section className="history-results" aria-label="รายการบิลยกเลิก" aria-busy={busy}>
-    <p>วันธุรกิจที่ใช้: {(page?.criteria ?? criteria).businessDate === 'Today' ? 'วันนี้ของสาขา (กำลังอ่าน)' : (page?.criteria ?? criteria).businessDate ?? 'ทุกวัน'} · เวลาสาขา Asia/Bangkok</p><p>เงื่อนไขที่ใช้: โต๊ะ {criteria.tableId ?? 'ทั้งหมด'} · รอบโต๊ะ {criteria.tableSessionId ?? 'ทั้งหมด'} · คำขอ {criteria.commandRequestId ?? 'ทั้งหมด'} · ครั้งละ {criteria.limit}</p><p>ผู้ทำรายการเดิม: {criteria.requesterEmployeeId ?? 'ทั้งหมด'} · ผู้อนุมัติเดิม: {criteria.approverEmployeeId ?? 'ทั้งหมด'} · เหตุผลมีข้อความ: {criteria.reasonContains ?? 'ทั้งหมด'}</p>
-    {busy && <p role="status">กำลังอ่านประวัติบิลยกเลิก</p>}{error && <p role="alert">{error}</p>}{page && <><p>เริ่มอ่านประวัติบิลยกเลิกเมื่อ <Time value={page.observedAt} /></p>{page.items.length === 0 ? <p>ไม่พบบิลยกเลิกตามเงื่อนไข</p> : <ol className="cancelled-history-list">{page.items.map(item => <li key={item.command.commandRequestId}><p>โต๊ะ {item.tableId} · รอบ {item.command.tableSessionId} · <Time value={item.committedAt} /></p><p>ผู้ทำรายการ {item.requesterEmployeeId} · ผู้อนุมัติ {item.approverEmployeeId} · รายการประวัติ {item.historicalLineCount}</p>{item.command.reason && <p>เหตุผล: {item.command.reason}</p>}<button type="button" aria-pressed={selected === item.command.commandRequestId} onClick={event => { openDetail(event.currentTarget); void inspect(item) }}>ดูบิลยกเลิก {item.command.commandRequestId}</button></li>)}</ol>}{page.nextCursor && <button type="button" disabled={busy || !!error} onClick={() => { void more() }}>อ่านบิลยกเลิกหน้าถัดไป</button>}</>}
+    <p>วันธุรกิจที่ใช้: {(page?.criteria ?? criteria).businessDate === 'Today' ? (busy ? 'วันนี้ของสาขา (กำลังอ่าน)' : 'วันนี้ของสาขา (ยังยืนยันไม่ได้)') : (page?.criteria ?? criteria).businessDate ?? 'ทุกวัน'} · เวลาสาขา Asia/Bangkok</p><p>เงื่อนไขที่ใช้: โต๊ะ {criteria.tableId ?? 'ทั้งหมด'} · รอบโต๊ะ {criteria.tableSessionId ?? 'ทั้งหมด'} · คำขอ {criteria.commandRequestId ?? 'ทั้งหมด'} · ครั้งละ {criteria.limit}</p><p>ผู้ทำรายการเดิม: {criteria.requesterEmployeeId ?? 'ทั้งหมด'} · ผู้อนุมัติเดิม: {criteria.approverEmployeeId ?? 'ทั้งหมด'} · เหตุผลมีข้อความ: {criteria.reasonContains ?? 'ทั้งหมด'}</p>
+    {busy && <p role="status">กำลังอ่านประวัติบิลยกเลิก</p>}
+    {failure === 'initial' && <p role="alert">อ่านประวัติบิลยกเลิกไม่ได้ กรุณาอ่านใหม่</p>}
+    {page && <><p>เริ่มอ่านประวัติบิลยกเลิกเมื่อ <Time value={page.observedAt} /></p>{page.items.length === 0 ? <p>ไม่พบบิลยกเลิกตามเงื่อนไข</p> : <ol className="cancelled-history-list">{page.items.map(item => <li key={item.command.commandRequestId}><p>โต๊ะ {item.tableId} · รอบ {item.command.tableSessionId} · <Time value={item.committedAt} /></p><p>ผู้ทำรายการ {item.requesterEmployeeId} · ผู้อนุมัติ {item.approverEmployeeId} · รายการประวัติ {item.historicalLineCount}</p>{item.command.reason && <p>เหตุผล: {item.command.reason}</p>}<button type="button" aria-pressed={selected?.command.commandRequestId === item.command.commandRequestId} onClick={event => { openDetail(event.currentTarget); void inspect(item) }}>ดูบิลยกเลิก {item.command.commandRequestId}</button></li>)}</ol>}
+      {failure === 'invalid' && <p role="alert">อ่านหน้าถัดไปไม่ได้ คงผลเดิมไว้ กรุณาอ่านประวัติใหม่</p>}
+      {failure === 'interrupted' && <p role="alert">อ่านหน้าถัดไปไม่สำเร็จ คงผลเดิมไว้ กดอ่านบิลยกเลิกหน้าถัดไปเพื่อลองอีกครั้ง</p>}
+      {page.nextCursor && <button type="button" disabled={busy || failure === 'invalid'} onClick={() => { void more() }}>อ่านบิลยกเลิกหน้าถัดไป</button>}
+    </>}
     </section>
-    {selected ? <section key={selected} aria-label="รายละเอียดบิลยกเลิก" className="cash-history-detail">
+    {selected ? <section key={selected.command.commandRequestId} aria-label="รายละเอียดบิลยกเลิก" className="cash-history-detail">
       <header className="history-detail-header">
         <h3 ref={heading} tabIndex={-1}>หลักฐานตอนยกเลิกบิล</h3>
         <button type="button" onClick={closeDetail}>ปิดรายละเอียดบิลยกเลิก</button>
       </header>
-      <p>คำขอ {selected}</p>
-      {detailBusy && <p role="status">กำลังอ่านหลักฐานบิลยกเลิก</p>}{detailError && <p role="alert">{detailError}</p>}{detail && <><p>โต๊ะ {detail.receipt.tableId} · รอบ {detail.receipt.command.tableSessionId} · ยกเลิกเมื่อ <Time value={detail.receipt.committedAt} /></p><p>สถานะก่อนยกเลิก {detail.receipt.previousStatus} → {detail.receipt.status} · ยอดก่อนยกเลิก {money(detail.receipt.previousAmountDue)} บาท</p><p>ผู้ทำรายการ {detail.receipt.requesterEmployeeId} · ผู้อนุมัติ {detail.receipt.approverEmployeeId} · เครื่อง {detail.receipt.deviceId}</p>{detail.receipt.command.reason && <p>เหตุผลที่บันทึก: {detail.receipt.command.reason}</p>}{detail.lines.length === 0 ? <p>บิลนี้ไม่มีรายการที่เคยส่ง</p> : <ul>{detail.lines.map(line => <li key={line.orderLineId}><strong>{line.displayName}</strong><p>รหัส {line.orderLineId} · จำนวนเดิม {line.originalQuantity} · จำนวนมีผลตอนยกเลิก {line.activeQuantity} · สถานะที่บันทึก {line.status}</p><p>ราคาสินค้าที่บันทึก {money(line.unitPrice)} · Master {money(line.masterUnitPrice)} บาท · {line.fulfillmentType === 'DineIn' ? 'ทานที่ร้าน' : 'กลับบ้าน'}</p>{line.comment && <p>หมายเหตุ: {line.comment}</p>}</li>)}</ul>}<p>แสดงเฉพาะหลักฐานรายการที่บันทึกตอนยกเลิก ไม่เติมตัวเลือกหรือราคาเมนูปัจจุบัน</p>{port.cancelledBillOrders && port.cancelledBillOrderDetail && <CancelledBillOrders key={detail.receipt.command.commandRequestId} port={port as Required<Pick<CancelledBillHistoryPort, 'cancelledBillOrders' | 'cancelledBillOrderDetail'>> & Pick<CancelledBillHistoryPort, 'cancelledBillPrintEvidence' | 'cancelledBillPrintAttempts'>} subject={detail} />}{port.tableChangeHistory && <TableChangeHistory kind="CancelledBill" detail={detail} read={port.tableChangeHistory} print={port.tableChangePrint} attempts={port.tableChangePrintAttempts} copies={port.tableChangeCopies} copyAttempts={port.tableChangeCopyAttempts} />}{port.cancelledBillTransfers && <CancelledBillTransfers read={port.cancelledBillTransfers} subject={detail} print={port.cancelledTransferPrint} attempts={port.cancelledTransferPrintAttempts} copies={port.cancelledTransferCopies} copyAttempts={port.cancelledTransferCopyAttempts} />}{port.cancelledBillDraftPrices && <CancelledBillDraftPrices read={port.cancelledBillDraftPrices} subject={detail} />}{port.cancelledBillAdjustments && <CancelledBillAdjustments read={port.cancelledBillAdjustments} subject={detail} />}{port.cancelledBillEvents && <CancelledBillEvents key={detail.receipt.command.commandRequestId} read={port.cancelledBillEvents} subject={detail} />}</>}</section> : <p className="history-placeholder">เลือกบิลยกเลิกเพื่อดูหลักฐานที่บันทึกไว้</p>}
+      <p>คำขอ {selected.command.commandRequestId}</p>
+      {detailBusy && <p role="status">กำลังอ่านหลักฐานบิลยกเลิก</p>}
+      {detailError === 'invalid' && <p role="alert">อ่านหลักฐานบิลยกเลิกไม่ได้ กรุณาค้นหาใหม่</p>}
+      {detailError === 'interrupted' && <>
+        <p role="alert">ยังอ่านหลักฐานบิลยกเลิกนี้ไม่ได้ ลองอ่านบิลเดิมอีกครั้ง</p>
+        <button type="button" onClick={() => { heading.current?.focus(); void inspect(selected) }}>อ่านหลักฐานบิลยกเลิกนี้ใหม่</button>
+      </>}
+      {detail && <><p>โต๊ะ {detail.receipt.tableId} · รอบ {detail.receipt.command.tableSessionId} · ยกเลิกเมื่อ <Time value={detail.receipt.committedAt} /></p><p>สถานะก่อนยกเลิก {detail.receipt.previousStatus} → {detail.receipt.status} · ยอดก่อนยกเลิก {money(detail.receipt.previousAmountDue)} บาท</p><p>ผู้ทำรายการ {detail.receipt.requesterEmployeeId} · ผู้อนุมัติ {detail.receipt.approverEmployeeId} · เครื่อง {detail.receipt.deviceId}</p>{detail.receipt.command.reason && <p>เหตุผลที่บันทึก: {detail.receipt.command.reason}</p>}{detail.lines.length === 0 ? <p>บิลนี้ไม่มีรายการที่เคยส่ง</p> : <ul>{detail.lines.map(line => <li key={line.orderLineId}><strong>{line.displayName}</strong><p>รหัส {line.orderLineId} · จำนวนเดิม {line.originalQuantity} · จำนวนมีผลตอนยกเลิก {line.activeQuantity} · สถานะที่บันทึก {line.status}</p><p>ราคาสินค้าที่บันทึก {money(line.unitPrice)} · Master {money(line.masterUnitPrice)} บาท · {line.fulfillmentType === 'DineIn' ? 'ทานที่ร้าน' : 'กลับบ้าน'}</p>{line.comment && <p>หมายเหตุ: {line.comment}</p>}</li>)}</ul>}<p>แสดงเฉพาะหลักฐานรายการที่บันทึกตอนยกเลิก ไม่เติมตัวเลือกหรือราคาเมนูปัจจุบัน</p>{port.cancelledBillOrders && port.cancelledBillOrderDetail && <CancelledBillOrders key={detail.receipt.command.commandRequestId} port={port as Required<Pick<CancelledBillHistoryPort, 'cancelledBillOrders' | 'cancelledBillOrderDetail'>> & Pick<CancelledBillHistoryPort, 'cancelledBillPrintEvidence' | 'cancelledBillPrintAttempts'>} subject={detail} />}{port.tableChangeHistory && <TableChangeHistory kind="CancelledBill" detail={detail} read={port.tableChangeHistory} print={port.tableChangePrint} attempts={port.tableChangePrintAttempts} copies={port.tableChangeCopies} copyAttempts={port.tableChangeCopyAttempts} />}{port.cancelledBillTransfers && <CancelledBillTransfers read={port.cancelledBillTransfers} subject={detail} print={port.cancelledTransferPrint} attempts={port.cancelledTransferPrintAttempts} copies={port.cancelledTransferCopies} copyAttempts={port.cancelledTransferCopyAttempts} />}{port.cancelledBillDraftPrices && <CancelledBillDraftPrices read={port.cancelledBillDraftPrices} subject={detail} />}{port.cancelledBillAdjustments && <CancelledBillAdjustments read={port.cancelledBillAdjustments} subject={detail} />}{port.cancelledBillEvents && <CancelledBillEvents key={detail.receipt.command.commandRequestId} read={port.cancelledBillEvents} subject={detail} />}</>}</section> : <p className="history-placeholder">เลือกบิลยกเลิกเพื่อดูหลักฐานที่บันทึกไว้</p>}
   </div>
 }
