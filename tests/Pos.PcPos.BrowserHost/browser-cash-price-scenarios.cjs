@@ -1,3 +1,5 @@
+const { traceLine } = require('./browser-history-line-trace.cjs')
+
 async function execute({ page, result, check, rows, fingerprint, login, setup: initial, button, stopHost, startHost, api }) {
   let setup = initial
   const path = '/api/v1/ordering/transaction-history/cash-sales/CASH-PRICE-HISTORY/price-history', reads = [], writes = []
@@ -40,6 +42,12 @@ async function execute({ page, result, check, rows, fingerprint, login, setup: i
       check(await panel().locator('.cash-price-history-list > li').count() === 10, 'bounded-source-first-page'); await panel().getByRole('button', { name: 'อ่านหลักฐานส่วนลดหรือราคาเพิ่มเติม', exact: true }).click()
       await page.waitForFunction(() => document.querySelector('.cash-price-history-list')?.children.length === 11); check(await panel().locator('.cash-price-history-list > li').count() === 11, 'all-source-anchored-pages')
     }
+    if (result.Case === 'PagingDiscount') {
+      const whole = panel().getByText('ส่วนลดทั้งบิล', { exact: true }).first().locator('..')
+      check(await whole.getByRole('button').count() === 0, 'whole-bill-discount-has-no-order-link')
+    }
+    if (source === 'DraftPrice') check(await panel().getByRole('button', { name: 'ดูข้อมูลตอนส่งรายการนี้' }).count() === 0, 'draft-price-has-no-order-link')
+    else if (['Discount', 'CancelledTarget', 'PagingPrice', 'PagingDiscount'].includes(result.Case)) await traceLine({ page, panel, check, path, reads, rows, cancelled: false })
     if (result.Case === 'Replacement') { await panel().getByText(/^หลังเปลี่ยน: ไม่มีส่วนลด/).first().waitFor(); check(rows('discount_commands').length === 3, 'recorded-discount-removal') }
     if (result.Case === 'CancelledTarget') {
       const bill = JSON.parse(rows('cash_sales')[0].bill_snapshot_json), target = JSON.parse(rows('price_override_commands')[0].request_json).OrderLineId

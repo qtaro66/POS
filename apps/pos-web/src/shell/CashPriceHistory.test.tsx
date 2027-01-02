@@ -61,3 +61,45 @@ it('ignores late results from a replaced owner', async () => {
   const view = render(<CashPriceHistory read={old} subject={s} />); view.rerender(<CashPriceHistory read={client.cashPriceHistory} subject={s} />); await screen.findByText('ส่วนลดทั้งบิล')
   const stale = page(); stale.items[0].approverEmployeeId = 'STALE'; await act(async () => release({ kind: 'ok', value: parseCashPriceHistory(stale, s) })); expect(screen.queryByText(/ผู้อนุมัติ STALE/)).toBeNull()
 })
+
+it('keeps whole-bill discounts and pre-submit approvals unlinked', async () => {
+  const { client } = harness()
+  const inspect = vi.fn()
+  render(<CashPriceHistory read={client.cashPriceHistory} subject={cashItemizedDetail()} onInspectOrderLine={inspect} />)
+  await screen.findByText('ส่วนลดทั้งบิล')
+  expect(screen.queryByRole('button', { name: 'ดูข้อมูลตอนส่งรายการนี้' })).toBeNull()
+  fireEvent.click(screen.getByText('หลักฐานอนุมัติราคาก่อนส่ง'))
+  await screen.findByText('เหตุผลเดิม: Recorded draft')
+  expect(screen.queryByRole('button', { name: 'ดูข้อมูลตอนส่งรายการนี้' })).toBeNull()
+  expect(inspect).not.toHaveBeenCalled()
+})
+
+it('links a historical override absent from paid lines and preserves the expanded evidence', async () => {
+  const { client, calls } = harness()
+  const inspect = vi.fn()
+  render(<CashPriceHistory read={client.cashPriceHistory} subject={cashItemizedDetail()} onInspectOrderLine={inspect} />)
+  fireEvent.click(screen.getByText('หลักฐานเปลี่ยนราคาหลังส่ง'))
+  const origin = await screen.findByRole('button', { name: 'ดูข้อมูลตอนส่งรายการนี้' })
+  const details = screen.getByText('ส่วนลดที่บันทึกตอนเปลี่ยนราคา').closest('details')!
+  details.open = true
+  const before = calls.length
+  fireEvent.click(origin)
+  expect(inspect).toHaveBeenCalledExactlyOnceWith('ORIGINAL-CANCELLED-LINE', origin)
+  expect(details.open).toBe(true)
+  expect(calls).toHaveLength(before)
+})
+
+it('binds each cash discount to its own submitted line and never to its action id', async () => {
+  const { client } = harness()
+  const inspect = vi.fn()
+  const linked = ['LINE-A', 'LINE-B'].map((orderLineId, i) => ({
+    ...item('Discount', i + 1), discount: { ...item().discount!, orderLineId },
+  }))
+  const read: typeof client.cashPriceHistory = async subject => ({
+    kind: 'ok', value: parseCashPriceHistory({ ...page(), items: linked }, subject, {}),
+  })
+  render(<CashPriceHistory read={read} subject={cashItemizedDetail()} onInspectOrderLine={inspect} />)
+  const origins = await screen.findAllByRole('button', { name: 'ดูข้อมูลตอนส่งรายการนี้' })
+  fireEvent.click(origins[1])
+  expect(inspect).toHaveBeenCalledExactlyOnceWith('LINE-B', origins[1])
+})

@@ -102,6 +102,7 @@ function Results({ port, criteria, target }: HistoryProps & { criteria: Cancelle
   const list = useRef<HTMLOListElement>(null)
   const { origin, heading, open: openDetail, moveToBill, returnToRow } = useHistoryNavigation(!!target && !!selected)
   const { focus, inspectLine, clearLine } = useOrderLineLink()
+  const onInspectOrderLine = port.cancelledBillOrders && port.cancelledBillOrderDetail ? inspectLine : undefined
   const read = port.cancelledBills, readDetail = port.cancelledBillDetail
   const inspect = useCallback(async (item: CancelBillReceipt) => {
     detailAbort.current?.abort(); const abort = new AbortController(); detailAbort.current = abort; const current = ++sequence.current
@@ -191,16 +192,16 @@ function Results({ port, criteria, target }: HistoryProps & { criteria: Cancelle
       {detail && <><p>โต๊ะ {detail.receipt.tableId} · รอบ {detail.receipt.command.tableSessionId} · ยกเลิกเมื่อ <Time value={detail.receipt.committedAt} /></p><p>สถานะก่อนยกเลิก {detail.receipt.previousStatus} → {detail.receipt.status} · ยอดก่อนยกเลิก {money(detail.receipt.previousAmountDue)} บาท</p><p>ผู้ทำรายการ {detail.receipt.requesterEmployeeId} · ผู้อนุมัติ {detail.receipt.approverEmployeeId} · เครื่อง {detail.receipt.deviceId}</p>{detail.receipt.command.reason && <p>เหตุผลที่บันทึก: {detail.receipt.command.reason}</p>}
       <HistorySections label="หัวข้อบิลยกเลิก" sections={[
         { label: 'รายการสินค้า', content: <>{detail.lines.length === 0 ? <p>บิลนี้ไม่มีรายการที่เคยส่ง</p> : <ul>{detail.lines.map(line => <li key={line.orderLineId}><strong>{line.displayName}</strong>
-          {port.cancelledBillOrders && port.cancelledBillOrderDetail && (isCashHistoryId(line.orderLineId)
-            ? <button type="button" onClick={event => inspectLine(line.orderLineId, event.currentTarget)}>ดูข้อมูลตอนส่งรายการนี้</button>
+          {onInspectOrderLine && (isCashHistoryId(line.orderLineId)
+            ? <button type="button" onClick={event => onInspectOrderLine(line.orderLineId, event.currentTarget)}>ดูข้อมูลตอนส่งรายการนี้</button>
             : <p>รหัสรายการนี้ใช้ค้นหาออร์เดอร์เดิมไม่ได้</p>)}
           <p>รหัส {line.orderLineId} · จำนวนเดิม {line.originalQuantity} · จำนวนมีผลตอนยกเลิก {line.activeQuantity} · สถานะที่บันทึก {line.status}</p><p>ราคาสินค้าที่บันทึก {money(line.unitPrice)} · Master {money(line.masterUnitPrice)} บาท · {line.fulfillmentType === 'DineIn' ? 'ทานที่ร้าน' : 'กลับบ้าน'}</p>{line.comment && <p>หมายเหตุ: {line.comment}</p>}</li>)}</ul>}<p>แสดงเฉพาะหลักฐานรายการที่บันทึกตอนยกเลิก ไม่เติมตัวเลือกหรือราคาเมนูปัจจุบัน</p></> },
         { label: 'ออร์เดอร์เดิม', content: port.cancelledBillOrders && port.cancelledBillOrderDetail && <CancelledBillOrders focus={focus} key={detail.receipt.command.commandRequestId} port={port as Required<Pick<CancelledBillHistoryPort, 'cancelledBillOrders' | 'cancelledBillOrderDetail'>> & Pick<CancelledBillHistoryPort, 'cancelledBillPrintEvidence' | 'cancelledBillPrintAttempts'>} subject={detail} /> },
         { label: 'เปลี่ยนโต๊ะ', content: port.tableChangeHistory && <TableChangeHistory kind="CancelledBill" detail={detail} read={port.tableChangeHistory} print={port.tableChangePrint} attempts={port.tableChangePrintAttempts} copies={port.tableChangeCopies} copyAttempts={port.tableChangeCopyAttempts} /> },
         { label: 'ย้ายรายการ', content: port.cancelledBillTransfers && <CancelledBillTransfers read={port.cancelledBillTransfers} subject={detail} print={port.cancelledTransferPrint} attempts={port.cancelledTransferPrintAttempts} copies={port.cancelledTransferCopies} copyAttempts={port.cancelledTransferCopyAttempts} /> },
         { label: 'ราคาก่อนส่ง', content: port.cancelledBillDraftPrices && <CancelledBillDraftPrices read={port.cancelledBillDraftPrices} subject={detail} /> },
-        { label: 'ส่วนลดและราคา', content: port.cancelledBillAdjustments && <CancelledBillAdjustments read={port.cancelledBillAdjustments} subject={detail} /> },
-        { label: 'เหตุการณ์', content: port.cancelledBillEvents && <CancelledBillEvents key={detail.receipt.command.commandRequestId} read={port.cancelledBillEvents} subject={detail} /> },
+        { label: 'ส่วนลดและราคา', content: port.cancelledBillAdjustments && <CancelledBillAdjustments onInspectOrderLine={onInspectOrderLine} read={port.cancelledBillAdjustments} subject={detail} /> },
+        { label: 'เหตุการณ์', content: port.cancelledBillEvents && <CancelledBillEvents onInspectOrderLine={onInspectOrderLine} key={detail.receipt.command.commandRequestId} read={port.cancelledBillEvents} subject={detail} /> },
       ]} />
       </>}</section> : <p className="history-placeholder">เลือกบิลยกเลิกเพื่อดูหลักฐานที่บันทึกไว้</p>}
   </div>

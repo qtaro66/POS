@@ -50,6 +50,8 @@ export function useOrderReaderRevision(list: unknown, detail: unknown) {
   return source.revision
 }
 
+export type InspectOrderLine = (lineId: string, origin: HTMLButtonElement) => void
+
 export type OrderLineFocus = {
   orderLineId: string
   revision: number
