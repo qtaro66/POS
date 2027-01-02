@@ -33,5 +33,19 @@ export function useHistoryNavigation(linkedSelection = false) {
     origin.current = null
   }
 
-  return { origin, heading, open, moveToBill, returnToRow }
+  function focusHeading() {
+    heading.current?.focus()
+  }
+
+  return { origin, heading, open, moveToBill, returnToRow, focusHeading }
+}
+
+// Remount a nested result when either reader changes, including A -> B -> A.
+// The parent keeps the applied filters and the cashier's unsubmitted edits.
+export function useOrderReaderRevision(list: unknown, detail: unknown) {
+  const [source, setSource] = useState({ list, detail, revision: 0 })
+  if (source.list !== list || source.detail !== detail) {
+    setSource({ list, detail, revision: source.revision + 1 })
+  }
+  return source.revision
 }

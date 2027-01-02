@@ -56,3 +56,102 @@ it('ignores a late detail after selecting a different snapshot', async () => {
 it('hides old-owner results and discards an aborted list read when transport changes', async () => {
   const { client } = harness(); let release!: () => void; const pending = new Promise<void>(resolve => { release = resolve }), delayed = { ...client, cancelledBillOrders: vi.fn(async () => { await pending; return { kind: 'ok' as const, value: parseCancelledBillOrderPage(page(), subject(), {}) } }) }; const selected = subject(); const view = render(<CancelledBillOrders port={delayed} subject={selected} />); view.rerender(<CancelledBillOrders port={client} subject={selected} />); await screen.findByRole('button', { name: 'ดูออร์เดอร์เดิม KITCHEN · BATCH-1' }); await act(async () => { release(); await pending }); expect(client).toBeTruthy(); expect(screen.queryByRole('alert')).toBeNull()
 })
+
+const rowButton = (n: number) => screen.getByRole('button', { name: 'ดูออร์เดอร์เดิม KITCHEN · BATCH-' + n })
+const action = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement
+
+it('moves across two loaded pages of cancelled orders, retaining the draft and avoiding new list reads', async () => {
+  const { client, state, calls } = harness()
+  state.pages = true
+  render(<CancelledBillOrders port={client} subject={subject()} />)
+  const more = await screen.findByRole('button', { name: 'อ่านออร์เดอร์เพิ่มเติม' })
+  fireEvent.change(screen.getByLabelText('ชุดออร์เดอร์เดิมของบิลยกเลิก'), { target: { value: 'DRAFT' } })
+  fireEvent.click(rowButton(20))
+  await screen.findByText(/ชุด BATCH-20 ·/)
+  expect(action('ออร์เดอร์ถัดไป').disabled).toBe(true)
+  more.focus()
+  fireEvent.click(more)
+  await screen.findByText('ออร์เดอร์ที่ 20 จาก 21 ที่โหลดแล้ว')
+  expect(document.activeElement).toBe(rowButton(21))
+  expect(rowButton(20).getAttribute('aria-pressed')).toBe('true')
+  fireEvent.click(action('ออร์เดอร์ถัดไป'))
+  await screen.findByText(/ชุด BATCH-21 ·/)
+  expect(document.activeElement).toBe(screen.getByText('ข้อมูลออร์เดอร์ตอนส่ง'))
+  fireEvent.click(action('ออร์เดอร์ก่อนหน้า'))
+  await screen.findByText(/ชุด BATCH-20 ·/)
+  fireEvent.click(action('ปิดรายละเอียดออร์เดอร์'))
+  expect(document.activeElement).toBe(rowButton(20))
+  expect(rowButton(20).getAttribute('aria-pressed')).toBe('false')
+  expect(screen.getByDisplayValue('DRAFT')).toBeTruthy()
+  expect(calls.filter(c => c.url.pathname.endsWith('/production-orders'))).toHaveLength(2)
+  expect(calls.every(c => c.init.method === 'GET')).toBe(true)
+})
+
+it('retires an interrupted order on close and ignores the late reply', async () => {
+  const { client } = harness()
+  let release!: () => void
+  const waiting = new Promise<void>(resolve => { release = resolve })
+  const load = vi.fn(async (_subject: ReturnType<typeof subject>, _id: string, _signal?: AbortSignal) => {
+    await waiting
+    return { kind: 'ok' as const, value: parseCancelledBillOrderDetail(savedDetail(), subject(), 'SNAP:1') }
+  })
+  const print = vi.fn()
+  render(<CancelledBillOrders port={{ ...client, cancelledBillOrderDetail: load, cancelledBillPrintEvidence: print }} subject={subject()} />)
+  const row = await screen.findByRole('button', { name: /ดูออร์เดอร์เดิม/ })
+  fireEvent.click(row)
+  expect(screen.queryByText('ออร์เดอร์ถัดไป')).toBeNull()
+  fireEvent.click(action('ปิดรายละเอียดออร์เดอร์'))
+  expect(load.mock.calls[0][2]?.aborted).toBe(true)
+  await act(async () => { release(); await waiting })
+  expect(document.activeElement).toBe(row)
+  expect(screen.queryByText('ข้อมูลออร์เดอร์ตอนส่ง')).toBeNull()
+  expect(print).not.toHaveBeenCalled()
+})
+
+it('retries the same failed original without applying draft filters', async () => {
+  const { client, state, calls } = harness()
+  render(<CancelledBillOrders port={client} subject={subject()} />)
+  const row = await screen.findByRole('button', { name: /ดูออร์เดอร์เดิม/ })
+  state.mode = 'badDetail'
+  fireEvent.click(row)
+  await screen.findByRole('alert')
+  expect(screen.queryByText(/ชุด BATCH-1 ·/)).toBeNull()
+  state.mode = 'ok'
+  fireEvent.change(screen.getByLabelText('ชุดออร์เดอร์เดิมของบิลยกเลิก'), { target: { value: 'EDIT' } })
+  fireEvent.click(action('อ่านรายละเอียดออร์เดอร์นี้ใหม่'))
+  await screen.findByText(/ชุด BATCH-1 ·/)
+  expect(document.activeElement).toBe(screen.getByText('ข้อมูลออร์เดอร์ตอนส่ง'))
+  expect(screen.getByDisplayValue('EDIT')).toBeTruthy()
+  expect(calls[1].url.href).toBe(calls[2].url.href)
+  expect(calls.filter(c => c.url.pathname.endsWith('/production-orders'))).toHaveLength(1)
+})
+
+it('keeps the last valid order selected when a rejected page requires refresh', async () => {
+  const { client, state } = harness()
+  state.pages = true
+  render(<CancelledBillOrders port={client} subject={subject()} />)
+  const more = await screen.findByRole('button', { name: 'อ่านออร์เดอร์เพิ่มเติม' })
+  fireEvent.click(rowButton(20))
+  await screen.findByText(/ชุด BATCH-20 ·/)
+  state.mode = 'duplicate'
+  more.focus()
+  fireEvent.click(more)
+  await screen.findByRole('alert')
+  expect(document.activeElement).toBe(screen.getByRole('alert'))
+  expect(action('ออร์เดอร์ถัดไป').disabled).toBe(true)
+  expect(screen.getByText('ออร์เดอร์ที่ 20 จาก 20 ที่โหลดแล้ว')).toBeTruthy()
+  fireEvent.click(action('ปิดรายละเอียดออร์เดอร์'))
+  expect(document.activeElement).toBe(rowButton(20))
+})
+
+it('does not reopen an old selection if a cancelled order reader returns', async () => {
+  const { client } = harness()
+  const original = subject()
+  const view = render(<CancelledBillOrders port={client} subject={original} />)
+  fireEvent.click(await screen.findByRole('button', { name: /ดูออร์เดอร์เดิม/ }))
+  await screen.findByText(/ชุด BATCH-1 ·/)
+  view.rerender(<CancelledBillOrders port={harness().client} subject={original} />)
+  view.rerender(<CancelledBillOrders port={client} subject={original} />)
+  expect((await screen.findByRole('button', { name: /ดูออร์เดอร์เดิม/ })).getAttribute('aria-pressed')).toBe('false')
+  expect(screen.queryByText('ข้อมูลออร์เดอร์ตอนส่ง')).toBeNull()
+})

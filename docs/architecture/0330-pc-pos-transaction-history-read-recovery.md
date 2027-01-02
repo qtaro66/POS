@@ -24,7 +24,7 @@ evidence. A timeout gives no diagnosis of the Branch, the network or a device.
 | Cash or cancelled bill search | Refresh the applied criteria. Unsubmitted edits remain separate. An unavailable list does not imply zero results. |
 | Selected receipt or original cash order | Read the same detail again without reloading the list. An absent cash detail reader is shown as unavailable. |
 | Cancelled bill | Retry the interrupted detail in its panel. Close retires the request and returns focus to the selected row. |
-| Original cancelled order | Select the same recorded identifier again. Closing the detail retires its request. |
+| Original cancelled order | Retry the selected original or choose another loaded order. Closing the detail retires its request. |
 | Shift, receipt, events, prices, adjustments, transfers and table changes | Read the affected section again. Verified details in independent sections remain available. |
 | Original print jobs, copies and send attempts | Read the existing evidence again. Display the recorded status without sending a job or inferring a physical outcome. |
 | Additional pages | Keep the existing continuation policy. Lists retain their verified rows for an explicit retry or restart. Kitchen-copy history and its attempts hide incomplete results and require a fresh first page. |
@@ -83,6 +83,31 @@ cancels the focus transfer. Replacing the search also discards that transfer.
 Both Edge Paging scenarios verify the first new row is visible and focused
 with no selection. The cancelled scenario retries an interrupted read. Cash
 SourceFailure checks focus on the retry control after rejected responses.
+
+## Inspecting the original orders within a bill
+
+Open a recorded production order in a cash or cancelled bill to move focus to
+its detail heading. With two or more loaded orders, use the previous and next
+buttons to inspect one snapshot at a time. They follow the current list order
+and stop at each end. The position counts loaded order snapshots, independent
+of the bill position, quantities or number of printed copies.
+
+Only the order list requests another page. The first added row receives focus
+if the cashier is still waiting at that control. This leaves the inspected
+order open and preserves unsubmitted filters. A failed cash continuation can
+be retried. A rejected or interrupted cancelled-order continuation still
+requires refreshing its order list. Neither path replaces the parent bill.
+
+Retrying an unavailable detail requests the same snapshot and focuses the
+heading. Replacing or closing the order retires its outstanding reads and
+removes its print evidence. Close returns focus to the last inspected order.
+Replacing either order reader resets the results and selection, even when a
+previous reader returns. The cashier can still edit the draft filters.
+
+These are read-only operations. They do not submit an order or send a print
+job. The Edge ReadRecovery suite checks both order and print recovery paths,
+closing back to the selected row, and moving between rows 20 and 21 after
+a cancelled-order page timeout and explicit refresh.
 
 ## Reviewing consecutive bills
 

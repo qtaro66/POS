@@ -169,8 +169,8 @@ async function execute({ page, button, check, rows, fingerprint, result, origin 
     check(await attempts.count() === 0, 'no-stale-print-attempts')
     result.Phase = 'original-recovery'
     if (order) {
-      if (cancelled) await orderRows.first().click()
-      else await button('อ่านรายละเอียดงานผลิตนี้ใหม่').click()
+      await button(cancelled ? 'อ่านรายละเอียดออร์เดอร์นี้ใหม่' : 'อ่านรายละเอียดงานผลิตนี้ใหม่').press('Enter')
+      check(await orderDetail.locator('h5').first().evaluate(node => document.activeElement === node), 'retry-focuses-original-order')
     } else {
       check(await orderDetail.isVisible(), 'original-order-still-visible')
       await button(cancelled ? 'อ่านหลักฐานงานพิมพ์เดิมใหม่' : 'อ่านหลักฐานงานพิมพ์ใหม่').click()
@@ -179,6 +179,11 @@ async function execute({ page, button, check, rows, fingerprint, result, origin 
     await attempts.getByRole('listitem').first().waitFor()
     sameRead(pause, 'order')
     check(await orderDetail.getByRole('alert').count() === 0, 'original-print-evidence-recovered')
+    await button('ปิดรายละเอียดออร์เดอร์').press('Enter')
+    await orderDetail.waitFor({ state: 'detached' })
+    check(await orderRows.first().evaluate(node => document.activeElement === node && node.getAttribute('aria-pressed') === 'false'),
+      'close-returns-to-order-row')
+    await isDetail()
   }
   async function pagination() {
     const move = mode.endsWith('MovePage'), ordersPage = mode === 'CancelledOrdersPage', sending = mode.endsWith('AttemptsPage')
@@ -224,6 +229,22 @@ async function execute({ page, button, check, rows, fingerprint, result, origin 
     await visible.nth(total - 1).waitFor()
     check(await visible.count() === total && await button(more).count() === 0, 'complete-page-without-duplicates')
     check(await area.getByRole('alert').count() === 0, 'page-recovered')
+    if (ordersPage) {
+      const focused = locator => locator.evaluate(node => document.activeElement === node)
+      check(await focused(orderRows.nth(expected)) && !await orderDetail.count(), 'paging-focus-without-order-selection')
+      const listReads = () => requests.filter(r => new URL(r.url()).pathname === orders).length
+      const readsBefore = listReads()
+      await orderRows.nth(expected).press('Enter')
+      for (const [index, action] of [[20, null], [19, 'ออร์เดอร์ก่อนหน้า'], [20, 'ออร์เดอร์ถัดไป']]) {
+        if (action) await button(action).press('Enter')
+        await orderDetail.getByText('ออร์เดอร์ที่ ' + (index + 1) + ' จาก 23 ที่โหลดแล้ว', { exact: true }).waitFor()
+        await orderDetail.locator(':scope > ol > li').first().waitFor()
+        check(await focused(orderDetail.locator('h5').first()) &&
+          await orderRows.nth(index).getAttribute('aria-pressed') === 'true', 'loaded-order-selected-and-focused')
+      }
+      await button('ปิดรายละเอียดออร์เดอร์').press('Enter')
+      check(await focused(orderRows.nth(expected)) && listReads() === readsBefore, 'return-without-order-list-request')
+    }
     if (mode === 'CancelledPage') {
       sameRead(pause, 'paging')
       const recovered = await visible.allTextContents()
