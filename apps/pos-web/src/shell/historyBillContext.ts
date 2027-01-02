@@ -10,8 +10,33 @@ export const billSources = {
 } as const
 export type BillSource = keyof typeof billSources
 export type BillTarget = { lineId: string; source: BillSource; origin: HTMLButtonElement }
+type Evidence = { id: string; button: HTMLButtonElement; source: BillSource; requestId?: string }
+
+// The existing source buttons define which links are valid. Notify only
+// their recorded line when a panel loads, pages, filters or unmounts.
+export function createLineEvidence() {
+  let snapshot: readonly Evidence[] = []
+  const listeners = new Set<() => void>()
+  function publish(next: Evidence[]) {
+    snapshot = next
+    listeners.forEach(notify => notify())
+  }
+  return {
+    register(entry: Evidence) {
+      publish([...snapshot, entry])
+      return () => publish(snapshot.filter(value => value !== entry))
+    },
+    subscribe(notify: () => void) {
+      listeners.add(notify)
+      return () => { listeners.delete(notify) }
+    },
+    read: () => snapshot,
+  }
+}
+export type LineEvidence = ReturnType<typeof createLineEvidence>
+
 type Links = {
-  captured?: ReadonlySet<string>
+  captured?: ReadonlyMap<string, LineEvidence>
   target?: BillTarget
   select: (target?: BillTarget) => void
   inspectOrder?: InspectOrderLine

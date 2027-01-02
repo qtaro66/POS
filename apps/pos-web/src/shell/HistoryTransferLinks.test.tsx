@@ -131,3 +131,15 @@ it('restores a collapsed transfer on return from the independent order search', 
   expect(document.activeElement).toBe(origin)
   expect(origin.closest('details')?.open).toBe(true)
 })
+
+it.each(['Incoming', 'Outgoing'] as const)('opens the exact collapsed %s transfer from the local bill side', direction => {
+  render(<Panel item={{ ...transfer, direction }} copies={2} />)
+  const target = direction === 'Incoming' ? 'DEST' : 'SOURCE'
+  const summary = screen.getByText('หลักฐานที่โหลดแล้วสำหรับรายการนี้ (2)')
+  expect(summary.closest('li')?.textContent).toContain('Same name · ' + target)
+  fireEvent.click(summary)
+  fireEvent.click(button('ไปยังการย้าย · คำขอ MOVE-1'))
+  const disclosures = screen.getAllByText('ดูรายการที่ย้าย 1 รายการ').map(el => el.closest('details')!)
+  expect(disclosures.map(el => el.open)).toEqual([false, true])
+  expect(document.activeElement).toBe(within(disclosures[1]).getByRole('button', { name: bill }))
+})

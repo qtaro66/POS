@@ -155,6 +155,30 @@ list, recomputes totals, or searches a different bill.
 The CashHistory Flow and CancelledOrderSearch Line Edge cases check local
 navigation, focus and preserved evidence using the disposable Branch host.
 
+## From a bill item to loaded evidence
+
+Each paid or cancelled item can expand a list of links to evidence already
+present in the same bill. The count describes available links only. It is
+not a historical total. No link list appears when the row has no targets.
+
+The existing “ดูรายการนี้ในบิล” buttons register with their exact recorded
+line. This includes the displayed original order, line discounts, submitted
+price changes, cancellation events and the local side of transfers. Each
+request is identified separately, even for repeated actions on one item.
+Incoming transfers use the destination ID and outgoing transfers the source
+ID. No link is inferred from a name, draft, bill-wide discount or missing line.
+
+Selecting a shortcut focuses that exact button, reopening its transfer
+disclosure when necessary. The button takes the cashier back to the item.
+This makes no request and leaves search edits, other return targets and print
+evidence in place. Links follow mounted rows as pages arrive, an order is
+isolated or the cashier switches evidence sources. Changing bills discards
+the index. No evidence is retained outside the open detail.
+
+The Edge cash and cancelled scenarios follow shortcuts in both directions,
+including paged adjustments and collapsed transfers. They exercise the
+existing read-only fixtures without contacting hardware.
+
 ## From an evidence row to the recorded bill item
 
 Within a paid or cancelled bill, the cashier can follow a submitted order
