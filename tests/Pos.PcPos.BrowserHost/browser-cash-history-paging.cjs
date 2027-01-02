@@ -222,6 +222,10 @@ async function run(dist, caseName) {
         const session = history().getByLabel('รหัสรอบโต๊ะ', { exact: true })
         stage('edit-receipt-day')
         await dates.selectOption('All')
+        await require('./history-navigation-checks.cjs').checkLongHistoryFilter({
+          input: history().getByLabel('เลขใบเสร็จ', { exact: true }), value: 'R'.repeat(129),
+          submit: history().getByRole('button', { name: 'ค้นหาธุรกรรม', exact: true }), check, name: 'receipt-number',
+        })
         stage('edit-receipt-session')
         await session.fill('X'.repeat(257))
         await history().getByRole('button', { name: 'ค้นหาธุรกรรม', exact: true }).click()

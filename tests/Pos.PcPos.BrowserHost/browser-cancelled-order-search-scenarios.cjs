@@ -45,6 +45,10 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
   const order=panel().getByRole('region',{name:'รายละเอียดออร์เดอร์บิลยกเลิก',exact:true})
   const jump=order.getByRole('button',{name:'ไปยังรายการที่ค้นหา',exact:true})
   await jump.waitFor()
+  await require('./history-navigation-checks.cjs').checkLongHistoryFilter({
+    input: panel().getByLabel(labels.orderLineId), value: 'L'.repeat(257),
+    submit: panel().getByRole('button', { name: 'ค้นหาออร์เดอร์บิลยกเลิก', exact: true }), check, name: 'cancelled-order-line',
+  })
   await panel().getByLabel(labels.orderLineId).fill('NOT-APPLIED')
   await jump.press('Enter')
   const mark=order.getByText('ตรงกับรหัสรายการที่ค้นหา',{exact:true}).locator('..')

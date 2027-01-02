@@ -1,3 +1,5 @@
+import { HistoryFilterInput } from './HistoryFilterInput.tsx'
+import { useHistoryFilterErrors } from './useHistoryFilterErrors.ts'
 import { HistoryBillItems } from './HistoryBillItems.tsx'
 import { HistoryBillScope } from './HistoryBillLinks.tsx'
 import { isCashHistoryId } from '../api/cashHistoryContracts.ts'
@@ -43,7 +45,8 @@ function Filters({ port, target }: HistoryProps) {
   const queryDay = dateMode === 'All' ? undefined : dateMode === 'Today' ? 'Today' : day
   const [table, setTable] = useState(criteria.tableId ?? ''), [session, setSession] = useState(criteria.tableSessionId ?? '')
   const [request, setRequest] = useState(criteria.commandRequestId ?? ''), [limit, setLimit] = useState(criteria.limit)
-  const [revision, setRevision] = useState(0), [error, setError] = useState('')
+  const [revision, setRevision] = useState(0)
+  const { form, invalid, reject, clearErrors } = useHistoryFilterErrors()
   const dirty = auditCriteria.requesterEmployeeId !== criteria.requesterEmployeeId || auditCriteria.approverEmployeeId !== criteria.approverEmployeeId || auditCriteria.reasonContains !== criteria.reasonContains || queryDay !== criteria.businessDate || (table.trim() || null) !== criteria.tableId || (session.trim() || null) !== criteria.tableSessionId || (request.trim() || null) !== criteria.commandRequestId || limit !== criteria.limit
   function fillFilters(value: CancelledBillCriteria) {
     setDateMode(value.businessDate === undefined ? 'All' : value.businessDate === 'Today' ? 'Today' : 'Date')
@@ -55,7 +58,7 @@ function Filters({ port, target }: HistoryProps) {
     setApprover(value.approverEmployeeId ?? '')
     setReason(value.reasonContains ?? '')
     setLimit(value.limit)
-    setError('')
+    clearErrors()
   }
   function resetFilters() {
     const defaults = normalizeCancelledBillCriteria({ businessDate: 'Today' })
@@ -66,27 +69,28 @@ function Filters({ port, target }: HistoryProps) {
   }
   function apply(event: FormEvent) {
     event.preventDefault()
-    try { const value = normalizeCancelledBillCriteria({ tableId: table.trim() || null, tableSessionId: session.trim() || null, commandRequestId: request.trim() || null, limit, ...auditCriteria, ...(queryDay === undefined ? {} : { businessDate: queryDay }) }); setLinked(undefined); setCriteria(value); setRevision(v => v + 1); setError('') }
-    catch { setError('ตรวจวันธุรกิจ รหัสค้นหา และข้อความเหตุผลก่อนค้นหา') }
+    try { const value = normalizeCancelledBillCriteria({ tableId: table.trim() || null, tableSessionId: session.trim() || null, commandRequestId: request.trim() || null, limit, ...auditCriteria, ...(queryDay === undefined ? {} : { businessDate: queryDay }) }); setLinked(undefined); setCriteria(value); setRevision(v => v + 1); clearErrors() }
+    catch { reject() }
   }
   return <section className="cancelled-history-workspace" aria-label="ประวัติบิลยกเลิกก่อนชำระ"><h2>ประวัติบิลยกเลิกก่อนชำระ</h2><p>อ่านข้อมูลที่บันทึกไว้ของสาขานี้ ไม่ต้องใช้ PIN เพิ่ม และไม่มีคำสั่งยกเลิก แก้ไข คืนเงิน หรือพิมพ์จากหน้านี้</p>
     {linked && <p>เปิดจากผลยกเลิกบิล · โต๊ะ {linked.tableId} · คำขอ {linked.command.commandRequestId}</p>}
-    <form className="cash-history-filters" aria-label="ค้นหาบิลยกเลิก" onSubmit={apply} onChange={() => setError('')}>
+    <form noValidate ref={form} className="cash-history-filters" aria-label="ค้นหาบิลยกเลิก" onSubmit={apply} onChange={clearErrors}>
       <label>ช่วงวันของบิลยกเลิก<select ref={dateFilter} value={dateMode} onChange={event => setDateMode(event.target.value as typeof dateMode)}><option value="Today">วันนี้ของสาขา</option><option value="Date">วันที่ระบุ</option><option value="All">ทุกวัน</option></select></label>
-      <label>วันธุรกิจบิลยกเลิก<input type="date" value={day} disabled={dateMode !== 'Date'} onChange={event => setDay(event.target.value)} /></label>
-      <label>รหัสโต๊ะตอนยกเลิก<input maxLength={128} value={table} onChange={event => setTable(event.target.value)} /></label>
-      <label>รอบโต๊ะที่ยกเลิก<input maxLength={128} value={session} onChange={event => setSession(event.target.value)} /></label>
-      <label>รหัสคำขอยกเลิกบิล<input maxLength={36} value={request} onChange={event => setRequest(event.target.value)} /></label>
-      <label>รหัสผู้ทำรายการบิลยกเลิก<input maxLength={128} value={requester} onChange={event => setRequester(event.target.value)} /></label>
-      <label>รหัสผู้อนุมัติบิลยกเลิก<input maxLength={128} value={approver} onChange={event => setApprover(event.target.value)} /></label>
-      <label>ค้นในเหตุผลเดิม (ตรงตัว)<input maxLength={500} value={reason} onChange={event => setReason(event.target.value)} /></label>
+      <HistoryFilterInput label="วันธุรกิจบิลยกเลิก" kind="date" value={day} disabled={dateMode !== 'Date'}
+        required={dateMode === 'Date'} onChange={setDay} invalid={invalid} />
+      <HistoryFilterInput label="รหัสโต๊ะตอนยกเลิก" kind="cancelled" value={table} onChange={setTable} invalid={invalid} />
+      <HistoryFilterInput label="รอบโต๊ะที่ยกเลิก" kind="cancelled" value={session} onChange={setSession} invalid={invalid} />
+      <HistoryFilterInput label="รหัสคำขอยกเลิกบิล" kind="request" value={request} onChange={setRequest} invalid={invalid} />
+      <HistoryFilterInput label="รหัสผู้ทำรายการบิลยกเลิก" kind="cancelled" value={requester} onChange={setRequester} invalid={invalid} />
+      <HistoryFilterInput label="รหัสผู้อนุมัติบิลยกเลิก" kind="cancelled" value={approver} onChange={setApprover} invalid={invalid} />
+      <HistoryFilterInput label="ค้นในเหตุผลเดิม (ตรงตัว)" kind="reason" value={reason} onChange={setReason} invalid={invalid} />
       <label>จำนวนบิลยกเลิกต่อหน้า<select value={limit} onChange={event => setLimit(Number(event.target.value))}>{[10, 20, 50].map(value => <option key={value} value={value}>{value}</option>)}</select></label>
       <button type="submit">ค้นหาบิลยกเลิก</button>
       <button type="button" onClick={resetFilters}>ล้างตัวกรองบิลยกเลิก</button>
       <button type="button" onClick={() => setRevision(v => v + 1)}>อ่านประวัติบิลยกเลิกใหม่</button>
       {dirty && <button type="button" onClick={() => { fillFilters(criteria); dateFilter.current?.focus() }}>คืนค่าตัวกรองบิลยกเลิกที่ใช้ค้นหา</button>}
     </form>
-    {dirty && <p role="status">ตัวกรองบิลยกเลิกยังไม่ถูกใช้ ผลลัพธ์ยังเป็นเงื่อนไขเดิม</p>}{error && <p role="alert">{error}</p>}
+    {dirty && <p role="status">ตัวกรองบิลยกเลิกยังไม่ถูกใช้ ผลลัพธ์ยังเป็นเงื่อนไขเดิม</p>}{invalid && <p role="alert">ตรวจวันธุรกิจ รหัสค้นหา และข้อความเหตุผลก่อนค้นหา</p>}
     <Results key={JSON.stringify(criteria) + ':' + revision} port={port} criteria={criteria} target={linked} />
   </section>
 }

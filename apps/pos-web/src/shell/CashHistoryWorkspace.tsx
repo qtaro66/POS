@@ -1,3 +1,5 @@
+import { HistoryFilterInput } from './HistoryFilterInput.tsx'
+import { useHistoryFilterErrors } from './useHistoryFilterErrors.ts'
 import { HistoryBillItems } from './HistoryBillItems.tsx'
 import { HistoryBillScope } from './HistoryBillLinks.tsx'
 import { HistoryPaging } from './HistoryPaging.tsx'
@@ -204,7 +206,7 @@ function Workspace({ port, target }: { port: Port; target?: CashHistoryTarget | 
     setSource({ list: port.cashHistory, detail: port.cashHistoryDetail, revision: source.revision + 1 })
   }
   const dateFilter = useRef<HTMLSelectElement>(null)
-  const [invalid, setInvalid] = useState(false)
+  const { form, invalid, reject, clearErrors } = useHistoryFilterErrors()
   const [dateMode, setDateMode] = useState<'Today' | 'Date' | 'All'>(target ? 'Date' : 'Today')
   const [day, setDay] = useState(target?.businessDate ?? '')
   const [receipt, setReceipt] = useState(query.receiptNumber ?? '')
@@ -235,13 +237,13 @@ function Workspace({ port, target }: { port: Port; target?: CashHistoryTarget | 
     setMethod(value.paymentMethod ?? 'All')
     setStatus(value.status ?? 'All')
     setOutcome(value.receiptOutcome ?? 'All')
-    setInvalid(false)
+    clearErrors()
   }
   function apply(event: FormEvent) {
     event.preventDefault()
     try { validateCashHistoryQuery(draft) }
-    catch { setInvalid(true); return }
-    setInvalid(false)
+    catch { reject(); return }
+    clearErrors()
     setLinked(undefined)
     setQuery(draft)
     setRevision(value => value + 1)
@@ -261,16 +263,17 @@ function Workspace({ port, target }: { port: Port; target?: CashHistoryTarget | 
       <p>คำขอปิด {report.reportRequestId} · แสดงบิลเงินสดที่สาขาอ่านได้ในขณะนี้ ยอดในรายงานยังเป็นยอดที่บันทึกไว้เมื่อปิด</p>
       <HistoryReportLink source={report} />
     </section> : <p>{linked && 'receipt' in linked ? 'เปิดจากใบเสร็จ ' + linked.receipt + ' · วันธุรกิจ ' + linked.businessDate : 'มุมมองเงินสดนี้เริ่มต้นด้วยวันธุรกิจปัจจุบันจากสาขา'}</p>}
-    <form className="cash-history-filters" onSubmit={apply} onChange={() => setInvalid(false)}>
+    <form ref={form} className="cash-history-filters" onSubmit={apply} onChange={clearErrors}>
       <label>ช่วงวันธุรกรรมเงินสด<select ref={dateFilter} value={dateMode} onChange={event => { const value = event.target.value as typeof dateMode; setDateMode(value); if (value !== 'Date') setDay('') }}><option value="Today">วันนี้ของสาขา</option><option value="Date">วันที่ระบุ</option><option value="All">ทุกวัน</option></select></label>
-      <label>วันธุรกิจ<input type="date" value={day} disabled={dateMode === 'All'} required={dateMode === 'Date'} onChange={event => { setDay(event.target.value); setDateMode(event.target.value ? 'Date' : 'Today') }} /></label>
-      <label>เลขใบเสร็จ<input value={receipt} maxLength={128} onChange={event => setReceipt(event.target.value)} /></label>
-      <label>รหัสรอบโต๊ะ<input value={table} onChange={event => setTable(event.target.value)} /></label>
-      <label>รหัสโต๊ะ ณ คิดเงิน<input value={recordedTable} maxLength={256} onChange={event => setRecordedTable(event.target.value)} /></label>
-      <label>รหัสชุดออเดอร์เดิม<input value={batch} maxLength={256} onChange={event => setBatch(event.target.value)} /></label>
-      <label>รหัสพนักงานที่รับเงินเดิม<input value={employee} maxLength={256} onChange={event => setEmployee(event.target.value)} /></label>
-      <label>รหัสรอบร้านเดิม<input value={store} maxLength={256} onChange={event => setStore(event.target.value)} /></label>
-      <label>รหัสกะเดิม<input value={shift} maxLength={256} onChange={event => setShift(event.target.value)} /></label>
+      <HistoryFilterInput label="วันธุรกิจ" kind="date" value={day} disabled={dateMode === 'All'} required={dateMode === 'Date'}
+        onChange={value => { setDay(value); setDateMode(value ? 'Date' : 'Today') }} invalid={invalid} />
+      <HistoryFilterInput label="เลขใบเสร็จ" kind="receipt" value={receipt} onChange={setReceipt} invalid={invalid} />
+      <HistoryFilterInput label="รหัสรอบโต๊ะ" kind="identifier" value={table} onChange={setTable} invalid={invalid} />
+      <HistoryFilterInput label="รหัสโต๊ะ ณ คิดเงิน" kind="identifier" value={recordedTable} onChange={setRecordedTable} invalid={invalid} />
+      <HistoryFilterInput label="รหัสชุดออเดอร์เดิม" kind="identifier" value={batch} onChange={setBatch} invalid={invalid} />
+      <HistoryFilterInput label="รหัสพนักงานที่รับเงินเดิม" kind="identifier" value={employee} onChange={setEmployee} invalid={invalid} />
+      <HistoryFilterInput label="รหัสรอบร้านเดิม" kind="identifier" value={store} onChange={setStore} invalid={invalid} />
+      <HistoryFilterInput label="รหัสกะเดิม" kind="identifier" value={shift} onChange={setShift} invalid={invalid} />
       <label>ช่องทางชำระ<select value={method} onChange={event => setMethod(event.target.value as 'All' | 'Cash')}><option value="All">ทั้งหมดที่รองรับ</option><option value="Cash">เงินสด</option></select></label>
       <label>สถานะธุรกรรม<select value={status} onChange={event => setStatus(event.target.value as 'All' | 'Completed')}><option value="All">ทั้งหมดที่รองรับ</option><option value="Completed">ชำระสำเร็จ</option></select></label>
       <label>ผลจำลองใบเสร็จ<select value={outcome} onChange={event => setOutcome(event.target.value as ReceiptOutcome | 'All')}>

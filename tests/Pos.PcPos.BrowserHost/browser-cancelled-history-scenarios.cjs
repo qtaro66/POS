@@ -111,6 +111,10 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
       const requestId = panel().getByLabel('รหัสคำขอยกเลิกบิล')
       await dates.selectOption('All')
       await pageSize.selectOption('50')
+      await require('./history-navigation-checks.cjs').checkLongHistoryFilter({
+        input: requestId, value: receipt.command.commandRequestId + '-extra',
+        submit: panel().getByRole('button', { name: 'ค้นหาบิลยกเลิก', exact: true }), check, name: 'cancelled-request',
+      })
       await requestId.fill('incomplete')
       await panel().getByRole('button', { name: 'ค้นหาบิลยกเลิก', exact: true }).click()
       await panel().getByText(/^ตรวจวันธุรกิจ รหัสค้นหา/).waitFor()
