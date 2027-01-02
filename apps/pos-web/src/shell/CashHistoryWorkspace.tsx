@@ -1,3 +1,4 @@
+import { HistoryBillLine, HistoryTransferScope } from './HistoryTransferLinks.tsx'
 import { HistoryPaging } from './HistoryPaging.tsx'
 import { HistoryBillNavigation } from './HistoryBillNavigation.tsx'
 import { HistorySections } from './HistorySections.tsx'
@@ -38,13 +39,13 @@ function Bill({ value, onInspectOrderLine }: { value: CashHistoryBill; onInspect
     <p>รหัสโต๊ะ ณ คิดเงิน {value.tableId} · คำขอคิดเงินเดิม {value.paymentRequestId}</p>
     <p>คิดเงินเมื่อ <Time value={value.capturedAt} /> · ข้อมูลเมนูรุ่น {value.masterDataVersion} · นโยบายคำนวณรุ่น {value.calculationPolicyVersion}</p>
     <p>VAT ที่บันทึก {value.vatRate}% · ค่าบริการที่บันทึก {value.serviceChargeRate}%</p>
-    {value.items.length === 0 ? <p>ใบคิดเงินเดิมบันทึกรายการสินค้าเป็นรายการว่าง</p> : <ol>{value.items.map(line => <li key={line.orderLineId}>
+    {value.items.length === 0 ? <p>ใบคิดเงินเดิมบันทึกรายการสินค้าเป็นรายการว่าง</p> : <ol>{value.items.map(line => <HistoryBillLine key={line.orderLineId} lineId={line.orderLineId}>
       <h5 className="cash-history-recorded-text">{line.displayName}</h5>{onInspectOrderLine && <button type="button" onClick={event => onInspectOrderLine(line.orderLineId, event.currentTarget)}>ดูข้อมูลตอนส่งรายการนี้</button>}<p>ชุดออเดอร์ {line.orderBatchId} · รหัสรายการ {line.orderLineId}</p>
       <p>{line.fulfillmentType === 'DineIn' ? 'ทานที่ร้าน' : 'กลับบ้าน'} · จำนวนที่คิดเงิน {line.quantity} · ราคาต่อหน่วยที่บันทึก {money(line.unitPrice)} บาท</p>
       {line.options.length > 0 && <ul aria-label={'ตัวเลือกของ ' + line.orderLineId}>{line.options.map((option, index) => <li key={index} className="cash-history-recorded-text">{option.displayName} ×{option.quantityPerItem} ต่อหน่วย · {money(option.unitPrice)} บาท</li>)}</ul>}
       {line.comment !== null && <p className="cash-history-recorded-text">หมายเหตุ: {line.comment}</p>}
       <p>ยอดก่อนส่วนลดที่บันทึก {money(line.grossAmount)} บาท · <Discount value={line.discount} /> · ยอดหลังส่วนลดที่บันทึก {money(line.netAmount)} บาท</p>
-    </li>)}</ol>}
+    </HistoryBillLine>)}</ol>}
     <p>ส่วนลดท้ายบิลเดิม: <Discount value={value.billDiscount} /></p>
     <p>ราคาและยอดเป็นข้อมูลที่บันทึกเดิม ไม่คำนวณใหม่ด้วยเมนูหรือนโยบายปัจจุบัน</p>
   </section>
@@ -69,6 +70,7 @@ function Detail({ item, branchId, read, tableChangeCopiesRead, tableChangeCopyAt
       <button type="button" onClick={() => { setSnapshot(null); setAttempt(n => n + 1) }}>อ่านรายละเอียดธุรกรรมนี้ใหม่</button>
     </> : <>
       <h4>{value.receiptNumber}</h4><p>ชำระเงินสดสำเร็จ · วันธุรกิจ {value.businessDate}</p>
+      <HistoryTransferScope key={value.requestId} lines={detail.bill?.items} inspectOrder={onInspectOrderLine}>
       <HistorySections label="หัวข้อบิลเงินสด" sections={[
         { label: 'ยอดชำระ', content: <>
           <dl className="store-attribution"><div><dt>บันทึกเมื่อ</dt><dd><Time value={value.capturedAt} /></dd></div>
@@ -91,6 +93,7 @@ function Detail({ item, branchId, read, tableChangeCopiesRead, tableChangeCopyAt
         { label: 'เหตุการณ์', content: <CashHistoryEvents onInspectOrderLine={onInspectOrderLine} read={eventsRead} branchId={detail.branchId} requestId={value.requestId} tableSessionId={value.tableSessionId} /> },
         { label: 'งานผลิต', content: <CashHistoryProductionOrders reprintsRead={reprintsRead} reprintAttemptsRead={reprintAttemptsRead} printRead={printRead} attemptsRead={printAttemptsRead} read={productionRead} detailRead={productionDetailRead} branchId={detail.branchId} requestId={value.requestId} tableSessionId={value.tableSessionId} focus={focus} /> },
       ]} />
+      </HistoryTransferScope>
       <p>หลักฐานนี้ไม่ครอบคลุมเหตุการณ์ปรับราคาหรือมูลค่าการยกเลิกที่ไม่ได้บันทึกไว้</p>
     </>}
   </>
