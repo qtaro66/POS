@@ -128,4 +128,20 @@ async function checkHistoryNavigation({ page, list, detail, row, closeName, firs
   }
 }
 
-module.exports = { checkHistoryNavigation, checkAppendedBills }
+// Exercise the browser's real length handling. A valid prefix must not
+// silently replace the cashier's full draft on a rejected search.
+async function checkLongHistoryFilter({ input, value, submit, check, name }) {
+  await input.fill(value)
+  check(await input.inputValue() === value, name + '-preserves-overlong-draft')
+  await submit.click()
+  check(await input.evaluate(el => {
+    const hint = document.getElementById(el.getAttribute('aria-describedby'))
+    return document.activeElement === el && el.getAttribute('aria-invalid') === 'true' &&
+      !!hint && !!hint.innerText.trim() && hint.getClientRects().length > 0
+  }), name + '-focus-and-visible-hint')
+  await input.fill('')
+  check(await input.evaluate(el => !el.hasAttribute('aria-invalid') && !el.hasAttribute('aria-describedby')),
+    name + '-clears-error-on-edit')
+}
+
+module.exports = { checkLongHistoryFilter, checkHistoryNavigation, checkAppendedBills }

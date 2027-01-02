@@ -11,6 +11,9 @@
 .cash-history-filters { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin-block: 1rem; }
 .cash-history-filters label { display: grid; gap: .35rem; min-width: 0; max-width: 100%; }
 .cash-history-filters :is(input, select) { min-width: 0; max-width: 100%; min-height: 2.75rem; padding: .5rem; border: 1px solid #a6bacb; border-radius: .4rem; font: inherit; }
+.history-filter-field { min-width: 0; max-width: 100%; }
+.history-filter-field input[aria-invalid="true"] { border: 2px solid #a51d22; }
+.history-filter-field small { display: block; margin-block-start: .25rem; max-width: 24ch; color: #a51d22; }
 .cash-history-split { display: grid; grid-template-columns: minmax(16rem, 1fr) minmax(0, 2fr); gap: 1rem; align-items: start; }
 .history-results, .cash-history-detail {
   min-width: 0;

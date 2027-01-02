@@ -64,6 +64,37 @@ retry, command replay, new API, financial rule, migration, dependency or CI
 budget is introduced. A transport that ignores cancellation can keep running
 internally. The UI is free to move on when its own wait ends.
 
+## Preserving long search drafts
+
+A browser maxlength can turn a pasted cancellation request ID with an
+extra suffix into a valid 36-character ID. The same risk applies to receipt
+numbers, table and staff identifiers, reason text and original order filters.
+The cash, cancelled and original order search forms keep the complete
+single-line draft editable. The existing query validators check the value
+before a search can replace the applied criteria.
+
+| Filter | Existing limit |
+| --- | --- |
+| Cash receipt number | 128 |
+| Other cash identifiers and original order filters in either bill | 256 |
+| Cancelled table, session and employee identifiers | 128 |
+| Cancellation request | 36 characters in the existing lowercase UUID format |
+| Recorded reason substring | 500 |
+
+Length checks use the contract's JavaScript string length. The bill searches
+and cancelled order filters trim outer whitespace before validation. Cash
+original order IDs retain exact matching, including rejection of padding.
+
+On rejection the form identifies invalid fields, associates each with its
+hint and focuses the first one, including on repeated submission. Editing,
+restoring or clearing the filters removes the old hints. A rejected search
+keeps the current pages, selection, detail, links and observation intact.
+Refresh still reads the applied criteria.
+
+The native Edge CashHistory Flow, CancelledOrderSearch Line and both bill
+Paging cases exercise overlong input, keyboard focus and restoration while
+the original results stay open.
+
 ## Loading more bills with the keyboard
 
 The footer of each nonempty list reports its loaded bill count and whether

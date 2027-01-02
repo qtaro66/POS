@@ -1,3 +1,5 @@
+import { HistoryFilterInput } from './HistoryFilterInput.tsx'
+import { useHistoryFilterErrors } from './useHistoryFilterErrors.ts'
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { validateCashHistoryProductionQuery, type CashHistoryProductionQuery } from '../api/cashHistoryProductionContracts.ts'
 import type { OrderLineFocus } from './useHistoryNavigation.ts'
@@ -22,13 +24,13 @@ export function HistoryOrderSearch({ cancelled, focus, children }: Props) {
     focus ? { ...defaults, orderLineId: focus.orderLineId } : defaults)
   const [draft, setDraft] = useState(query)
   const [revision, setRevision] = useState(0)
-  const [invalid, setInvalid] = useState(false)
+  const { form, invalid, reject, clearErrors } = useHistoryFilterErrors()
   const first = useRef<HTMLInputElement>(null)
   const dirty = fields.some(key => (draft[key] ?? '') !== (query[key] ?? ''))
   const name = cancelled ? 'ออร์เดอร์บิลยกเลิก' : 'งานผลิต'
 
   function search(next: CashHistoryProductionQuery) {
-    setInvalid(false)
+    clearErrors()
     setDraft(next)
     setQuery(next)
     setRevision(n => n + 1)
@@ -43,22 +45,21 @@ export function HistoryOrderSearch({ cancelled, focus, children }: Props) {
       if (value) next[field] = value
     }
     try { validateCashHistoryProductionQuery(next) }
-    catch { setInvalid(true); return }
+    catch { reject(); return }
     search(next)
   }
 
   return <>
-    <form className="cash-history-filters" onSubmit={apply}>
-      {fields.map((field, index) => <label key={field}>
-        {labels[cancelled ? 'cancelled' : 'cash'][index]}
-        <input ref={index === 0 ? first : undefined} maxLength={256} value={draft[field] ?? ''}
-          onChange={event => { setInvalid(false); setDraft({ ...draft, [field]: event.target.value }) }} />
-      </label>)}
+    <form ref={form} className="cash-history-filters" onSubmit={apply}>
+      {fields.map((field, index) => <HistoryFilterInput key={field}
+        label={labels[cancelled ? 'cancelled' : 'cash'][index]} kind={cancelled ? 'identifier' : 'exactOrder'}
+        ref={index === 0 ? first : undefined} value={draft[field] ?? ''} invalid={invalid}
+        onChange={value => { clearErrors(); setDraft({ ...draft, [field]: value }) }} />)}
       <button type="submit">{cancelled ? 'ค้นหาออร์เดอร์บิลยกเลิก' : 'ค้นหางานผลิตเดิม'}</button>
       <button type="button" onClick={() => search(defaults)}>ล้างตัวกรอง{name}</button>
       <button type="button" onClick={() => setRevision(n => n + 1)}>{cancelled ? 'อ่านออร์เดอร์เดิมใหม่' : 'อ่านงานผลิตเดิมใหม่'}</button>
       {dirty && <button type="button" onClick={() => {
-        setInvalid(false)
+        clearErrors()
         setDraft(query)
         first.current?.focus()
       }}>คืนค่าตัวกรอง{name}ที่ใช้ค้นหา</button>}

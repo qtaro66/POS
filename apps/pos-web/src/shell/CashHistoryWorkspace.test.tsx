@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import { CashHistoryWorkspace } from './CashHistoryWorkspace.tsx'
 import { cashDetail, cashItem, cashPage } from '../api/cashHistoryTestFixtures.ts'
@@ -533,4 +534,51 @@ it('offers no adjacent actions on a single linked receipt', async () => {
   expect(screen.queryByText('บิลถัดไป')).toBeNull()
   fireEvent.click(cashButton('กลับไปรายการเงินสด'))
   expect(document.activeElement).toBe(screen.getByRole('button', { name: /TEST-001/ }))
+})
+
+it('rejects a pasted receipt prefix and flags every overlong cash identifier without changing the linked sale', async () => {
+  const port = ports(), user = userEvent.setup()
+  render(<CashHistoryWorkspace port={port} scopeKey="cash" target={link} />)
+  const selected = await screen.findByText('employee-1')
+  const receipt = screen.getByLabelText('เลขใบเสร็จ') as HTMLInputElement
+  const ids = ['รหัสรอบโต๊ะ', 'รหัสโต๊ะ ณ คิดเงิน', 'รหัสชุดออเดอร์เดิม', 'รหัสพนักงานที่รับเงินเดิม', 'รหัสรอบร้านเดิม', 'รหัสกะเดิม']
+  const fields = ids.map(label => screen.getByLabelText(label) as HTMLInputElement)
+  for (const field of fields) {
+    expect(field.hasAttribute('maxlength')).toBe(false)
+    fireEvent.change(field, { target: { value: 'A'.repeat(257) } })
+  }
+  await user.clear(receipt)
+  await user.paste('R'.repeat(129))
+  const submit = screen.getByRole('button', { name: 'ค้นหาธุรกรรม' })
+  await user.click(submit)
+  expect(receipt.value).toBe('R'.repeat(129))
+  expect(document.activeElement).toBe(receipt)
+  expect(document.getElementById(receipt.getAttribute('aria-describedby')!)?.textContent).toContain('129/128')
+  for (const field of fields) {
+    expect(field.getAttribute('aria-invalid')).toBe('true')
+    expect(document.getElementById(field.getAttribute('aria-describedby')!)?.textContent).toContain('257/256')
+  }
+  await user.click(submit)
+  expect(document.activeElement).toBe(receipt)
+  fireEvent.change(receipt, { target: { value: 'R'.repeat(128) } })
+  expect(receipt.hasAttribute('aria-describedby')).toBe(false)
+  await user.click(submit)
+  expect(document.activeElement).toBe(fields[0])
+  await user.click(screen.getByRole('button', { name: 'คืนค่าตัวกรองเงินสดที่ใช้ค้นหา' }))
+  expect(receipt.value).toBe(link.receipt)
+  expect(fields[0].value).toBe(link.tableSessionId)
+  expect(selected.isConnected).toBe(true)
+  expect(port.cashHistory).toHaveBeenCalledOnce()
+  expect(port.cashHistoryDetail).toHaveBeenCalledOnce()
+})
+
+it('applies the complete trimmed receipt and order batch at their contract limits', async () => {
+  const port = ports()
+  render(<CashHistoryWorkspace port={port} scopeKey="cash" />)
+  await screen.findByRole('button', { name: /TEST-001/ })
+  const receiptNumber = 'R'.repeat(128), orderBatchId = 'A'.repeat(256)
+  fireEvent.change(screen.getByLabelText('เลขใบเสร็จ'), { target: { value: ' ' + receiptNumber + ' ' } })
+  fireEvent.change(screen.getByLabelText('รหัสชุดออเดอร์เดิม'), { target: { value: ' ' + orderBatchId + ' ' } })
+  fireEvent.click(screen.getByRole('button', { name: 'ค้นหาธุรกรรม' }))
+  expect(port.cashHistory.mock.calls[1][0]).toMatchObject({ receiptNumber, orderBatchId })
 })

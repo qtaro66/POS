@@ -194,6 +194,10 @@ async function run(dist, caseName) {
       if (cancellation) await page.setViewportSize({ width: 620, height: 800 })
       try {
         equal(await lines.count(), 2, 'all-original-lines-initially-visible')
+        await require('./history-navigation-checks.cjs').checkLongHistoryFilter({
+          input: filter, value: 'L'.repeat(257), submit: button(production(), 'ค้นหางานผลิตเดิม'),
+          check, name: 'cash-order-line',
+        })
         await filter.fill('NOT-APPLIED')
         await jump.press('Enter')
         check(index >= 0 && await mark.evaluate((el, n) => document.activeElement === el && el.value === n, index + 1), 'applied-line-position-and-focus')
