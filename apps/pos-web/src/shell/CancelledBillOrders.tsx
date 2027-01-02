@@ -1,3 +1,4 @@
+import { HistoryOrderLines } from './HistoryOrderLines.tsx'
 import { HistoryOrderSearch } from './HistoryOrderSearch.tsx'
 import { useOrderReaderRevision, type OrderLineFocus } from './useHistoryNavigation.ts'
 import { HistoryOrders } from './HistoryOrders.tsx'
@@ -56,7 +57,9 @@ function Source({ port, subject, query }: { port: Port; subject: CancelledBillDe
           <p role="alert">{detailError}</p>
           <button type="button" onClick={() => { focusHeading(); void inspect(item) }}>อ่านรายละเอียดออร์เดอร์นี้ใหม่</button>
         </> : !detail ? <p role="status">กำลังอ่านรายละเอียดออร์เดอร์</p> : <>
-          <p>ชุด {detail.snapshot.orderBatchId} · โต๊ะตอนส่ง {detail.snapshot.tableId} · สถานีเดิม {detail.snapshot.productionStationId}</p><p>คำขอเดิม {detail.snapshot.submittedRequestId} · <time dateTime={detail.snapshot.submittedAt}>{detail.snapshot.submittedAt}</time></p><ol>{detail.lines.map(line => <li key={line.orderLineId}><strong className="cash-history-recorded-text">{line.displayName}</strong><p>จำนวนตอนส่ง {line.quantity} · ลำดับเดิม {line.lineSequence} · {line.fulfillmentType === 'DineIn' ? 'ทานที่ร้าน' : 'กลับบ้าน'}</p>{line.options.length > 0 && <ul>{line.options.map((option, index) => <li key={index} className="cash-history-recorded-text">{option.displayName} ×{option.quantityPerItem} ต่อหน่วย</li>)}</ul>}{line.comment !== null && <p className="cash-history-recorded-text">หมายเหตุเดิม: {line.comment}</p>}</li>)}</ol>{port.cancelledBillPrintEvidence && port.cancelledBillPrintAttempts && <CancelledBillPrintEvidence port={port as CancelledBillPrintPort} subject={subject} order={detail} />}
+          <p>ชุด {detail.snapshot.orderBatchId} · โต๊ะตอนส่ง {detail.snapshot.tableId} · สถานีเดิม {detail.snapshot.productionStationId}</p><p>คำขอเดิม {detail.snapshot.submittedRequestId} · <time dateTime={detail.snapshot.submittedAt}>{detail.snapshot.submittedAt}</time></p>
+          <HistoryOrderLines lines={detail.lines} appliedLineId={query.orderLineId} />
+          {port.cancelledBillPrintEvidence && port.cancelledBillPrintAttempts && <CancelledBillPrintEvidence port={port as CancelledBillPrintPort} subject={subject} order={detail} />}
         </>}
       </HistoryOrders>)}
   </div>

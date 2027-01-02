@@ -33,7 +33,7 @@ async function run(dist, caseName) {
   const directory = join(tmpdir(), 'pc-pos-browser-' + fixtureId)
   const databasePath = join(directory, 'branch.db')
   let host, browser, context, page, before, watchdog
-  let expectedSessionEnd = false, sessionEnds = 0, cashListReads = 0
+  let expectedSessionEnd = false, sessionEnds = 0, cashListReads = 0, originalReads = 0
   const holds = []
   const businessWrites = [], badCache = [], external = [], pageErrors = []
   const failedCheck = code => { result.Phase = ('check-' + code.replace(/[^A-Za-z0-9._-]+/g, '-')).slice(0, 64) }
@@ -179,7 +179,35 @@ async function run(dist, caseName) {
       const selected = await original().elementHandle()
       const filter = production().getByLabel('รหัสรายการตอนส่ง', { exact: true })
       const applied = await filter.inputValue()
-      await filter.fill('NOT-APPLIED')
+      const before = originalReads
+      const lines = original().locator(':scope > ol > li')
+      const index = value.payload.lines.findIndex(line => line.orderLineId === applied)
+      const jump = button(original(), 'ไปยังรายการที่ค้นหา')
+      const toggle = button(original(), 'แสดงเฉพาะรายการที่ค้นหา')
+      const mark = original().getByText('ตรงกับรหัสรายการที่ค้นหา', { exact: true }).locator('..')
+      const visibility = await attempts().elementHandle()
+      const viewport = page.viewportSize()
+      if (cancellation) await page.setViewportSize({ width: 620, height: 800 })
+      try {
+        equal(await lines.count(), 2, 'all-original-lines-initially-visible')
+        await filter.fill('NOT-APPLIED')
+        await jump.press('Enter')
+        check(index >= 0 && await mark.evaluate((el, n) => document.activeElement === el && el.value === n, index + 1), 'applied-line-position-and-focus')
+        await hasText(mark, 'รหัสรายการ ' + applied + ' ·')
+        await button(mark, 'กลับไปยังตัวเลือกรายการ').press('Enter')
+        check(await jump.evaluate(el => document.activeElement === el), 'back-to-line-controls')
+        await toggle.press('Enter')
+        equal(await lines.count(), 1, 'isolate-exact-line')
+        equal(await toggle.getAttribute('aria-pressed'), 'true', 'isolation-is-visible')
+        await hasText(mark, 'รหัสรายการ ' + applied + ' ·')
+        check(await visibility.evaluate(el => el.isConnected), 'original-attempts-preserved')
+        equal(await attempts().locator(':scope > ol > li').count(), 20, 'attempt-count-preserved')
+        await toggle.press('Enter')
+        equal(await lines.count(), 2, 'all-original-lines-restored')
+        equal(originalReads, before, 'line-navigation-no-order-reads')
+      } finally {
+        if (cancellation) await page.setViewportSize(viewport)
+      }
       await button(production(), 'คืนค่าตัวกรองงานผลิตที่ใช้ค้นหา').press('Enter')
       equal(await filter.inputValue(), applied, 'restore-linked-filter')
       await button(production(), 'กลับไปยังรายการต้นทาง').press('Enter')
@@ -255,6 +283,7 @@ async function run(dist, caseName) {
     page.on('request', request => {
       const path = new URL(request.url()).pathname
       if (path === '/api/v1/ordering/transaction-history/cash-sales') cashListReads++
+      if (path.endsWith('/production-orders') || /\/production-orders\/[^/]+$/.test(path)) originalReads++
       if (path === '/api/v1/ordering/session/end' && request.method() === 'POST' && expectedSessionEnd) sessionEnds++
       else if (path.startsWith('/api/v1/ordering/') && request.method() !== 'GET') businessWrites.push('ordering mutation')
     })

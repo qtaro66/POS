@@ -1,3 +1,4 @@
+import { HistoryOrderLines } from './HistoryOrderLines.tsx'
 import { HistoryOrderSearch } from './HistoryOrderSearch.tsx'
 import { useOrderReaderRevision, type OrderLineFocus } from './useHistoryNavigation.ts'
 import { HistoryOrders } from './HistoryOrders.tsx'
@@ -11,7 +12,7 @@ const dates = new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeStyle:
 type Read = OrderingReadClient['cashHistoryProductionOrders']
 type DetailRead = OrderingReadClient['cashHistoryProductionOrderDetail']
 interface Props { reprintsRead?: OrderingReadClient['cashHistoryKitchenReprints']; reprintAttemptsRead?: OrderingReadClient['cashHistoryKitchenReprintAttempts']; printRead?: OrderingReadClient['cashHistoryPrintEvidence']; attemptsRead?: OrderingReadClient['cashHistoryPrintAttempts']; read: Read; detailRead: DetailRead; branchId: string; requestId: string; tableSessionId: string; focus?: OrderLineFocus }
-function Detail({ focusHeading, read, item, branchId, requestId, tableSessionId, printRead, attemptsRead, reprintsRead, reprintAttemptsRead }: { focusHeading: () => void; reprintsRead?: Props['reprintsRead']; reprintAttemptsRead?: Props['reprintAttemptsRead']; printRead?: Props['printRead']; attemptsRead?: Props['attemptsRead']; read: DetailRead; item: CashHistoryProductionItem; branchId: string; requestId: string; tableSessionId: string }) {
+function Detail({ appliedLineId, focusHeading, read, item, branchId, requestId, tableSessionId, printRead, attemptsRead, reprintsRead, reprintAttemptsRead }: { appliedLineId?: string; focusHeading: () => void; reprintsRead?: Props['reprintsRead']; reprintAttemptsRead?: Props['reprintAttemptsRead']; printRead?: Props['printRead']; attemptsRead?: Props['attemptsRead']; read: DetailRead; item: CashHistoryProductionItem; branchId: string; requestId: string; tableSessionId: string }) {
   const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState<{ owner: DetailRead; detail: CashHistoryProductionDetail | null } | null>(null)
   useEffect(() => {
@@ -30,8 +31,7 @@ function Detail({ focusHeading, read, item, branchId, requestId, tableSessionId,
     <button type="button" onClick={() => { focusHeading(); setState(null); setAttempt(n => n + 1) }}>อ่านรายละเอียดงานผลิตนี้ใหม่</button>
   </> : <>
     <p>รหัสโต๊ะตอนส่ง {item.tableId} · สถานีเดิม {item.productionStationId} · ชุดออเดอร์ {item.orderBatchId}</p><p>คำขอส่งเดิม {item.submittedRequestId} · บันทึกเมื่อ <time dateTime={item.submittedAt}>{dates.format(new Date(item.submittedAt))}</time></p>
-    <ol>{current.detail.lines.map(line => <li key={line.orderLineId}><h6 className="cash-history-recorded-text">{line.displayName}</h6><p>รหัสรายการ {line.orderLineId} · ลำดับเดิม {line.lineSequence}</p><p>จำนวนตอนส่ง {line.quantity} · {line.fulfillmentType === 'DineIn' ? 'ทานที่ร้าน' : 'กลับบ้าน'}</p>
-      {line.options.length > 0 && <ul>{line.options.map((o, index) => <li key={index} className="cash-history-recorded-text">{o.displayName} ×{o.quantityPerItem} ต่อหน่วย</li>)}</ul>}{line.comment !== null && <p className="cash-history-recorded-text">หมายเหตุเดิม: {line.comment}</p>}</li>)}</ol>
+    <HistoryOrderLines lines={current.detail.lines} appliedLineId={appliedLineId} />
     <CashHistoryPrintEvidence reprintsRead={reprintsRead} reprintAttemptsRead={reprintAttemptsRead} read={printRead} attemptsRead={attemptsRead} branchId={branchId} requestId={requestId} snapshot={item} lines={current.detail.lines} />
   </>}</>
 }
@@ -75,7 +75,7 @@ function Results({ read, detailRead, branchId, requestId, tableSessionId, query,
         onSelect={item => setSelected({ owner: read, item })} onClose={() => setSelected(null)}
         hasMore={!!page.nextCursor} loading={moreLoading} onMore={more}
         error={moreState?.owner === read ? moreState?.error : undefined}>
-        {(item, focusHeading) => <Detail focusHeading={focusHeading} reprintsRead={reprintsRead}
+        {(item, focusHeading) => <Detail appliedLineId={query.orderLineId} focusHeading={focusHeading} reprintsRead={reprintsRead}
           reprintAttemptsRead={reprintAttemptsRead} printRead={printRead} attemptsRead={attemptsRead}
           read={detailRead} item={item} branchId={branchId} requestId={requestId} tableSessionId={tableSessionId} />}
       </HistoryOrders>}

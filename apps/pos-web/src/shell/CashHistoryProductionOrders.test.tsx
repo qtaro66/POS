@@ -276,3 +276,48 @@ it('returns to the exact cancellation event and falls back to the filter when it
   expect(screen.queryByText('กลับไปยังรายการต้นทาง')).toBeNull()
   await screen.findByText(/ไม่พบข้อมูลงานผลิตเดิม/)
 })
+
+const multi = { ...snapshot, lineCount: 2, orderLineIds: ['FIRST', 'LINE-1'] }
+const adjacent = { ...multi, snapshotId: 'SNAP-NEXT', orderBatchId: 'BATCH-NEXT' }
+const originalLines = [{ ...detail().lines[0], orderLineId: 'FIRST', lineSequence: 1, displayName: 'First line' }, ...detail().lines]
+
+it('tracks the applied cash line through edits, local restore, adjacent selection and reopening', async () => {
+  const read = reader().mockResolvedValue(ok({ ...page(), items: [multi, adjacent] }))
+  const load = detailReader().mockImplementation(async (_, id) =>
+    ok({ ...detail(), snapshot: id === multi.snapshotId ? multi : adjacent, lines: originalLines }))
+  const print = vi.fn(async () => ({ kind: 'unavailable' as const, reason: 'http' as const }))
+  render(<CashHistoryProductionOrders {...props} read={read} detailRead={load} focus={{ orderLineId: 'LINE-1', revision: 1 }}
+    printRead={print} attemptsRead={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('button', { name: /BATCH-1/ }))
+  await screen.findByText('ตรงกับรายการที่ 2 จาก 2 ในออร์เดอร์')
+  expect(document.activeElement).toBe(screen.getByText('ข้อมูลรายการตอนส่ง'))
+  fireEvent.change(screen.getByLabelText('รหัสรายการตอนส่ง'), { target: { value: 'FIRST' } })
+  fireEvent.click(orderButton('แสดงเฉพาะรายการที่ค้นหา'))
+  expect(screen.queryByText('First line')).toBeNull()
+  fireEvent.click(orderButton('คืนค่าตัวกรองงานผลิตที่ใช้ค้นหา'))
+  expect(screen.queryByText('First line')).toBeNull()
+  expect(orderButton('แสดงเฉพาะรายการที่ค้นหา').getAttribute('aria-pressed')).toBe('true')
+  expect(load).toHaveBeenCalledOnce()
+  expect(print).toHaveBeenCalledOnce()
+  fireEvent.click(orderButton('ออร์เดอร์ถัดไป'))
+  await screen.findByText('First line')
+  expect(orderButton('แสดงเฉพาะรายการที่ค้นหา').getAttribute('aria-pressed')).toBe('false')
+  fireEvent.click(orderButton('แสดงเฉพาะรายการที่ค้นหา'))
+  fireEvent.click(orderButton('ปิดรายละเอียดออร์เดอร์'))
+  fireEvent.click(orderButton(/BATCH-NEXT/))
+  await screen.findByText('First line')
+  expect(read).toHaveBeenCalledOnce()
+  expect(load).toHaveBeenCalledTimes(3)
+})
+
+it('shows no cash match controls on a mismatched snapshot and reveals them only after valid retry', async () => {
+  const load = detailReader().mockResolvedValueOnce(ok({ ...detail(), snapshot: other }))
+  render(<CashHistoryProductionOrders {...props} read={reader()} detailRead={load} focus={{ orderLineId: 'LINE-1', revision: 1 }} />)
+  fireEvent.click(await screen.findByRole('button', { name: /BATCH-1/ }))
+  await screen.findByRole('alert')
+  expect(screen.queryByText('ตรงกับรหัสรายการที่ค้นหา')).toBeNull()
+  expect(screen.queryByText('ไปยังรายการที่ค้นหา')).toBeNull()
+  fireEvent.click(orderButton('อ่านรายละเอียดงานผลิตนี้ใหม่'))
+  await screen.findByText('ตรงกับรหัสรายการที่ค้นหา')
+  expect(document.activeElement).toBe(screen.getByText('ข้อมูลรายการตอนส่ง'))
+})
