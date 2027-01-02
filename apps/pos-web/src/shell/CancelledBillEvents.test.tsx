@@ -54,3 +54,16 @@ it('clears old event ownership when the history subject changes', async () => {
   const h = harness(), saved = subject(), view = render(<CancelledBillEvents read={h.client.cancelledBillEvents} subject={saved} />); await screen.findByText('เปิดโต๊ะ'); const other = { ...saved, receipt: { ...saved.receipt, command: { ...saved.receipt.command, commandRequestId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' } } }
   h.state.mode = '503'; view.rerender(<CancelledBillEvents read={h.client.cancelledBillEvents} subject={other} />); await within(screen.getByRole('region', { name: 'เหตุการณ์บิลยกเลิก' })).findByRole('alert'); expect(screen.queryByText('เปิดโต๊ะ')).toBeNull()
 })
+
+it('links only confirmed cancellation evidence to the exact original line', async () => {
+  const { client, calls } = harness()
+  const inspect = vi.fn()
+  render(<CancelledBillEvents read={client.cancelledBillEvents} subject={subject()} onInspectOrderLine={inspect} />)
+  await screen.findByText('เปิดโต๊ะ')
+  expect(screen.queryByRole('button', { name: 'ดูข้อมูลตอนส่งรายการนี้' })).toBeNull()
+  fireEvent.click(screen.getByText('หลักฐานยืนยันการยกเลิก'))
+  const origin = await screen.findByRole('button', { name: 'ดูข้อมูลตอนส่งรายการนี้' })
+  fireEvent.click(origin)
+  expect(inspect).toHaveBeenCalledExactlyOnceWith('LINE', origin)
+  expect(calls).toHaveLength(2)
+})

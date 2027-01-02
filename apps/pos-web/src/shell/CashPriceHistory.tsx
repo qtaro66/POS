@@ -3,12 +3,11 @@ import { historyRead } from './historyRead.ts'
 import { useEffect, useRef, useState } from 'react'
 import type { createOrderingClient } from '../api/orderingClient.ts'
 import type { CashHistoryDetail } from '../api/cashHistoryContracts.ts'
-import type { DiscountState } from '../api/discountContracts.ts'
+import { HistoryAdjustmentRow } from './HistoryAdjustmentRow.tsx'
+import type { InspectOrderLine } from './useHistoryNavigation.ts'
 import { parseCashPriceHistory, type CashPriceSource, type CashPriceHistoryPage } from '../api/cashPriceHistoryContracts.ts'
-const amount = (v: number) => v.toLocaleString('th-TH', { maximumFractionDigits: 20 })
-function State({ label, value }: { label: string; value: DiscountState }) { return <p>{label}: {value.kind === null ? 'ไม่มีส่วนลด' : (value.kind === 'Percentage' ? 'เปอร์เซ็นต์ ' : 'จำนวนเงิน ') + amount(value.requestedValue!)} · ฐานที่บันทึก {amount(value.eligibleBase)} · ขอ {amount(value.requestedAmount)} · ใช้จริง {amount(value.appliedAmount)}</p> }
 type Read = ReturnType<typeof createOrderingClient>['cashPriceHistory']
-function Source({ read, subject, source }: { read: Read; subject: CashHistoryDetail; source: CashPriceSource }) {
+function Source({ read, subject, source, onInspectOrderLine }: { onInspectOrderLine?: InspectOrderLine; read: Read; subject: CashHistoryDetail; source: CashPriceSource }) {
   const [state, setState] = useState<{ owner: Read; page: CashPriceHistoryPage | null; error: string } | null>(null), [busy, setBusy] = useState(true)
   const alive = useRef(true), lock = useRef(false), continuation = useRef<AbortController | null>(null), seen = useRef(new Set<string>())
   useEffect(() => {
@@ -28,9 +27,24 @@ function Source({ read, subject, source }: { read: Read; subject: CashHistoryDet
     } catch { if (!abort.signal.aborted) setState(old => old?.owner === read ? { ...old, error: 'อ่านหลักฐานส่วนลดหรือราคาเพิ่มเติมไม่ได้ คงผลเดิมไว้ กรุณาอ่านใหม่' } : old) }
     finally { if (continuation.current === abort) lock.current = false; if (!abort.signal.aborted) setBusy(false) }
   }
-  return !current ? <p role="status">กำลังอ่านหลักฐานส่วนลดหรือราคา</p> : <div aria-busy={busy}>{current.error && <p role="alert">{current.error}</p>}{page && <>{page.items.length === 0 ? <p>ไม่พบหลักฐานของแหล่งที่เลือกในข้อมูลสาขาที่อ่านได้</p> : <ol className="cash-price-history-list">{page.items.map(item => <li key={item.actionRequestId}><p>ผู้ทำรายการ {item.requesterEmployeeId} · ผู้อนุมัติ {item.approverEmployeeId} · เครื่อง {item.deviceId}</p><p>คำขอ {item.actionRequestId} · {item.committedAt}</p>{item.discount && <><p>{item.discount.orderLineId === null ? 'ส่วนลดทั้งบิล' : 'ส่วนลดรายการ ' + item.discount.orderLineId}</p><State label="ก่อนเปลี่ยน" value={item.discount.before} /><State label="หลังเปลี่ยน" value={item.discount.after} /></>}{item.price && <><p>รหัสรายการ {item.price.orderLineId}</p><p>ราคาสินค้าจาก Master ที่บันทึก {amount(item.price.masterUnitPrice)} · ราคาเดิม {amount(item.price.previousUnitPrice)} · ราคาหลังเปลี่ยน {amount(item.price.effectiveUnitPrice)}</p>{item.price.reason !== null && <p className="cash-history-recorded-text">เหตุผลเดิม: {item.price.reason}</p>}<details><summary>ส่วนลดที่บันทึกตอนเปลี่ยนราคา</summary><State label="ส่วนลดรายการก่อน" value={item.price.beforeLineDiscount} /><State label="ส่วนลดรายการหลัง" value={item.price.afterLineDiscount} /><State label="ส่วนลดบิลก่อน" value={item.price.beforeBillDiscount} /><State label="ส่วนลดบิลหลัง" value={item.price.afterBillDiscount} /></details></>}{item.draftPrice && <><p>รายการตะกร้าเดิม {item.draftPrice.draftLineId} · รหัสสินค้า {item.draftPrice.sellableItemId}</p><p>Master ที่อนุมัติก่อนส่ง {amount(item.draftPrice.masterUnitPrice)} · ราคาเดิม {amount(item.draftPrice.previousUnitPrice)} · ราคาที่อนุมัติ {amount(item.draftPrice.effectiveUnitPrice)}</p>{item.draftPrice.previousActionRequestId && <p>แทนคำขอเดิม {item.draftPrice.previousActionRequestId}</p>}{item.draftPrice.reason !== null && <p className="cash-history-recorded-text">เหตุผลเดิม: {item.draftPrice.reason}</p>}</>}</li>)}</ol>}{page.nextCursor && <button type="button" disabled={busy || !!current.error} onClick={() => { void more() }}>อ่านหลักฐานส่วนลดหรือราคาเพิ่มเติม</button>}</>}</div>
+  if (!current) return <p role="status">กำลังอ่านหลักฐานส่วนลดหรือราคา</p>
+  return <div aria-busy={busy}>
+    {current.error && <p role="alert">{current.error}</p>}
+    {page && <>
+      {page.items.length === 0
+        ? <p>ไม่พบหลักฐานของแหล่งที่เลือกในข้อมูลสาขาที่อ่านได้</p>
+        : <ol className="cash-price-history-list">
+          {page.items.map(item =>
+            <HistoryAdjustmentRow key={item.actionRequestId} item={item} onInspectOrderLine={onInspectOrderLine} />
+          )}
+        </ol>}
+      {page.nextCursor && <button type="button" disabled={busy || !!current.error} onClick={() => { void more() }}>อ่านหลักฐานส่วนลดหรือราคาเพิ่มเติม</button>}
+    </>}
+  </div>
 }
-export function CashPriceHistory({ read, subject }: { read: Read; subject: CashHistoryDetail }) {
+export function CashPriceHistory({ read, subject, onInspectOrderLine }: { onInspectOrderLine?: InspectOrderLine; read: Read; subject: CashHistoryDetail }) {
   const [source, setSource] = useState<CashPriceSource>('Discount'), [revision, setRevision] = useState(0)
-  return <section aria-label="ประวัติส่วนลดและราคาของธุรกรรมเงินสด"><h4>ส่วนลดและราคาที่บันทึก</h4><p>อ่านอย่างเดียว แยกแหล่งส่วนลด ราคาหลังส่ง และการอนุมัติราคาก่อนส่ง แสดงประวัติของรอบโต๊ะเดิม รวมรายการที่อาจไม่ได้คิดเงิน โดยไม่อนุมานการใช้สิทธิ์ราคา ค่าที่แสดงเป็นหลักฐานตอนทำรายการ ไม่ใช่ยอดปัจจุบันหรือยอดคืนเงิน</p><button type="button" aria-pressed={source === 'Discount'} onClick={() => setSource('Discount')}>หลักฐานส่วนลด</button><button type="button" aria-pressed={source === 'PriceOverride'} onClick={() => setSource('PriceOverride')}>หลักฐานเปลี่ยนราคาหลังส่ง</button><button type="button" aria-pressed={source === 'DraftPrice'} onClick={() => setSource('DraftPrice')}>หลักฐานอนุมัติราคาก่อนส่ง</button><button type="button" onClick={() => setRevision(v => v + 1)}>อ่านหลักฐานส่วนลดและราคาใหม่</button><Source key={JSON.stringify([subject, source, revision])} read={read} subject={subject} source={source} /></section>
+  return <section aria-label="ประวัติส่วนลดและราคาของธุรกรรมเงินสด"><h4>ส่วนลดและราคาที่บันทึก</h4><p>อ่านอย่างเดียว แยกแหล่งส่วนลด ราคาหลังส่ง และการอนุมัติราคาก่อนส่ง แสดงประวัติของรอบโต๊ะเดิม รวมรายการที่อาจไม่ได้คิดเงิน โดยไม่อนุมานการใช้สิทธิ์ราคา ค่าที่แสดงเป็นหลักฐานตอนทำรายการ ไม่ใช่ยอดปัจจุบันหรือยอดคืนเงิน</p><button type="button" aria-pressed={source === 'Discount'} onClick={() => setSource('Discount')}>หลักฐานส่วนลด</button><button type="button" aria-pressed={source === 'PriceOverride'} onClick={() => setSource('PriceOverride')}>หลักฐานเปลี่ยนราคาหลังส่ง</button><button type="button" aria-pressed={source === 'DraftPrice'} onClick={() => setSource('DraftPrice')}>หลักฐานอนุมัติราคาก่อนส่ง</button><button type="button" onClick={() => setRevision(v => v + 1)}>อ่านหลักฐานส่วนลดและราคาใหม่</button>
+    <Source key={JSON.stringify([subject, source, revision])} read={read} subject={subject} source={source} onInspectOrderLine={onInspectOrderLine} />
+  </section>
 }

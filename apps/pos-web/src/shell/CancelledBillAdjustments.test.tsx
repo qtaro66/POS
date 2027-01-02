@@ -59,3 +59,45 @@ it('discards a late old owner response instead of replacing current source evide
   const { client } = harness(); let release!: () => void; const hold = new Promise<void>(resolve => { release = resolve }), selected = subject(); const delayed = vi.fn(async () => { await hold; return { kind: 'ok' as const, value: parseCancelledBillAdjustments({ ...page(), items: [{ ...item(), requesterEmployeeId: 'OLD-OWNER' }] }, selected, {}) } })
   const view = render(<CancelledBillAdjustments read={delayed} subject={selected} />); view.rerender(<CancelledBillAdjustments read={client.cancelledBillAdjustments} subject={selected} />); await screen.findByText(/ผู้ทำรายการ OLD-E/); await act(async () => { release(); await hold }); expect(screen.queryByText(/ผู้ทำรายการ OLD-OWNER/)).toBeNull()
 })
+
+it('returns each repeated discounted line to the exact action on the appended page', async () => {
+  const { client, state, calls } = harness()
+  state.pages = true
+  const inspect = vi.fn()
+  render(<CancelledBillAdjustments read={client.cancelledBillAdjustments} subject={subject()} onInspectOrderLine={inspect} />)
+  fireEvent.click(await screen.findByText('อ่านหลักฐานส่วนลดหรือราคาเพิ่มเติม'))
+  await screen.findByText(new RegExp(actionId(11)))
+  const origins = screen.getAllByRole('button', { name: 'ดูข้อมูลตอนส่งรายการนี้' })
+  expect(origins).toHaveLength(11)
+  fireEvent.click(origins[10])
+  expect(inspect).toHaveBeenCalledExactlyOnceWith('LINE', origins[10])
+  expect(calls).toHaveLength(2)
+  fireEvent.click(screen.getByText('หลักฐานเปลี่ยนราคาหลังส่ง'))
+  await screen.findAllByText('เหตุผลเดิม: Recorded price reason')
+  expect(origins[10].isConnected).toBe(false)
+  const firstPrice = screen.getAllByRole('button', { name: 'ดูข้อมูลตอนส่งรายการนี้' })[0]
+  fireEvent.click(firstPrice)
+  expect(inspect).toHaveBeenLastCalledWith('LINE', firstPrice)
+})
+
+it('keeps a valid long cancellation identifier visible without truncating it into a search', async () => {
+  const { client } = harness()
+  const lineId = 'L'.repeat(257)
+  const bill = subject()
+  const selected = { ...bill, lines: bill.lines.map(line => ({ ...line, orderLineId: lineId })) }
+  const discount = { ...item().discount!, orderLineId: lineId }
+  const read: typeof client.cancelledBillAdjustments = async detail => ({
+    kind: 'ok', value: parseCancelledBillAdjustments({ ...page(), items: [{ ...item(), discount }] }, detail, {}),
+  })
+  render(<CancelledBillAdjustments read={read} subject={selected} onInspectOrderLine={vi.fn()} />)
+  await screen.findByText('ส่วนลดรายการ ' + lineId)
+  expect(screen.getByText('รหัสรายการนี้ใช้ค้นหาออร์เดอร์เดิมไม่ได้')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'ดูข้อมูลตอนส่งรายการนี้' })).toBeNull()
+})
+
+it('keeps adjustments readable without an original order reader', async () => {
+  const { client } = harness()
+  render(<CancelledBillAdjustments read={client.cancelledBillAdjustments} subject={subject()} />)
+  await screen.findByText('ส่วนลดรายการ LINE')
+  expect(screen.queryByRole('button', { name: 'ดูข้อมูลตอนส่งรายการนี้' })).toBeNull()
+})

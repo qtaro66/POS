@@ -643,5 +643,5 @@ it('retains long cancellation identifiers without truncating them into another s
   await screen.findByText('รหัสรายการนี้ใช้ค้นหาออร์เดอร์เดิมไม่ได้')
   expect(screen.getByText(/L{257}/)).toBeTruthy()
   expect(screen.queryByRole('button', { name: sourceLine })).toBeNull()
-  expect(h.calls.filter(c => c.url.pathname.endsWith('/production-orders'))).toHaveLength(1)
+  await waitFor(() => expect(h.calls.filter(c => c.url.pathname.endsWith('/production-orders'))).toHaveLength(1))
 })

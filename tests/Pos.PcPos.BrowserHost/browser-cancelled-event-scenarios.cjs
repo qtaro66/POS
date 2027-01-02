@@ -1,3 +1,5 @@
+const { traceLine } = require('./browser-history-line-trace.cjs')
+
 async function execute({ page, setup, login, api, button, check, rows, fingerprint, result, startHost, stopHost }) {
   const id = '11111111-2222-4333-8444-555555555555', path = '/api/v1/ordering/transaction-history/cancelled-bills/' + id + '/events', reads = [], writes = []
   const panel = () => page.getByRole('region', { name: 'เหตุการณ์บิลยกเลิก', exact: true })
@@ -38,6 +40,7 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
   }
   result.Phase = 'd06-recorded-counts'; await panel().getByText('ขอยกเลิก 2 · ยังไม่ได้ยกเลิกในหลักฐานนี้ 0', { exact: true }).waitFor()
   check((await panel().textContent()).includes('ยังไม่เริ่ม 2') && rows('cancellation_confirmations').length === 1 && rows('order_lines').every(line => line.active_quantity === 0 && line.status === 'Cancelled'), 'real-recorded-d06-counts-retained')
+  if (['D06', 'BranchRestart'].includes(result.Case)) await traceLine({ page, panel, check, path, reads, rows, cancelled: true })
   check(reads.some(request => new URL(request.url()).searchParams.get('source') === 'Cancellation') && reads.every(request => request.method() === 'GET' && request.postData() === null && !new URL(request.url()).searchParams.has('pin')), 'event-transport-get-only-pin-free')
   check(await page.locator('input[type=password]').count() === 0 && await panel().getByRole('button', { name: /ยืนยัน PIN|คืนเงิน|ยกเลิกบิล/ }).count() === 0, 'no-history-mutation-or-pin-controls')
   check(fingerprint() === before && writes.length === writeCount && rows('print_attempts').length === 0 && rows('manual_drawer_events').length === 0 && rows('cash_sales').length === 0, 'event-reads-never-write-dispatch-or-pay')
