@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react'
 
 type Props = {
-  list: RefObject<HTMLOListElement | null>
+  list: RefObject<HTMLOListElement | HTMLUListElement | null>
+  unit?: 'บิล' | 'ออร์เดอร์'
   count: number
   hasMore: boolean
   loading: boolean
@@ -11,7 +12,7 @@ type Props = {
   onMore: () => Promise<void>
 }
 
-export function HistoryPaging({ list, count, hasMore, loading, blocked, error, label, onMore }: Props) {
+export function HistoryPaging({ list, unit = 'บิล', count, hasMore, loading, blocked, error, label, onMore }: Props) {
   const status = useRef<HTMLParagraphElement>(null)
   const more = useRef<HTMLButtonElement>(null)
   const alert = useRef<HTMLParagraphElement>(null)
@@ -35,7 +36,7 @@ export function HistoryPaging({ list, count, hasMore, loading, blocked, error, l
   if (!count) return null
   return <div className="history-paging">
     <p ref={status} tabIndex={-1} aria-live="polite" aria-atomic="true">
-      โหลดแล้ว {count} บิล · {loading ? 'กำลังโหลดเพิ่ม' : blocked ? 'ต้องอ่านประวัติใหม่' : hasMore ? 'ยังมีหน้าถัดไป' : 'สิ้นสุดรายการ'}
+      โหลดแล้ว {count} {unit} · {loading ? 'กำลังโหลดเพิ่ม' : blocked ? 'ต้องอ่านประวัติใหม่' : hasMore ? 'ยังมีหน้าถัดไป' : 'สิ้นสุดรายการ'}
     </p>
     {error && <p ref={alert} role="alert" tabIndex={-1}>{error}</p>}
     {hasMore && <button ref={more} type="button" disabled={loading || blocked} onClick={event => {

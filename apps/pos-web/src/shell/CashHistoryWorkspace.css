@@ -48,6 +48,29 @@
 .history-paging p[aria-live] { color: #385673; }
 .history-paging button { min-height: 2.75rem; padding: .5rem .75rem; font: inherit; }
 .history-paging :focus-visible, .history-results ol button:focus-visible { outline: 3px solid #007d93; outline-offset: 2px; }
+.cash-history-orders-list, .cancelled-bill-orders-list { list-style: none; padding: 0; display: grid; gap: .5rem; }
+:is(.cash-history-orders-list, .cancelled-bill-orders-list) button, .history-order-detail > header button {
+  max-width: 100%;
+  min-height: 2.75rem;
+  text-align: start;
+  overflow-wrap: anywhere;
+  font: inherit;
+  padding: .5rem .75rem;
+  background: white;
+  color: #00596a;
+  border: 1px solid #8bafc2;
+  border-radius: .5rem;
+}
+:is(.cash-history-orders-list, .cancelled-bill-orders-list) button[aria-pressed="true"] {
+  background: #e0f6f7;
+  box-shadow: inset 4px 0 #007d93;
+}
+.history-order-detail > header { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; justify-content: space-between; margin-block: 1rem; }
+.history-order-detail > header h5 { margin: 0; font-size: 1rem; }
+:is(.cash-history-orders-list, .cancelled-bill-orders-list, .history-order-detail > header) :focus-visible {
+  outline: 3px solid #007d93;
+  outline-offset: 2px;
+}
 .history-placeholder { padding: 1.5rem; color: #486077; border: 1px dashed #a6bacb; border-radius: .75rem; text-align: center; }
 .cash-history-detail { scroll-padding-block-start: 5rem; }
 .history-bill-navigation {
