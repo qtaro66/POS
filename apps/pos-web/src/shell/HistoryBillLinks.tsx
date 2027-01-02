@@ -25,13 +25,18 @@ export function HistoryBillLink({ lineId, source }: { lineId: string; source: Bi
   </button>
 }
 
-export function HistoryBillLine({ lineId, children }: { lineId: string; children: ReactNode }) {
+export function HistoryBillLine({ lineId, findTarget, children }: {
+  lineId: string
+  findTarget?: { lineId: string }
+  children: ReactNode
+}) {
   const links = useContext(HistoryBillContext)
   const target = links?.target?.lineId === lineId ? links.target : undefined
   const row = useRef<HTMLLIElement>(null)
   useLayoutEffect(() => { if (target) row.current?.focus() }, [target])
+  useLayoutEffect(() => { if (findTarget) row.current?.focus() }, [findTarget])
 
-  return <li ref={row} tabIndex={-1} className={target ? 'history-line-match' : undefined}>
+  return <li ref={row} tabIndex={-1} className={target || findTarget ? 'history-line-match' : undefined}>
     {target && <>
       <strong>รายการในบิลที่ตรงกับ{billSources[target.source][0]}</strong>
       <button type="button" onClick={() => {

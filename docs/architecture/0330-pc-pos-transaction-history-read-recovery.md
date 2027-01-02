@@ -129,6 +129,32 @@ CancelledBillAdjustments and CancelledBillEvents exercise keyboard navigation,
 the bill-specific GET, and return to the same source without reloading it.
 These checks use local fixtures and do not certify hardware.
 
+## Finding items within the open bill
+
+The item finder runs in memory over the selected bill's recorded lines.
+It appears only for a nonempty list and keeps every row mounted in its
+original position. Typing updates the number of matching rows, counting a
+line once even when several fields match. It never filters the transaction
+list, recomputes totals, or searches a different bill.
+
+- Text search finds literal substrings in the recorded name or note, and in
+  option names for paid items. It ignores letter case and treats runs of
+  whitespace as one space. Each field is compared separately.
+- Line ID search compares the entire identifier, including case, after
+  trimming surrounding whitespace. Paid items also support exact order
+  batch IDs. No truncated IDs or current menu data are used.
+- Enter or the first-result button focuses the first match. Previous and
+  next follow recorded order and stop at the ends. The return button focuses
+  the search box. Escape in that box or the clear button clears the text.
+  Composition keys do not move focus. Changing the query or field resets
+  the active result. Changing bills discards the finder state.
+- Links from other evidence still reach unmatched rows. Their return targets
+  remain independent of the finder, as do pending order filter edits, print
+  evidence and the isolated order line view.
+
+The CashHistory Flow and CancelledOrderSearch Line Edge cases check local
+navigation, focus and preserved evidence using the disposable Branch host.
+
 ## From an evidence row to the recorded bill item
 
 Within a paid or cancelled bill, the cashier can follow a submitted order

@@ -1,3 +1,4 @@
+const { findBillItems } = require('./browser-history-item-finder.cjs')
 const { traceBillLine } = require('./browser-bill-line-trace.cjs')
 const assert = require('node:assert/strict')
 const { spawn } = require('node:child_process')
@@ -203,7 +204,11 @@ async function run(dist, caseName) {
         equal(await lines.count(), 1, 'isolate-exact-line')
         equal(await toggle.getAttribute('aria-pressed'), 'true', 'isolation-is-visible')
         await hasText(mark, 'รหัสรายการ ' + applied + ' ·')
+        if (!cancellation) {
+          await findBillItems({ page, detail: detail(), check, line: applied, batch: value.bill.items[0].orderBatchId })
+        }
         await traceBillLine({ page, root: mark, line: applied, source: 'order', check, missing: cancellation })
+        equal(await detail().getByRole('searchbox', { name: 'ค้นหารายการในบิลเงินสด' }).inputValue(), 'NO-MATCH', 'keep-bill-search-during-order-navigation')
         equal(await filter.inputValue(), 'NOT-APPLIED', 'bill-link-retains-unapplied-filter')
         equal(await lines.count(), 1, 'bill-link-retains-isolation')
         check(await visibility.evaluate(el => el.isConnected), 'original-attempts-preserved')
@@ -321,6 +326,7 @@ async function run(dist, caseName) {
         await noCommands()
         equal(await button(receipt(), 'ดูตัวอย่างใบเสร็จ').count(), 0, 'no duplicate preview for saved text')
         stage('flow-second-capture'); await select(data.two)
+        equal(await detail().getByRole('searchbox', { name: 'ค้นหารายการในบิลเงินสด' }).inputValue(), '', 'reset-finder-on-bill-change')
         await checkPreview(data.two)
         await hasText(receipt(), 'ผลจำลองที่บันทึก: จำลองไม่สำเร็จ')
         await hasText(detail().getByRole('region', { name: 'หลักฐานรอบร้านและกะ', exact: true }), '800.00 บาท')
