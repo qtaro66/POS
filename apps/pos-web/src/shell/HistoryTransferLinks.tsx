@@ -31,7 +31,7 @@ export function HistoryTransferRow({ item, children }: {
           {line.comment !== null && <p className="cash-history-recorded-text">หมายเหตุเดิม: {line.comment}</p>}
           {line.options.map((option, index) => <p key={index} className="cash-history-recorded-text">{option.displayName} ×{option.quantityPerItem} ต่อหน่วย</p>)}
           {links && <div className="history-line-controls">
-            <HistoryBillLink lineId={localId} source="transfer" />
+            <HistoryBillLink requestId={item.transferRequestId} lineId={localId} source="transfer" />
             {inspect && (isCashHistoryId(localId)
               ? <button type="button" onClick={event => inspect(localId, event.currentTarget)}>ดูข้อมูลตอนส่งรายการนี้</button>
               : <p>รหัสรายการนี้ใช้ค้นหาออร์เดอร์เดิมไม่ได้</p>)}

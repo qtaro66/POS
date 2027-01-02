@@ -20,7 +20,7 @@ function Evidence({ event, onInspectOrderLine }: { event: CashHistoryEvent; onIn
       {event.session.reason !== null && <p className="cash-history-event-reason">เหตุผลที่บันทึก: {event.session.reason}</p>}</>}
     {event.cancellation && <><ul>{event.cancellation.lines.map(line => <li key={line.orderLineId}><h6>รหัสรายการ {line.orderLineId}</h6>
       <div className="history-line-controls">
-        <HistoryBillLink lineId={line.orderLineId} source="cancellation" />
+        <HistoryBillLink requestId={event.requestId} lineId={line.orderLineId} source="cancellation" />
         {onInspectOrderLine && <button type="button" onClick={event => onInspectOrderLine(line.orderLineId, event.currentTarget)}>ดูข้อมูลตอนส่งรายการนี้</button>}
       </div><p>ขอยกเลิก {line.requestedQuantity} · ยังไม่ได้ยกเลิกในหลักฐานนี้ {line.notCancelledQuantity}</p>
       <p>ตรวจสถานะแล้ว: <Counts value={line.checked} /></p><p>ยืนยันยกเลิก: <Counts value={line.cancelled} /></p></li>)}</ul>

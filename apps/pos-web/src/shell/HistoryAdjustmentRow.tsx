@@ -47,7 +47,7 @@ export function HistoryAdjustmentRow({ item, onInspectOrderLine }: {
       {draft.reason !== null && <p className="cash-history-recorded-text">เหตุผลเดิม: {draft.reason}</p>}
     </>}
     {lineId != null && <div className="history-line-controls">
-      <HistoryBillLink lineId={lineId} source={price ? 'price' : 'discount'} />
+      <HistoryBillLink requestId={item.actionRequestId} lineId={lineId} source={price ? 'price' : 'discount'} />
       {onInspectOrderLine && (isCashHistoryId(lineId)
         ? <button type="button" onClick={event => onInspectOrderLine(lineId, event.currentTarget)}>ดูข้อมูลตอนส่งรายการนี้</button>
         : <p>รหัสรายการนี้ใช้ค้นหาออร์เดอร์เดิมไม่ได้</p>)}

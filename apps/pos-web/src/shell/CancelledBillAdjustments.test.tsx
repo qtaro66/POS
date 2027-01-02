@@ -113,9 +113,12 @@ it.each(['Discount', 'PriceOverride'] as const)('returns to the exact %s action 
   </HistoryBillScope>)
   if (source === 'PriceOverride') fireEvent.click(screen.getByText('หลักฐานเปลี่ยนราคาหลังส่ง'))
   fireEvent.click(await screen.findByText('อ่านหลักฐานส่วนลดหรือราคาเพิ่มเติม'))
-  await screen.findByText(new RegExp(actionId(11)))
+  await screen.findByText(new RegExp(actionId(11)), { selector: 'p' })
   const count = calls.length
   const origin = screen.getAllByRole('button', { name: 'ดูรายการนี้ในบิล' })[10]
+  fireEvent.click(screen.getByText('หลักฐานที่โหลดแล้วสำหรับรายการนี้ (11)'))
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(actionId(11)) }))
+  expect(document.activeElement).toBe(origin)
   fireEvent.click(origin)
   expect(document.activeElement).toBe(screen.getByText('Captured item'))
   fireEvent.click(screen.getByText(source === 'Discount' ? 'กลับไปยังหลักฐานส่วนลด' : 'กลับไปยังหลักฐานการเปลี่ยนราคา'))

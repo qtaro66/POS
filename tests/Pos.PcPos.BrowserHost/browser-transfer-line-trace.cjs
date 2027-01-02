@@ -1,3 +1,4 @@
+const { followLoadedEvidence } = require('./browser-bill-line-trace.cjs')
 const { traceLine } = require('./browser-history-line-trace.cjs')
 
 async function traceTransfer({ page, panel, check, path, reads, rows, cancelled, result }) {
@@ -27,6 +28,9 @@ async function traceTransfer({ page, panel, check, path, reads, rows, cancelled,
     check(await row.evaluate(el => el === document.activeElement) &&
       (await row.textContent()).includes((cancelled ? 'รหัส ' : 'รหัสรายการ ') + local),
       'focused-recorded-side-of-transfer')
+    await summary.press('Enter')
+    await followLoadedEvidence({ row, origin, source: 'transfer', check })
+    check(await summary.evaluate(el => el.closest('details').open), 'item-reopens-recorded-transfer')
     await summary.press('Enter')
     await row.getByRole('button', { name: 'กลับไปยังหลักฐานการย้าย', exact: true }).press('Enter')
     check(await origin.evaluate(el => el === document.activeElement && el.closest('details').open) &&
