@@ -1,4 +1,5 @@
-import { HistoryBillLine, HistoryBillScope } from './HistoryBillLinks.tsx'
+import { HistoryBillItems } from './HistoryBillItems.tsx'
+import { HistoryBillScope } from './HistoryBillLinks.tsx'
 import { isCashHistoryId } from '../api/cashHistoryContracts.ts'
 import { HistoryPaging } from './HistoryPaging.tsx'
 import { appendHistoryRows } from './historyContinuation.ts'
@@ -193,11 +194,11 @@ function Results({ port, criteria, target }: HistoryProps & { criteria: Cancelle
       {detail && <><p>โต๊ะ {detail.receipt.tableId} · รอบ {detail.receipt.command.tableSessionId} · ยกเลิกเมื่อ <Time value={detail.receipt.committedAt} /></p><p>สถานะก่อนยกเลิก {detail.receipt.previousStatus} → {detail.receipt.status} · ยอดก่อนยกเลิก {money(detail.receipt.previousAmountDue)} บาท</p><p>ผู้ทำรายการ {detail.receipt.requesterEmployeeId} · ผู้อนุมัติ {detail.receipt.approverEmployeeId} · เครื่อง {detail.receipt.deviceId}</p>{detail.receipt.command.reason && <p>เหตุผลที่บันทึก: {detail.receipt.command.reason}</p>}
       <HistoryBillScope key={detail.receipt.command.commandRequestId} lines={detail.lines} inspectOrder={onInspectOrderLine}>
       <HistorySections label="หัวข้อบิลยกเลิก" sections={[
-        { label: 'รายการสินค้า', content: <>{detail.lines.length === 0 ? <p>บิลนี้ไม่มีรายการที่เคยส่ง</p> : <ul>{detail.lines.map(line => <HistoryBillLine key={line.orderLineId} lineId={line.orderLineId}><strong>{line.displayName}</strong>
+        { label: 'รายการสินค้า', content: <>{detail.lines.length === 0 ? <p>บิลนี้ไม่มีรายการที่เคยส่ง</p> : <HistoryBillItems cancelled items={detail.lines}>{line => <><strong>{line.displayName}</strong>
           {onInspectOrderLine && (isCashHistoryId(line.orderLineId)
             ? <button type="button" onClick={event => onInspectOrderLine(line.orderLineId, event.currentTarget)}>ดูข้อมูลตอนส่งรายการนี้</button>
             : <p>รหัสรายการนี้ใช้ค้นหาออร์เดอร์เดิมไม่ได้</p>)}
-          <p>รหัส {line.orderLineId} · จำนวนเดิม {line.originalQuantity} · จำนวนมีผลตอนยกเลิก {line.activeQuantity} · สถานะที่บันทึก {line.status}</p><p>ราคาสินค้าที่บันทึก {money(line.unitPrice)} · Master {money(line.masterUnitPrice)} บาท · {line.fulfillmentType === 'DineIn' ? 'ทานที่ร้าน' : 'กลับบ้าน'}</p>{line.comment && <p>หมายเหตุ: {line.comment}</p>}</HistoryBillLine>)}</ul>}<p>แสดงเฉพาะหลักฐานรายการที่บันทึกตอนยกเลิก ไม่เติมตัวเลือกหรือราคาเมนูปัจจุบัน</p></> },
+          <p>รหัส {line.orderLineId} · จำนวนเดิม {line.originalQuantity} · จำนวนมีผลตอนยกเลิก {line.activeQuantity} · สถานะที่บันทึก {line.status}</p><p>ราคาสินค้าที่บันทึก {money(line.unitPrice)} · Master {money(line.masterUnitPrice)} บาท · {line.fulfillmentType === 'DineIn' ? 'ทานที่ร้าน' : 'กลับบ้าน'}</p>{line.comment && <p>หมายเหตุ: {line.comment}</p>}</>}</HistoryBillItems>}<p>แสดงเฉพาะหลักฐานรายการที่บันทึกตอนยกเลิก ไม่เติมตัวเลือกหรือราคาเมนูปัจจุบัน</p></> },
         { label: 'ออร์เดอร์เดิม', content: port.cancelledBillOrders && port.cancelledBillOrderDetail && <CancelledBillOrders focus={focus} key={detail.receipt.command.commandRequestId} port={port as Required<Pick<CancelledBillHistoryPort, 'cancelledBillOrders' | 'cancelledBillOrderDetail'>> & Pick<CancelledBillHistoryPort, 'cancelledBillPrintEvidence' | 'cancelledBillPrintAttempts'>} subject={detail} /> },
         { label: 'เปลี่ยนโต๊ะ', content: port.tableChangeHistory && <TableChangeHistory kind="CancelledBill" detail={detail} read={port.tableChangeHistory} print={port.tableChangePrint} attempts={port.tableChangePrintAttempts} copies={port.tableChangeCopies} copyAttempts={port.tableChangeCopyAttempts} /> },
         { label: 'ย้ายรายการ', content: port.cancelledBillTransfers && <CancelledBillTransfers read={port.cancelledBillTransfers} subject={detail} print={port.cancelledTransferPrint} attempts={port.cancelledTransferPrintAttempts} copies={port.cancelledTransferCopies} copyAttempts={port.cancelledTransferCopyAttempts} /> },

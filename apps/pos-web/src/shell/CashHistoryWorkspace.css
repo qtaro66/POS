@@ -50,7 +50,7 @@
 .history-paging :focus-visible, .history-results ol button:focus-visible { outline: 3px solid #007d93; outline-offset: 2px; }
 .cash-history-orders-list, .cancelled-bill-orders-list { list-style: none; padding: 0; display: grid; gap: .5rem; }
 :is(.cash-history-orders-list, .cancelled-bill-orders-list) button, .history-order-detail > header button,
-.history-line-controls button, .history-line-match button {
+.history-line-controls button, .history-line-match button, .history-item-finder button {
   max-width: 100%;
   min-height: 2.75rem;
   text-align: start;
@@ -68,12 +68,17 @@
 }
 .history-order-detail > header { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; justify-content: space-between; margin-block: 1rem; }
 .history-order-detail > header h5 { margin: 0; font-size: 1rem; }
-:is(.cash-history-orders-list, .cancelled-bill-orders-list, .history-order-detail > header, .history-line-controls, .history-line-match) :focus-visible {
+:is(.cash-history-orders-list, .cancelled-bill-orders-list, .history-order-detail > header, .history-line-controls, .history-line-match, .history-item-finder) :focus-visible {
   outline: 3px solid #007d93;
   outline-offset: 2px;
 }
 .history-line-controls { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
 .history-line-controls span { width: 100%; font-weight: 600; }
+.history-item-finder { padding: .75rem; background: #f4f8fc; border-radius: .6rem; }
+.history-item-finder label { flex: 1 1 12rem; }
+.history-item-finder [role="status"] { flex-basis: 100%; color: #385673; }
+.history-item-finder button:disabled, .history-item-hit button:disabled { opacity: .6; }
+.history-item-hit { padding: .5rem; margin-block: .5rem; background: #fff2c4; border-radius: .4rem; color: #63420b; }
 .history-order-lines { padding-inline-start: 2rem; }
 .history-order-lines > li { padding: .75rem; border-bottom: 1px solid #d8e3ed; overflow-wrap: anywhere; }
 .history-order-lines h6 { margin-block: .5rem; font-size: 1rem; }
