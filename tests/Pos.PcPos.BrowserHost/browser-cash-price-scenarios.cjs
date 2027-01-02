@@ -1,3 +1,4 @@
+const { traceBillLine } = require('./browser-bill-line-trace.cjs')
 const { traceLine } = require('./browser-history-line-trace.cjs')
 
 async function execute({ page, result, check, rows, fingerprint, login, setup: initial, button, stopHost, startHost, api }) {
@@ -46,8 +47,14 @@ async function execute({ page, result, check, rows, fingerprint, login, setup: i
       const whole = panel().getByText('ส่วนลดทั้งบิล', { exact: true }).first().locator('..')
       check(await whole.getByRole('button').count() === 0, 'whole-bill-discount-has-no-order-link')
     }
-    if (source === 'DraftPrice') check(await panel().getByRole('button', { name: 'ดูข้อมูลตอนส่งรายการนี้' }).count() === 0, 'draft-price-has-no-order-link')
-    else if (['Discount', 'CancelledTarget', 'PagingPrice', 'PagingDiscount'].includes(result.Case)) await traceLine({ page, panel, check, path, reads, rows, cancelled: false })
+    if (source === 'DraftPrice') {
+      check(await panel().getByRole('button', { name: 'ดูรายการนี้ในบิล' }).count() === 0, 'no-draft-bill-link')
+      check(await panel().getByRole('button', { name: 'ดูข้อมูลตอนส่งรายการนี้' }).count() === 0, 'draft-price-has-no-order-link')
+    } else if (['Discount', 'CancelledTarget', 'PagingPrice', 'PagingDiscount'].includes(result.Case)) {
+      await traceBillLine({ page, root: panel(), check, line: rows('order_lines')[0].order_line_id,
+        source: source === 'Discount' ? 'discount' : 'price', missing: result.Case === 'CancelledTarget' })
+      await traceLine({ page, panel, check, path, reads, rows, cancelled: false })
+    }
     if (result.Case === 'Replacement') { await panel().getByText(/^หลังเปลี่ยน: ไม่มีส่วนลด/).first().waitFor(); check(rows('discount_commands').length === 3, 'recorded-discount-removal') }
     if (result.Case === 'CancelledTarget') {
       const bill = JSON.parse(rows('cash_sales')[0].bill_snapshot_json), target = JSON.parse(rows('price_override_commands')[0].request_json).OrderLineId

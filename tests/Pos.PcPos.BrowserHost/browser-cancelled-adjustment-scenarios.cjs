@@ -1,3 +1,4 @@
+const { traceBillLine } = require('./browser-bill-line-trace.cjs')
 const { traceLine } = require('./browser-history-line-trace.cjs')
 
 async function execute({ page, setup, login, api, button, check, rows, fingerprint, result, startHost, stopHost }) {
@@ -32,14 +33,20 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     if (result.Case === 'PagingDiscount') { check(await panel().locator('.cancelled-adjustments-list > li').count() === 10 && rows('discount_commands').length === 12, 'bounded-discount-first-page'); await panel().getByRole('button', { name: 'อ่านหลักฐานส่วนลดหรือราคาเพิ่มเติม', exact: true }).click(); await page.waitForFunction(() => document.querySelector('.cancelled-adjustments-list')?.children.length === 12); check(await panel().locator('.cancelled-adjustments-list > li').count() === 12, 'all-anchored-discount-pages') }
     const whole = panel().getByText('ส่วนลดทั้งบิล', { exact: true }).first().locator('..')
     check(await whole.getByRole('button').count() === 0, 'whole-bill-discount-has-no-order-link')
-    if (['Discount', 'PagingDiscount'].includes(result.Case)) await traceLine({ page, panel, check, path, reads, rows, cancelled: true })
+    if (['Discount', 'PagingDiscount'].includes(result.Case)) {
+      await traceBillLine({ page, root: panel(), check, line: rows('order_lines')[0].order_line_id, source: 'discount', cancelled: true })
+      await traceLine({ page, panel, check, path, reads, rows, cancelled: true })
+    }
   }
   await panel().getByRole('button', { name: 'หลักฐานเปลี่ยนราคาหลังส่ง', exact: true }).click()
   if (result.Case === 'Empty') await panel().getByText('ไม่พบหลักฐานของแหล่งที่เลือกในข้อมูลสาขาที่อ่านได้', { exact: true }).waitFor()
   else {
     await panel().getByText('เหตุผลเดิม: Recorded price reason', { exact: true }).first().waitFor(); check((await panel().textContent()).includes('ราคาหลังเปลี่ยน 0'), 'recorded-zero-price-without-current-reconstruction')
     if (result.Case === 'PagingPrice') { check(await panel().locator('.cancelled-adjustments-list > li').count() === 10 && rows('price_override_commands').length === 11, 'bounded-price-first-page'); await panel().getByRole('button', { name: 'อ่านหลักฐานส่วนลดหรือราคาเพิ่มเติม', exact: true }).click(); await page.waitForFunction(() => document.querySelector('.cancelled-adjustments-list')?.children.length === 11); check(await panel().locator('.cancelled-adjustments-list > li').count() === 11, 'all-anchored-price-pages') }
-    if (['Price', 'PagingPrice'].includes(result.Case)) await traceLine({ page, panel, check, path, reads, rows, cancelled: true })
+    if (['Price', 'PagingPrice'].includes(result.Case)) {
+      await traceBillLine({ page, root: panel(), check, line: rows('order_lines')[0].order_line_id, source: 'price', cancelled: true })
+      await traceLine({ page, panel, check, path, reads, rows, cancelled: true })
+    }
   }
   if (result.Case === 'LateRead') { release(); await delivered; check(await panel().getByText('ส่วนลดทั้งบิล', { exact: true }).count() === 0, 'late-discount-cannot-replace-current-price-source') }
   const publicPage = await api('GET', path + '?source=PriceOverride'); check(publicPage?.status === 200 && !JSON.stringify(publicPage.body.items).includes('"command"') && !JSON.stringify(publicPage.body).includes('"pin"'), 'history-omits-mutation-envelope-and-pin')

@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import type { CashTransferItem } from '../api/cashTransferContracts.ts'
-import { HistoryBillLine, HistoryTransferRow, HistoryTransferScope } from './HistoryTransferLinks.tsx'
+import { HistoryBillLine, HistoryBillScope } from './HistoryBillLinks.tsx'
+import { HistoryTransferRow } from './HistoryTransferLinks.tsx'
 import { useOrderLineLink } from './useHistoryNavigation.ts'
 
 const transfer: CashTransferItem = {
@@ -25,13 +26,13 @@ function Panel({ item = transfer, ids = ['DEST', 'SOURCE'], inspect, copies = 1 
   inspect?: (id: string, origin: HTMLButtonElement) => void
   copies?: number
 }) {
-  return <HistoryTransferScope lines={ids.map(orderLineId => ({ orderLineId }))} inspectOrder={inspect}>
+  return <HistoryBillScope lines={ids.map(orderLineId => ({ orderLineId }))} inspectOrder={inspect}>
     <ol>{ids.map(id => <HistoryBillLine key={id} lineId={id}>Same name · {id}</HistoryBillLine>)}</ol>
     <ol>{Array.from({ length: copies }, (_, index) =>
       <HistoryTransferRow key={index} item={{ ...item, transferRequestId: 'MOVE-' + index }}>
         <p>print evidence {index}</p>
       </HistoryTransferRow>)}</ol>
-  </HistoryTransferScope>
+  </HistoryBillScope>
 }
 
 it.each(['Incoming', 'Outgoing'] as const)('anchors %s to the selected side even when both IDs are visible', direction => {

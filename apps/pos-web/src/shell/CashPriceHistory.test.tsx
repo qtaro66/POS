@@ -1,3 +1,4 @@
+import { HistoryBillScope } from './HistoryBillLinks.tsx'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { createOrderingClient } from '../api/orderingClient.ts'
@@ -102,4 +103,22 @@ it('binds each cash discount to its own submitted line and never to its action i
   const origins = await screen.findAllByRole('button', { name: 'ดูข้อมูลตอนส่งรายการนี้' })
   fireEvent.click(origins[1])
   expect(inspect).toHaveBeenCalledExactlyOnceWith('LINE-B', origins[1])
+})
+
+it('does not present a local bill jump for a whole-bill discount, draft or missing override target', async () => {
+  const { client } = harness()
+  const detail = cashItemizedDetail()
+  render(<HistoryBillScope lines={detail.bill?.items}>
+    <CashPriceHistory read={client.cashPriceHistory} subject={detail} />
+  </HistoryBillScope>)
+  await screen.findByText('ส่วนลดทั้งบิล')
+  expect(screen.queryByText('ดูรายการนี้ในบิล')).toBeNull()
+  fireEvent.click(screen.getByText('หลักฐานอนุมัติราคาก่อนส่ง'))
+  await screen.findByText('เหตุผลเดิม: Recorded draft')
+  expect(screen.queryByText('ดูรายการนี้ในบิล')).toBeNull()
+  expect(screen.queryByText('ไม่พบรหัสรายการนี้ในรายการสินค้าที่บันทึกในบิล')).toBeNull()
+  fireEvent.click(screen.getByText('หลักฐานเปลี่ยนราคาหลังส่ง'))
+  await screen.findByText('ไม่พบรหัสรายการนี้ในรายการสินค้าที่บันทึกในบิล')
+  expect(screen.getByText('เหตุผลเดิม: Recorded price')).toBeTruthy()
+  expect(screen.queryByText('ดูรายการนี้ในบิล')).toBeNull()
 })

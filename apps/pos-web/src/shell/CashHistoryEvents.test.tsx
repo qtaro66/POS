@@ -1,3 +1,4 @@
+import { HistoryBillLine, HistoryBillScope } from './HistoryBillLinks.tsx'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { CashHistoryEvents } from './CashHistoryEvents.tsx'
@@ -159,4 +160,35 @@ it('rejects a cycle across event pages and allows a clean retry of the same curs
   await more()
   await waitFor(() => expect(screen.getAllByText(/คำขอ OPEN-1/)).toHaveLength(3))
   expect(read.mock.calls.map(call => call[1]?.cursor)).toEqual([undefined, 'A', 'B', 'B'])
+})
+
+it('returns to the original cancellation without re-reading events or opening production', async () => {
+  const read = reader(), inspect = vi.fn()
+  render(<HistoryBillScope lines={[{ orderLineId: 'CANCELLED-LINE' }]}>
+    <ul><HistoryBillLine lineId="CANCELLED-LINE">Recorded item</HistoryBillLine></ul>
+    <CashHistoryEvents {...props} read={read} onInspectOrderLine={inspect} />
+  </HistoryBillScope>)
+  await screen.findByText('ย้ายโต๊ะ')
+  expect(screen.queryByText('ดูรายการนี้ในบิล')).toBeNull()
+  fireEvent.click(screen.getByText('หลักฐานยืนยันการยกเลิก'))
+  const origin = await screen.findByRole('button', { name: 'ดูรายการนี้ในบิล' })
+  fireEvent.click(origin)
+  expect(document.activeElement).toBe(screen.getByText('Recorded item'))
+  fireEvent.click(screen.getByText('กลับไปยังหลักฐานการยกเลิก'))
+  expect(document.activeElement).toBe(origin)
+  expect(read).toHaveBeenCalledTimes(2)
+  expect(inspect).not.toHaveBeenCalled()
+})
+
+it('keeps an unmatched cancellation searchable by original order without assuming a paid item', async () => {
+  const read = reader(), inspect = vi.fn()
+  render(<HistoryBillScope lines={[{ orderLineId: 'CANCELLED-LINE-2' }]}>
+    <CashHistoryEvents {...props} read={read} onInspectOrderLine={inspect} />
+  </HistoryBillScope>)
+  fireEvent.click(screen.getByText('หลักฐานยืนยันการยกเลิก'))
+  await screen.findByText('ไม่พบรหัสรายการนี้ในรายการสินค้าที่บันทึกในบิล')
+  expect(screen.queryByText('ดูรายการนี้ในบิล')).toBeNull()
+  const origin = screen.getByText('ดูข้อมูลตอนส่งรายการนี้')
+  fireEvent.click(origin)
+  expect(inspect).toHaveBeenCalledExactlyOnceWith('CANCELLED-LINE', origin)
 })

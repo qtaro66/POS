@@ -1,3 +1,4 @@
+import { HistoryBillLine, HistoryBillScope } from './HistoryBillLinks.tsx'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { expect, it } from 'vitest'
 import type { CashHistoryProductionLine } from '../api/cashHistoryProductionContracts.ts'
@@ -76,4 +77,29 @@ it('marks a single line without offering to hide other items or moving focus on 
   expect(screen.getByText(match)).toBeTruthy()
   expect(screen.queryByRole('button', { name: narrow })).toBeNull()
   expect(document.activeElement).toBe(draft)
+})
+
+it('preserves the isolated order line while jumping to its exact captured item and back', () => {
+  const ids = ['line-1', 'LINE-10', 'LINE-1']
+  render(<HistoryBillScope lines={ids.map(orderLineId => ({ orderLineId }))}>
+    <ul>{ids.map(id => <HistoryBillLine key={id} lineId={id}>Captured {id}</HistoryBillLine>)}</ul>
+    <HistoryOrderLines lines={lines} appliedLineId="LINE-1" />
+  </HistoryBillScope>)
+  const toggle = screen.getByRole('button', { name: narrow })
+  fireEvent.click(toggle)
+  const origin = screen.getByRole('button', { name: 'ดูรายการนี้ในบิล' })
+  fireEvent.click(origin)
+  expect(document.activeElement).toBe(screen.getByText('Captured LINE-1'))
+  expect(screen.getByText('รายการในบิลที่ตรงกับออร์เดอร์เดิม')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'กลับไปยังออร์เดอร์เดิม' }))
+  expect(document.activeElement).toBe(origin)
+  expect(toggle.getAttribute('aria-pressed')).toBe('true')
+  expect(screen.getAllByText('Same name')).toHaveLength(1)
+})
+
+it.each([undefined, [], [{ orderLineId: 'LINE-10' }]])('distinguishes unknown from missing bill records for %j', captured => {
+  render(<HistoryBillScope lines={captured}><HistoryOrderLines lines={[lines[1]]} /></HistoryBillScope>)
+  expect(screen.queryByText('ดูรายการนี้ในบิล')).toBeNull()
+  expect(!!screen.queryByText('ไม่พบรหัสรายการนี้ในรายการสินค้าที่บันทึกในบิล')).toBe(!!captured)
+  expect(screen.getByText('Same name')).toBeTruthy()
 })

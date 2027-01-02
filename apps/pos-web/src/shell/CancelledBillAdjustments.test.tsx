@@ -1,3 +1,4 @@
+import { HistoryBillLine, HistoryBillScope } from './HistoryBillLinks.tsx'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { createOrderingClient } from '../api/orderingClient.ts'
@@ -100,4 +101,40 @@ it('keeps adjustments readable without an original order reader', async () => {
   render(<CancelledBillAdjustments read={client.cancelledBillAdjustments} subject={subject()} />)
   await screen.findByText('ส่วนลดรายการ LINE')
   expect(screen.queryByRole('button', { name: 'ดูข้อมูลตอนส่งรายการนี้' })).toBeNull()
+})
+
+it.each(['Discount', 'PriceOverride'] as const)('returns to the exact %s action on a later page without order readers', async source => {
+  const { client, state, calls } = harness()
+  state.pages = true
+  const detail = subject()
+  render(<HistoryBillScope lines={detail.lines}>
+    <ul><HistoryBillLine lineId="LINE">Captured item</HistoryBillLine></ul>
+    <CancelledBillAdjustments read={client.cancelledBillAdjustments} subject={detail} />
+  </HistoryBillScope>)
+  if (source === 'PriceOverride') fireEvent.click(screen.getByText('หลักฐานเปลี่ยนราคาหลังส่ง'))
+  fireEvent.click(await screen.findByText('อ่านหลักฐานส่วนลดหรือราคาเพิ่มเติม'))
+  await screen.findByText(new RegExp(actionId(11)))
+  const count = calls.length
+  const origin = screen.getAllByRole('button', { name: 'ดูรายการนี้ในบิล' })[10]
+  fireEvent.click(origin)
+  expect(document.activeElement).toBe(screen.getByText('Captured item'))
+  fireEvent.click(screen.getByText(source === 'Discount' ? 'กลับไปยังหลักฐานส่วนลด' : 'กลับไปยังหลักฐานการเปลี่ยนราคา'))
+  expect(document.activeElement).toBe(origin)
+  expect(calls).toHaveLength(count)
+  expect(screen.queryByText('ดูข้อมูลตอนส่งรายการนี้')).toBeNull()
+})
+
+it('keeps focus on the bill when adjustment evidence was replaced with a different source', async () => {
+  const { client } = harness()
+  const detail = subject()
+  render(<HistoryBillScope lines={detail.lines}>
+    <ul><HistoryBillLine lineId="LINE">Captured item</HistoryBillLine></ul>
+    <CancelledBillAdjustments read={client.cancelledBillAdjustments} subject={detail} />
+  </HistoryBillScope>)
+  fireEvent.click(await screen.findByText('ดูรายการนี้ในบิล'))
+  fireEvent.click(screen.getByText('หลักฐานเปลี่ยนราคาหลังส่ง'))
+  await screen.findByText('เหตุผลเดิม: Recorded price reason')
+  fireEvent.click(screen.getByText('กลับไปยังหลักฐานส่วนลด'))
+  expect(document.activeElement).toBe(screen.getByText('Captured item'))
+  expect(screen.queryByText('กลับไปยังหลักฐานส่วนลด')).toBeNull()
 })
