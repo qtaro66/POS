@@ -155,22 +155,37 @@ async function run(dist, caseName) {
     await detail().getByRole('region', { name: 'รายการสินค้าจากใบคิดเงินเดิม', exact: true }).waitFor()
   }
   async function openProduction(value, cancellation = false) {
+    let origin
     if (cancellation) {
       const events = detail().getByRole('region', { name: 'หลักฐานเหตุการณ์ที่เกี่ยวข้อง', exact: true })
       await button(events, 'หลักฐานยืนยันการยกเลิก').click()
       const cancelled = value.payload.lines.find(line => !value.bill.items.some(item => item.orderLineId === line.orderLineId))
       check(!!cancelled, 'fully cancelled original line exists')
-      await events.getByRole('heading', { name: 'รหัสรายการ ' + cancelled.orderLineId, exact: true }).locator('..').getByRole('button', { name: 'ดูข้อมูลตอนส่งรายการนี้', exact: true }).click()
+      origin = events.getByRole('heading', { name: 'รหัสรายการ ' + cancelled.orderLineId, exact: true }).locator('..').getByRole('button', { name: 'ดูข้อมูลตอนส่งรายการนี้', exact: true })
+      await origin.press('Enter')
       equal(await production().getByLabel('รหัสรายการตอนส่ง', { exact: true }).inputValue(), cancelled.orderLineId, 'cancellation focuses original line')
     } else {
       const bill = detail().getByRole('region', { name: 'รายการสินค้าจากใบคิดเงินเดิม', exact: true })
-      await button(bill, 'ดูข้อมูลตอนส่งรายการนี้').first().click()
+      origin = button(bill, 'ดูข้อมูลตอนส่งรายการนี้').first()
+      await origin.press('Enter')
       equal(await production().getByLabel('รหัสรายการตอนส่ง', { exact: true }).inputValue(), value.bill.items[0].orderLineId, 'bill focuses original line')
     }
+    check(await production().locator('h4').first().evaluate(el => document.activeElement === el), 'linked-production-heading')
     await production().getByRole('button', { name: /^ดูงานผลิตเดิม / }).click()
     await hasText(original(), 'ข้อมูลรายการตอนส่ง')
     await hasText(print(), 'สถานะงานที่อ่าน:')
     await attempts().locator(':scope > ol > li').nth(19).waitFor()
+    if (caseName === 'Flow') {
+      const selected = await original().elementHandle()
+      const filter = production().getByLabel('รหัสรายการตอนส่ง', { exact: true })
+      const applied = await filter.inputValue()
+      await filter.fill('NOT-APPLIED')
+      await button(production(), 'คืนค่าตัวกรองงานผลิตที่ใช้ค้นหา').press('Enter')
+      equal(await filter.inputValue(), applied, 'restore-linked-filter')
+      await button(production(), 'กลับไปยังรายการต้นทาง').press('Enter')
+      check(await origin.evaluate(el => document.activeElement === el), 'return-to-exact-cash-line')
+      check(await selected.evaluate(el => el.isConnected), 'restore-preserves-open-order')
+    }
   }
   async function inspectClosing(value, operation) {
     stage('flow-report-' + operation)

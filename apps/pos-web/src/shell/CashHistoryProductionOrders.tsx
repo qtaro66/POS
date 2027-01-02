@@ -1,15 +1,16 @@
-import { useOrderReaderRevision } from './useHistoryNavigation.ts'
+import { HistoryOrderSearch } from './HistoryOrderSearch.tsx'
+import { useOrderReaderRevision, type OrderLineFocus } from './useHistoryNavigation.ts'
 import { HistoryOrders } from './HistoryOrders.tsx'
 import { appendHistoryRows } from './historyContinuation.ts'
 import { historyRead } from './historyRead.ts'
 import { CashHistoryPrintEvidence } from './CashHistoryPrintEvidence.tsx'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { OrderingReadClient } from '../ordering/readController.ts'
 import { parseCashHistoryProductionPage, parseCashHistoryProductionDetail, type CashHistoryProductionQuery, type CashHistoryProductionPage, type CashHistoryProductionItem, type CashHistoryProductionDetail } from '../api/cashHistoryProductionContracts.ts'
 const dates = new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok' })
 type Read = OrderingReadClient['cashHistoryProductionOrders']
 type DetailRead = OrderingReadClient['cashHistoryProductionOrderDetail']
-interface Props { reprintsRead?: OrderingReadClient['cashHistoryKitchenReprints']; reprintAttemptsRead?: OrderingReadClient['cashHistoryKitchenReprintAttempts']; printRead?: OrderingReadClient['cashHistoryPrintEvidence']; attemptsRead?: OrderingReadClient['cashHistoryPrintAttempts']; read: Read; detailRead: DetailRead; branchId: string; requestId: string; tableSessionId: string; focus?: { orderLineId: string; revision: number } }
+interface Props { reprintsRead?: OrderingReadClient['cashHistoryKitchenReprints']; reprintAttemptsRead?: OrderingReadClient['cashHistoryKitchenReprintAttempts']; printRead?: OrderingReadClient['cashHistoryPrintEvidence']; attemptsRead?: OrderingReadClient['cashHistoryPrintAttempts']; read: Read; detailRead: DetailRead; branchId: string; requestId: string; tableSessionId: string; focus?: OrderLineFocus }
 function Detail({ focusHeading, read, item, branchId, requestId, tableSessionId, printRead, attemptsRead, reprintsRead, reprintAttemptsRead }: { focusHeading: () => void; reprintsRead?: Props['reprintsRead']; reprintAttemptsRead?: Props['reprintAttemptsRead']; printRead?: Props['printRead']; attemptsRead?: Props['attemptsRead']; read: DetailRead; item: CashHistoryProductionItem; branchId: string; requestId: string; tableSessionId: string }) {
   const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState<{ owner: DetailRead; detail: CashHistoryProductionDetail | null } | null>(null)
@@ -82,16 +83,15 @@ function Results({ read, detailRead, branchId, requestId, tableSessionId, query,
 }
 function Panel(props: Props) {
   const source = useOrderReaderRevision(props.read, props.detailRead)
-  const [batch, setBatch] = useState(''), [line, setLine] = useState(props.focus?.orderLineId ?? ''), [station, setStation] = useState('')
-  const [query, setQuery] = useState<CashHistoryProductionQuery>({ limit: 20, ...(props.focus ? { orderLineId: props.focus.orderLineId } : {}) }), [revision, setRevision] = useState(0)
-  function apply(event: FormEvent) { event.preventDefault(); setQuery({ limit: 20, ...(batch ? { orderBatchId: batch } : {}), ...(line ? { orderLineId: line } : {}), ...(station ? { productionStationId: station } : {}) }); setRevision(v => v + 1) }
   return <><p>อ่านข้อมูลตอนส่งเฉพาะรายการที่มีสถานีผลิต จำนวนตอนส่งอาจต่างจากจำนวนที่คิดเงินหลังยกเลิก หลักฐานนี้ไม่ยืนยันว่าพิมพ์หรือผลิตสำเร็จ</p>
-    {!props.read || !props.detailRead ? <p>ยังไม่เชื่อมต่อข้อมูลงานผลิตเดิมจากบริการสาขารุ่นนี้</p> : <><form className="cash-history-filters" onSubmit={apply}><label>ชุดออเดอร์ตอนส่ง<input maxLength={256} value={batch} onChange={e => setBatch(e.target.value)} /></label><label>รหัสรายการตอนส่ง<input maxLength={256} value={line} onChange={e => setLine(e.target.value)} /></label><label>สถานีผลิตเดิม<input maxLength={256} value={station} onChange={e => setStation(e.target.value)} /></label>
-      <button type="submit">ค้นหางานผลิตเดิม</button><button type="button" onClick={() => { setBatch(''); setLine(''); setStation(''); setQuery({ limit: 20 }); setRevision(v => v + 1) }}>ล้างตัวกรองงานผลิต</button><button type="button" onClick={() => setRevision(v => v + 1)}>อ่านงานผลิตเดิมใหม่</button></form><Results key={JSON.stringify([source, query, revision])} {...props} query={query} /></>}
+    {!props.read || !props.detailRead ? <p>ยังไม่เชื่อมต่อข้อมูลงานผลิตเดิมจากบริการสาขารุ่นนี้</p> :
+      <HistoryOrderSearch focus={props.focus}>
+        {(query, revision) => <Results key={JSON.stringify([source, revision])} {...props} query={query} />}
+      </HistoryOrderSearch>}
   </>
 }
 export function CashHistoryProductionOrders(props: Props) {
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => { if (props.focus) heading.current?.focus() }, [props.focus])
-  return <section aria-label="งานผลิตที่บันทึกตอนส่ง"><h4 tabIndex={-1} ref={heading}>งานผลิตที่บันทึกตอนส่ง</h4><Panel key={JSON.stringify([props.branchId, props.requestId, props.tableSessionId, props.focus])} {...props} /></section>
+  return <section aria-label="งานผลิตที่บันทึกตอนส่ง"><h4 tabIndex={-1} ref={heading}>งานผลิตที่บันทึกตอนส่ง</h4><Panel key={JSON.stringify([props.branchId, props.requestId, props.tableSessionId, props.focus?.orderLineId, props.focus?.revision])} {...props} /></section>
 }

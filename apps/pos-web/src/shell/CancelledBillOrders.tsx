@@ -1,9 +1,10 @@
-import { useOrderReaderRevision } from './useHistoryNavigation.ts'
+import { HistoryOrderSearch } from './HistoryOrderSearch.tsx'
+import { useOrderReaderRevision, type OrderLineFocus } from './useHistoryNavigation.ts'
 import { HistoryOrders } from './HistoryOrders.tsx'
 import { appendHistoryRows } from './historyContinuation.ts'
 import { historyRead } from './historyRead.ts'
 import { CancelledBillPrintEvidence, type CancelledBillPrintPort } from './CancelledBillPrintEvidence.tsx'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { createOrderingClient } from '../api/orderingClient.ts'
 import type { CancelledBillDetail } from '../api/cancelledBillHistoryContracts.ts'
 import { parseCancelledBillOrderPage, parseCancelledBillOrderDetail, type CancelledBillOrderPage, type CancelledBillOrderDetail, type CancelledBillOrderQuery } from '../api/cancelledBillOrderContracts.ts'
@@ -60,14 +61,19 @@ function Source({ port, subject, query }: { port: Port; subject: CancelledBillDe
       </HistoryOrders>)}
   </div>
 }
-function Filters({ port, subject }: { port: Port; subject: CancelledBillDetail }) {
+export function CancelledBillOrders({ port, subject, focus }: {
+  port: Port
+  subject: CancelledBillDetail
+  focus?: OrderLineFocus
+}) {
   const source = useOrderReaderRevision(port.cancelledBillOrders, port.cancelledBillOrderDetail)
-  const [revision, setRevision] = useState(0), [batch, setBatch] = useState(''), [line, setLine] = useState(''), [station, setStation] = useState('')
-  const [query, setQuery] = useState<CancelledBillOrderQuery>({})
-  const draft: CancelledBillOrderQuery = { ...(batch.trim() ? { orderBatchId: batch.trim() } : {}), ...(line.trim() ? { orderLineId: line.trim() } : {}), ...(station.trim() ? { productionStationId: station.trim() } : {}) }
-  const dirty = (['orderBatchId', 'orderLineId', 'productionStationId'] as const).some(key => draft[key] !== query[key])
-  function apply(event: FormEvent) { event.preventDefault(); setQuery(draft); setRevision(v => v + 1) }
-  return <section aria-label="ออร์เดอร์ต้นฉบับของบิลยกเลิก"><h4>ออร์เดอร์ต้นฉบับที่บันทึกตอนส่ง</h4><p>อ่านอย่างเดียว เฉพาะออร์เดอร์ที่มีสถานีผลิต ตัวเลือกและหมายเหตุเป็นข้อมูลตอนส่ง จำนวนตอนส่งไม่ใช่จำนวนคงเหลือ และไม่ยืนยันว่าพิมพ์หรือผลิตสำเร็จ</p><form onSubmit={apply}><label>ชุดออร์เดอร์เดิมของบิลยกเลิก<input maxLength={256} value={batch} onChange={e => setBatch(e.target.value)} /></label><label>รหัสรายการเดิมของบิลยกเลิก<input maxLength={256} value={line} onChange={e => setLine(e.target.value)} /></label><label>สถานีผลิตเดิมของบิลยกเลิก<input maxLength={256} value={station} onChange={e => setStation(e.target.value)} /></label><button type="submit">ค้นหาออร์เดอร์บิลยกเลิก</button><button type="button" onClick={() => { setBatch(''); setLine(''); setStation(''); setQuery({}); setRevision(v => v + 1) }}>ล้างตัวกรองออร์เดอร์บิลยกเลิก</button><button type="button" onClick={() => setRevision(v => v + 1)}>อ่านออร์เดอร์เดิมใหม่</button></form>{dirty && <p role="status">ตัวกรองออร์เดอร์ยังไม่ถูกใช้ ผลลัพธ์ยังเป็นเงื่อนไขเดิม</p>}<p>เงื่อนไขออร์เดอร์ที่ใช้: ชุด {query.orderBatchId ?? 'ทั้งหมด'} · รายการ {query.orderLineId ?? 'ทั้งหมด'} · สถานี {query.productionStationId ?? 'ทั้งหมด'}</p><Source key={JSON.stringify([source, subject, query, revision])} port={port} subject={subject} query={query} /></section>
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => { if (focus) heading.current?.focus() }, [focus])
+  return <section aria-label="ออร์เดอร์ต้นฉบับของบิลยกเลิก">
+    <h4 tabIndex={-1} ref={heading}>ออร์เดอร์ต้นฉบับที่บันทึกตอนส่ง</h4>
+    <p>อ่านอย่างเดียว เฉพาะออร์เดอร์ที่มีสถานีผลิต ตัวเลือกและหมายเหตุเป็นข้อมูลตอนส่ง จำนวนตอนส่งไม่ใช่จำนวนคงเหลือ และไม่ยืนยันว่าพิมพ์หรือผลิตสำเร็จ</p>
+    <HistoryOrderSearch cancelled key={JSON.stringify([subject, focus?.orderLineId, focus?.revision])} focus={focus}>
+      {(query, revision) => <Source key={JSON.stringify([source, revision])} port={port} subject={subject} query={query} />}
+    </HistoryOrderSearch>
+  </section>
 }
-
-export function CancelledBillOrders(props: { port: Port; subject: CancelledBillDetail }) { return <Filters key={JSON.stringify(props.subject)} {...props} /> }

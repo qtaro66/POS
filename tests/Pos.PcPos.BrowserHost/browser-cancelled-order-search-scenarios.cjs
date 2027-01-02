@@ -26,7 +26,25 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
  await waitCount(Math.min(normal,20))
  const apply=async q=>{for(const [key,label]of Object.entries(labels))await panel().getByLabel(label,{exact:true}).fill(q[key]||'');await panel().getByRole('button',{name:'ค้นหาออร์เดอร์บิลยกเลิก',exact:true}).click()}
  if(result.Case==='Batch'){await apply({orderBatchId:fields.orderBatchId});await waitCount(1)}
- else if(result.Case==='Line'){await apply({orderLineId:fields.orderLineId});await waitCount(1)}
+ else if(result.Case==='Line'){
+  await apply({orderLineId:fields.orderLineId});await waitCount(1)
+  await panel().getByRole('button',{name:'ล้างตัวกรองออร์เดอร์บิลยกเลิก',exact:true}).click()
+  await waitCount(3)
+  const detail=page.getByRole('region',{name:'รายละเอียดบิลยกเลิก',exact:true})
+  const origin=detail.getByText('รหัส '+fields.orderLineId+' ·').locator('..').getByRole('button',{name:'ดูข้อมูลตอนส่งรายการนี้',exact:true})
+  const count=reads.length
+  await panel().getByLabel(labels.productionStationId).fill('DRAFT')
+  await origin.press('Enter')
+  await waitCount(1)
+  const params=new URL(reads.at(-1).url()).searchParams
+  check(reads.length===count+1&&params.get('orderLineId')===fields.orderLineId&&!params.has('productionStationId')&&!params.has('orderBatchId'),'exact-recorded-line-only')
+  check(await panel().locator('h4').first().evaluate(el=>document.activeElement===el),'linked-cancelled-order-focus')
+  await panel().getByLabel(labels.orderLineId).fill('NOT-APPLIED')
+  await panel().getByRole('button',{name:'คืนค่าตัวกรองออร์เดอร์บิลยกเลิกที่ใช้ค้นหา'}).press('Enter')
+  check(await panel().getByLabel(labels.orderLineId).inputValue()===fields.orderLineId,'restored-line')
+  await panel().getByRole('button',{name:'กลับไปยังรายการต้นทาง'}).press('Enter')
+  check(await origin.evaluate(el=>document.activeElement===el)&&reads.length===count+1,'return-to-cancelled-item-without-search')
+ }
  else if(result.Case==='Combined'){await apply(fields);await waitCount(1)}
  else if(result.Case==='Clear'){await apply(fields);await waitCount(1);await panel().getByRole('button',{name:'ล้างตัวกรองออร์เดอร์บิลยกเลิก',exact:true}).click();await waitCount(3);for(const label of Object.values(labels))check(await panel().getByLabel(label,{exact:true}).inputValue()==='','clear-removes-every-filter')}
  else if(result.Case==='Empty'){await apply({orderLineId:'MISSING'});await waitCount(0)}

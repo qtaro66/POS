@@ -1,7 +1,7 @@
 import { HistoryPaging } from './HistoryPaging.tsx'
 import { HistoryBillNavigation } from './HistoryBillNavigation.tsx'
 import { HistorySections } from './HistorySections.tsx'
-import { useHistoryNavigation } from './useHistoryNavigation.ts'
+import { useHistoryNavigation, useOrderLineLink } from './useHistoryNavigation.ts'
 import { historyRead } from './historyRead.ts'
 import { TableChangeHistory } from './TableChangeHistory.tsx'
 import { CashTransfers } from './CashTransfers.tsx'
@@ -32,14 +32,14 @@ const same = (left: CashHistoryItem, right: CashHistoryItem) => Object.keys(left
 function Discount({ value }: { value: CashHistoryDiscount | null }) {
   return value ? <span>{value.kind === 'Percentage' ? `${value.requestedValue}%` : `${money(value.requestedValue)} บาท`} · ส่วนลดที่บันทึก {money(value.appliedAmount)} บาท</span> : <span>ไม่มีส่วนลดที่บันทึกไว้</span>
 }
-function Bill({ value, onInspectOrderLine }: { value: CashHistoryBill; onInspectOrderLine?: (lineId: string) => void }) {
+function Bill({ value, onInspectOrderLine }: { value: CashHistoryBill; onInspectOrderLine?: (lineId: string, origin: HTMLButtonElement) => void }) {
   return <section aria-label="รายการสินค้าจากใบคิดเงินเดิม" className="cash-history-bill">
     <h4>รายการสินค้าที่บันทึกไว้</h4>
     <p>รหัสโต๊ะ ณ คิดเงิน {value.tableId} · คำขอคิดเงินเดิม {value.paymentRequestId}</p>
     <p>คิดเงินเมื่อ <Time value={value.capturedAt} /> · ข้อมูลเมนูรุ่น {value.masterDataVersion} · นโยบายคำนวณรุ่น {value.calculationPolicyVersion}</p>
     <p>VAT ที่บันทึก {value.vatRate}% · ค่าบริการที่บันทึก {value.serviceChargeRate}%</p>
     {value.items.length === 0 ? <p>ใบคิดเงินเดิมบันทึกรายการสินค้าเป็นรายการว่าง</p> : <ol>{value.items.map(line => <li key={line.orderLineId}>
-      <h5 className="cash-history-recorded-text">{line.displayName}</h5>{onInspectOrderLine && <button type="button" onClick={() => onInspectOrderLine(line.orderLineId)}>ดูข้อมูลตอนส่งรายการนี้</button>}<p>ชุดออเดอร์ {line.orderBatchId} · รหัสรายการ {line.orderLineId}</p>
+      <h5 className="cash-history-recorded-text">{line.displayName}</h5>{onInspectOrderLine && <button type="button" onClick={event => onInspectOrderLine(line.orderLineId, event.currentTarget)}>ดูข้อมูลตอนส่งรายการนี้</button>}<p>ชุดออเดอร์ {line.orderBatchId} · รหัสรายการ {line.orderLineId}</p>
       <p>{line.fulfillmentType === 'DineIn' ? 'ทานที่ร้าน' : 'กลับบ้าน'} · จำนวนที่คิดเงิน {line.quantity} · ราคาต่อหน่วยที่บันทึก {money(line.unitPrice)} บาท</p>
       {line.options.length > 0 && <ul aria-label={'ตัวเลือกของ ' + line.orderLineId}>{line.options.map((option, index) => <li key={index} className="cash-history-recorded-text">{option.displayName} ×{option.quantityPerItem} ต่อหน่วย · {money(option.unitPrice)} บาท</li>)}</ul>}
       {line.comment !== null && <p className="cash-history-recorded-text">หมายเหตุ: {line.comment}</p>}
@@ -51,7 +51,7 @@ function Bill({ value, onInspectOrderLine }: { value: CashHistoryBill; onInspect
 }
 function Detail({ item, branchId, read, tableChangeCopiesRead, tableChangeCopyAttemptsRead, tableChangesPrint, tableChangesAttempts, tableChangesRead, copiesRead, copyAttemptsRead, transferPrintRead, transferAttemptsRead, transferRead, priceRead, eventsRead, productionRead, productionDetailRead, shiftRead, receiptRead, previewRead, printRead, printAttemptsRead, reprintsRead, reprintAttemptsRead }: { tableChangeCopiesRead: Port['tableChangeCopies']; tableChangeCopyAttemptsRead: Port['tableChangeCopyAttempts']; tableChangesPrint: Port['tableChangePrint']; tableChangesAttempts: Port['tableChangePrintAttempts']; tableChangesRead: Port['tableChangeHistory']; copiesRead: Port['cashTransferCopies']; copyAttemptsRead: Port['cashTransferCopyAttempts']; transferPrintRead: Port['cashTransferPrint']; transferAttemptsRead: Port['cashTransferPrintAttempts']; transferRead: Port['cashTransfers']; priceRead: Port['cashPriceHistory']; reprintsRead: Port['cashHistoryKitchenReprints']; reprintAttemptsRead: Port['cashHistoryKitchenReprintAttempts']; printRead: Port['cashHistoryPrintEvidence']; printAttemptsRead: Port['cashHistoryPrintAttempts']; shiftRead: Port['cashHistoryShiftContext']; receiptRead: Port['cashHistoryReceiptEvidence']; previewRead: Port['cashHistoryReceiptPreview']; productionRead: Port['cashHistoryProductionOrders']; productionDetailRead: Port['cashHistoryProductionOrderDetail']; item: CashHistoryItem; branchId: string; read: Port['cashHistoryDetail']; eventsRead: Port['cashHistoryEvents'] }) {
   const [attempt, setAttempt] = useState(0)
-  const [focus, setFocus] = useState<{ orderLineId: string; revision: number } | undefined>(undefined)
+  const { focus, inspectLine } = useOrderLineLink()
   const [snapshot, setSnapshot] = useState<{ owner: typeof read; value: CashHistoryDetail | null } | null>(null)
   useEffect(() => {
     const abort = new AbortController()
@@ -82,12 +82,12 @@ function Detail({ item, branchId, read, tableChangeCopiesRead, tableChangeCopyAt
             ['ยอดสุทธิ', 'amountDue'], ['VAT รวมในราคา', 'vatInclusiveAmount'], ['ยอดก่อน VAT', 'amountBeforeVat'],
           ] as const).map(([label, key]) => <div key={key}><dt>{label}</dt><dd>{money(detail.financials![key])} บาท</dd></div>)}</dl></section> : <p>รายการเดิมไม่มีรายละเอียดส่วนลด ภาษี และยอดแยกที่บันทึกไว้</p>}
         </> },
-        { label: 'รายการสินค้า', content: detail.bill ? <Bill value={detail.bill} onInspectOrderLine={productionRead && productionDetailRead ? orderLineId => setFocus(old => ({ orderLineId, revision: (old?.revision ?? 0) + 1 })) : undefined} /> : <p>{detail.bill === null ? 'รายการเดิมไม่ได้บันทึกรายละเอียดสินค้าที่อ่านได้' : 'ยังไม่ทราบรายละเอียดสินค้าเดิมจากบริการสาขารุ่นนี้'} ไม่คำนวณย้อนหลังจากข้อมูลปัจจุบัน</p> },
+        { label: 'รายการสินค้า', content: detail.bill ? <Bill value={detail.bill} onInspectOrderLine={productionRead && productionDetailRead ? inspectLine : undefined} /> : <p>{detail.bill === null ? 'รายการเดิมไม่ได้บันทึกรายละเอียดสินค้าที่อ่านได้' : 'ยังไม่ทราบรายละเอียดสินค้าเดิมจากบริการสาขารุ่นนี้'} ไม่คำนวณย้อนหลังจากข้อมูลปัจจุบัน</p> },
         { label: 'เปลี่ยนโต๊ะ', content: tableChangesRead && detail.bill && <TableChangeHistory kind="CashSale" detail={detail} read={tableChangesRead} print={tableChangesPrint} attempts={tableChangesAttempts} copies={tableChangeCopiesRead} copyAttempts={tableChangeCopyAttemptsRead} /> },
         { label: 'ย้ายรายการ', content: transferRead && detail.bill && <CashTransfers read={transferRead} subject={detail} printRead={transferPrintRead} attemptsRead={transferAttemptsRead} copiesRead={copiesRead} copyAttemptsRead={copyAttemptsRead} /> },
         { label: 'ส่วนลดและราคา', content: priceRead && detail.bill && <CashPriceHistory read={priceRead} subject={detail} /> },
         { label: 'กะและใบเสร็จ', content: <CashHistoryContextPanels shiftRead={shiftRead} receiptRead={receiptRead} previewRead={previewRead} branchId={detail.branchId} item={value} /> },
-        { label: 'เหตุการณ์', content: <CashHistoryEvents onInspectOrderLine={productionRead && productionDetailRead ? orderLineId => setFocus(old => ({ orderLineId, revision: (old?.revision ?? 0) + 1 })) : undefined} read={eventsRead} branchId={detail.branchId} requestId={value.requestId} tableSessionId={value.tableSessionId} /> },
+        { label: 'เหตุการณ์', content: <CashHistoryEvents onInspectOrderLine={productionRead && productionDetailRead ? inspectLine : undefined} read={eventsRead} branchId={detail.branchId} requestId={value.requestId} tableSessionId={value.tableSessionId} /> },
         { label: 'งานผลิต', content: <CashHistoryProductionOrders reprintsRead={reprintsRead} reprintAttemptsRead={reprintAttemptsRead} printRead={printRead} attemptsRead={printAttemptsRead} read={productionRead} detailRead={productionDetailRead} branchId={detail.branchId} requestId={value.requestId} tableSessionId={value.tableSessionId} focus={focus} /> },
       ]} />
       <p>หลักฐานนี้ไม่ครอบคลุมเหตุการณ์ปรับราคาหรือมูลค่าการยกเลิกที่ไม่ได้บันทึกไว้</p>
