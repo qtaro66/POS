@@ -1,3 +1,4 @@
+import { HistoryTransferRow } from './HistoryTransferLinks.tsx'
 import { appendHistoryRows } from './historyContinuation.ts'
 import { historyRead } from './historyRead.ts'
 import { CancelledTransferPrint } from './CancelledTransferPrint.tsx'
@@ -26,7 +27,20 @@ function Source({ read, subject, print, attempts, copies, copyAttempts }: Props)
     } catch { if (!abort.signal.aborted) setState(old => old?.owner === read ? { ...old, error: 'อ่านหลักฐานการย้ายเพิ่มเติมไม่ได้ คงผลเดิมไว้ กรุณาอ่านใหม่' } : old) }
     finally { if (continuation.current === abort) lock.current = false; if (!abort.signal.aborted) setBusy(false) }
   }
-  return !current ? <p role="status">กำลังอ่านหลักฐานการย้าย</p> : <div aria-busy={busy}>{current.error && <p role="alert">{current.error}</p>}{page && <>{page.items.length === 0 ? <p>ไม่พบหลักฐานการย้ายที่เกี่ยวข้องในข้อมูลสาขาที่อ่านได้</p> : <ol className="cancelled-transfers-list">{page.items.map(item => <li key={item.transferRequestId}><p>{item.direction === 'Outgoing' ? 'ย้ายออก' : 'ย้ายเข้า'} · โต๊ะเดิม {item.sourceTableId} → {item.destinationTableId} · {item.committedAt}</p><p>รอบต้นทาง {item.sourceSessionId} · รอบปลายทาง {item.destinationSessionId}</p><p>ผู้ทำรายการ {item.employeeId} · เครื่อง {item.deviceId} · คำขอย้าย {item.transferRequestId}</p><p className="cash-history-recorded-text">เหตุผลเดิม: {item.reason}</p><details><summary>ดูรายการที่ย้าย {item.lines.length} รายการ</summary><ul>{item.lines.map(line => <li key={line.sourceOrderLineId}><strong className="cash-history-recorded-text">{line.displayName}</strong><p>จำนวนก่อนย้าย {line.availableQuantity} · ย้าย {line.movedQuantity} · เหลือต้นทาง {line.remainingQuantity} · แจ้งครัว {line.notifyQuantity}</p><p>รหัสต้นทาง {line.sourceOrderLineId} → {line.destinationOrderLineId} · {line.fulfillmentType === 'DineIn' ? 'ทานที่ร้าน' : 'กลับบ้าน'}</p>{line.comment !== null && <p className="cash-history-recorded-text">หมายเหตุเดิม: {line.comment}</p>}{line.options.map((option, index) => <p key={index} className="cash-history-recorded-text">{option.displayName} ×{option.quantityPerItem} ต่อหน่วย</p>)}</li>)}</ul></details>{print && attempts && <CancelledTransferPrint subject={subject} transfer={item} read={print} attempts={attempts} copies={copies} copyAttempts={copyAttempts} />}</li>)}</ol>}{page.nextCursor && <button type="button" disabled={busy || !!current.error} onClick={() => { void more() }}>อ่านหลักฐานการย้ายเพิ่มเติม</button>}</>}</div>
+  if (!current) return <p role="status">กำลังอ่านหลักฐานการย้าย</p>
+  return <div aria-busy={busy}>
+    {current.error && <p role="alert">{current.error}</p>}
+    {page && <>
+      {page.items.length === 0
+        ? <p>ไม่พบหลักฐานการย้ายที่เกี่ยวข้องในข้อมูลสาขาที่อ่านได้</p>
+        : <ol className="cancelled-transfers-list">
+          {page.items.map(item => <HistoryTransferRow key={item.transferRequestId} item={item}>
+            {print && attempts && <CancelledTransferPrint subject={subject} transfer={item} read={print} attempts={attempts} copies={copies} copyAttempts={copyAttempts} />}
+          </HistoryTransferRow>)}
+        </ol>}
+      {page.nextCursor && <button type="button" disabled={busy || !!current.error} onClick={() => { void more() }}>อ่านหลักฐานการย้ายเพิ่มเติม</button>}
+    </>}
+  </div>
 }
 export function CancelledBillTransfers(props: Props) {
   const { subject } = props

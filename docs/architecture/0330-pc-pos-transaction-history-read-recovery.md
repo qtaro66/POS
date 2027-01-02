@@ -129,6 +129,31 @@ CancelledBillAdjustments and CancelledBillEvents exercise keyboard navigation,
 the bill-specific GET, and return to the same source without reloading it.
 These checks use local fixtures and do not certify hardware.
 
+## Following a transfer within the selected bill
+
+Expand a recorded move in either cash or cancelled bill history. For an
+outgoing move, the source line belongs to this session. For an incoming
+move, the destination line belongs to this session. Match that ID exactly
+against the recorded items in the open bill. A match lets the cashier jump
+to the highlighted item without a read or a change to the order filters.
+The return control reopens a collapsed transfer and focuses the exact
+initiating button, including on later pages and repeated moves of one line.
+If the original control has gone away, focus stays on the bill item.
+Changing bills clears the target.
+
+A paid snapshot may omit a transferred line. Keep the move visible and
+explain the missing match. Never substitute a sibling product. An outgoing
+line can still start an explicit original-order search in this session
+when both readers are available and the full source ID fits the filter.
+An incoming transfer does not authorize a lookup in the sending session.
+The destination ID identifies a moved item and does not prove submission.
+No shortcut changes the transfer, payment, order or print state.
+
+Edge CashTransfers and CancelledBillTransfers compare the selected line
+against the fixture allocation, check return focus across collapsed rows
+and pages, and distinguish local jumps from outgoing order requests.
+The original and copy print evidence remains attached to its transfer.
+
 ## Finding the applied line inside an original order
 
 In both histories, open a matching order to see every recorded line in the

@@ -1,3 +1,5 @@
+const { traceTransfer } = require('./browser-transfer-line-trace.cjs')
+
 async function execute({ page, setup, login, api, button, check, rows, fingerprint, result, startHost, stopHost }) {
   const id = '11111111-2222-4333-8444-555555555555', path = '/api/v1/ordering/transaction-history/cancelled-bills/' + id + '/transfers', reads = [], writes = []
   const panel = () => page.getByRole('region', { name: 'ประวัติการย้ายของบิลยกเลิก', exact: true })
@@ -31,6 +33,8 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     check((await item.textContent()).includes(result.Case === 'Incoming' ? 'ย้ายเข้า' : 'ย้ายออก') && (await item.textContent()).includes('TEST-EMPLOYEE') && (await item.textContent()).includes('ย้าย 1'), 'original-transfer-direction-actors-and-counts')
     if (result.Case === 'Incoming') check(rows('cancel_bill_commands')[0].table_session_id === 'CANCEL-TRANSFER-DEST', 'incoming-anchors-destination-finalization')
   }
+  if (['Outgoing', 'Incoming', 'Paging', 'PagingIncoming', 'CancelledTarget', 'BranchRestart'].includes(result.Case))
+    await traceTransfer({ page, panel, check, path, reads, rows, result, cancelled: true })
   if (result.Case === 'LateRead') { release(); await delivered; check(!(await panel().textContent()).includes('OLD-SOURCE'), 'late-transfer-read-cannot-replace-current-evidence') }
   const publicPage = await api('GET', path + '?limit=10'); check(publicPage?.status === 200 && !JSON.stringify(publicPage.body).includes('previewToken') && !JSON.stringify(publicPage.body).includes('unitPrice'), 'public-history-never-exposes-command-capability-or-money')
   check(reads.every(request => request.method() === 'GET' && request.postData() === null && !new URL(request.url()).searchParams.has('pin')) && await page.locator('input[type=password]').count() === 0 && await panel().getByRole('button', { name: /^(ย้าย|ยืนยัน|พิมพ์|คืนเงิน)/ }).count() === 0, 'branch-history-get-only-no-pin-or-mutation-controls')

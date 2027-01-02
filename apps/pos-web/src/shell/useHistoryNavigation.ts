@@ -66,8 +66,10 @@ export function useOrderLineLink() {
       revision: (previous?.revision ?? 0) + 1,
       returnToLine() {
         if (!origin.isConnected) return false
+        const disclosure = origin.closest('details')
+        if (disclosure) disclosure.open = true
         origin.focus()
-        return true
+        return document.activeElement === origin
       },
     }))
   }

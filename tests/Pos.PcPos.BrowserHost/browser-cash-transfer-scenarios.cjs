@@ -1,3 +1,5 @@
+const { traceTransfer } = require('./browser-transfer-line-trace.cjs')
+
 async function execute({ page, setup, login, api, button, check, rows, fingerprint, result, startHost, stopHost }) {
   const id = 'CASH-TRANSFER-HISTORY', path = '/api/v1/ordering/transaction-history/cash-sales/' + id + '/transfers', reads = [], writes = []
   const panel = () => page.getByRole('region', { name: 'ประวัติการย้ายของธุรกรรมเงินสด', exact: true })
@@ -32,6 +34,8 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
     if (['Incoming', 'PagingIncoming'].includes(result.Case)) check(rows('cash_sales')[0].table_session_id === 'CASH-TRANSFER-DEST', 'incoming-anchors-destination-finalization')
   }
   if (result.Case === 'CancelledTarget') { const target = JSON.parse(rows('transfer_items_commands')[0].request_json).Items[0].OrderLineId; const bill = JSON.parse(rows('cash_sales')[0].bill_snapshot_json); check(!bill.items.some(line => line.orderLineId === target) && (await panel().textContent()).includes(target), 'cancelled-transfer-target-retained-outside-paid-items') }
+  if (['Outgoing', 'Incoming', 'Paging', 'PagingIncoming', 'CancelledTarget', 'BranchRestart'].includes(result.Case))
+    await traceTransfer({ page, panel, check, path, reads, rows, result, cancelled: false })
   if (result.Case === 'LateRead') { release(); await delivered; check(!(await panel().textContent()).includes('OLD-SOURCE'), 'late-transfer-read-cannot-replace-current-evidence') }
   const publicPage = await api('GET', path + '?limit=10'); check(publicPage?.status === 200 && !JSON.stringify(publicPage.body).includes('previewToken') && !JSON.stringify(publicPage.body).includes('unitPrice'), 'public-history-never-exposes-command-capability-or-money')
   check(reads.every(request => request.method() === 'GET' && request.postData() === null && !new URL(request.url()).searchParams.has('pin')) && await page.locator('input[type=password]').count() === 0 && await panel().getByRole('button', { name: /^(ย้าย|ยืนยัน|พิมพ์|คืนเงิน)/ }).count() === 0, 'branch-history-get-only-no-pin-or-mutation-controls')
