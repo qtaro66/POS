@@ -1,14 +1,22 @@
 'use strict'
 
+const focused = locator => locator.evaluate(node => {
+  const rect = node.getBoundingClientRect()
+  return document.activeElement === node && rect.bottom > 0 && rect.top < window.innerHeight &&
+    node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
+})
+
+async function checkAppendedBills({ list, rows, start, total, check }) {
+  await list.getByText('โหลดแล้ว ' + total + ' บิล · สิ้นสุดรายการ', { exact: true }).waitFor()
+  check(await focused(rows.nth(start)), 'first-appended-bill-in-view')
+  check(await rows.count() === total && await list.locator('button[aria-pressed="true"]').count() === 0,
+    'paging-does-not-open-a-bill')
+}
+
 // Run after paging to the last record. Both views must return to the
 // original button even when the detail and the list scroll independently.
 async function checkHistoryNavigation({ page, list, detail, row, closeName, firstPageSize, check }) {
   const viewport = page.viewportSize()
-  const focused = locator => locator.evaluate(node => {
-    const rect = node.getBoundingClientRect()
-    return document.activeElement === node && rect.bottom > 0 && rect.top < window.innerHeight &&
-      node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
-  })
   const title = detail.locator(':scope > header > h3')
   const close = detail.getByRole('button', { name: closeName, exact: true })
   const origin = await row.textContent()
@@ -120,4 +128,4 @@ async function checkHistoryNavigation({ page, list, detail, row, closeName, firs
   }
 }
 
-module.exports = { checkHistoryNavigation }
+module.exports = { checkHistoryNavigation, checkAppendedBills }

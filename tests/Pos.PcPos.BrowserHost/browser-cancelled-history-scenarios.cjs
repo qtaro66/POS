@@ -88,7 +88,12 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
       await more.click()
       await panel().getByText(/^อ่านหน้าถัดไปไม่สำเร็จ/).waitFor()
       check(await more.isEnabled() && await rowButtons().count() === 10 && attempts().length === 1, 'interrupted-page-remains-retryable')
-      await panel().getByRole('button', { name: 'อ่านบิลยกเลิกหน้าถัดไป', exact: true }).click(); await listReady()
+      check(await more.evaluate(node => document.activeElement === node), 'cancelled-retry-retains-focus')
+      await more.press('Enter'); await listReady()
+      await require('./history-navigation-checks.cjs').checkAppendedBills({
+        list: panel().getByRole('region', { name: 'รายการบิลยกเลิก', exact: true }),
+        rows: rowButtons(), start: 10, total: 12, check,
+      })
       check(await rowButtons().count() === 12 && await panel().getByRole('button', { name: 'ดูบิลยกเลิก ' + newer.command.commandRequestId, exact: true }).count() === 0 && fingerprint() === afterSeed && mutations.length === afterWrites, 'stable-pages-exclude-later-cancellation-with-no-writes')
       check(attempts().length === 2 && attempts()[0].href === attempts()[1].href, 'retry-same-cursor-and-pinned-day')
       result.Phase = 'return-to-cancellation'

@@ -43,6 +43,11 @@
 }
 .history-results ol > li > button:hover { background: #effbfc; }
 .history-results ol > li > button[aria-pressed="true"] { background: #e0f6f7; border-color: #007d93; box-shadow: inset 4px 0 #007d93; }
+.history-paging { border-top: 1px solid #c1d3e2; padding-top: .75rem; }
+.history-paging p { margin: 0 0 .5rem; }
+.history-paging p[aria-live] { color: #385673; }
+.history-paging button { min-height: 2.75rem; padding: .5rem .75rem; font: inherit; }
+.history-paging :focus-visible, .history-results ol button:focus-visible { outline: 3px solid #007d93; outline-offset: 2px; }
 .history-placeholder { padding: 1.5rem; color: #486077; border: 1px dashed #a6bacb; border-radius: .75rem; text-align: center; }
 .cash-history-detail { scroll-padding-block-start: 5rem; }
 .history-bill-navigation {

@@ -64,6 +64,26 @@ retry, command replay, new API, financial rule, migration, dependency or CI
 budget is introduced. A transport that ignores cancellation can keep running
 internally. The UI is free to move on when its own wait ends.
 
+## Loading more bills with the keyboard
+
+The footer of each nonempty list reports its loaded bill count and whether
+another page is available. The count covers only accepted rows in that list.
+It is independent of the detail position and any other open history.
+
+With focus on the load-more button, press Enter. Focus stays in the footer
+while the request runs. On success, focus moves to the first added row, even
+when the final page removes the button. Press Enter on a row to open it.
+Loading more does not select a bill, replace an open detail or apply edits.
+
+A retryable failure returns focus to the same button. A rejected cancellation
+page that requires refresh focuses the explanation and keeps paging disabled.
+Moving to a filter, another list or a detail before the response arrives
+cancels the focus transfer. Replacing the search also discards that transfer.
+
+Both Edge Paging scenarios verify the first new row is visible and focused
+with no selection. The cancelled scenario retries an interrupted read. Cash
+SourceFailure checks focus on the retry control after rejected responses.
+
 ## Reviewing consecutive bills
 
 In either history, select a row to open its detail. When at least two bills

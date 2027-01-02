@@ -1,3 +1,4 @@
+import { HistoryPaging } from './HistoryPaging.tsx'
 import { HistoryBillNavigation } from './HistoryBillNavigation.tsx'
 import { HistorySections } from './HistorySections.tsx'
 import { useHistoryNavigation } from './useHistoryNavigation.ts'
@@ -110,6 +111,7 @@ function Results({ port, query, target, report }: { port: Port; query: CashHisto
     owner: typeof read; page: CashHistoryPage | null; consumed: ReadonlySet<string>
   } | null>(null)
   const [selected, setSelected] = useState<CashHistoryItem | null>(null)
+  const list = useRef<HTMLOListElement>(null)
   const { origin, heading, open: openDetail, moveToBill, returnToRow } = useHistoryNavigation(!!target && !!selected)
   const [moreState, setMoreState] = useState({ loading: false, error: '' })
   const continuation = useRef<AbortController | null>(null)
@@ -165,15 +167,15 @@ function Results({ port, query, target, report }: { port: Port; query: CashHisto
           ['สถานะธุรกรรม', query.status === 'Completed' ? 'ชำระสำเร็จ' : 'ทั้งหมดที่รองรับ'],
         ] as const).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
       </section>
-      {page.items.length === 0 ? <p>ไม่พบธุรกรรมตามตัวกรองนี้</p> : <ol className="cash-history-list">{page.items.map(item => <li key={item.requestId}>
+      {page.items.length === 0 ? <p>ไม่พบธุรกรรมตามตัวกรองนี้</p> : <ol ref={list} className="cash-history-list">{page.items.map(item => <li key={item.requestId}>
         <button ref={selected === item ? origin : undefined} type="button" aria-pressed={selected?.requestId === item.requestId} onClick={event => { openDetail(event.currentTarget); setSelected(item) }}>
           <strong>{item.receiptNumber}</strong><span>เงินสด · ชำระสำเร็จ · {money(item.appliedAmount)} บาท</span>
           <span>{item.tableId ? `รหัสโต๊ะเดิม ${item.tableId}` : item.tableId === null ? 'ไม่มีรหัสโต๊ะเดิมที่บันทึกไว้' : 'ยังไม่ทราบรหัสโต๊ะเดิม'}</span>
           {item.orderBatchIds && <span>ชุดออเดอร์เดิม {item.orderBatchIds.join(', ') || 'ไม่มีรายการชุดออเดอร์'}</span>}
           <Time value={item.capturedAt} /></button>
       </li>)}</ol>}
-      {page.nextCursor && <button type="button" onClick={() => { void more() }} disabled={moreState.loading}>{moreState.loading ? 'กำลังอ่านหน้าถัดไป' : 'อ่านธุรกรรมเพิ่มเติม'}</button>}
-      {moreState.error && <p role="alert">{moreState.error}</p>}
+      <HistoryPaging list={list} count={page.items.length} hasMore={!!page.nextCursor} loading={moreState.loading}
+        label={moreState.loading ? 'กำลังอ่านหน้าถัดไป' : 'อ่านธุรกรรมเพิ่มเติม'} error={moreState.error} onMore={more} />
     </>}
   </section>{selected && page ? <section key={selected.requestId} aria-label="รายละเอียดธุรกรรมเงินสด" className="cash-history-detail">
     <header className="history-detail-header">

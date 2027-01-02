@@ -407,3 +407,108 @@ it('rejects a mismatched receipt after a timed out detail without offering a tra
   expect(screen.queryByText('บิลนี้ไม่มีรายการที่เคยส่ง')).toBeNull()
   expect(port.cancelledBills).toHaveBeenCalledOnce()
 })
+
+const moreCash = 'อ่านธุรกรรมเพิ่มเติม'
+function focusAndLoad(name: string) {
+  button(name).focus()
+  click(name)
+}
+
+async function pagedHistory() {
+  const port = ports()
+  const cash = pending<QueryResult<CashHistoryPage>>(), bills = pending<CancelledBillPage>()
+  port.cashHistory.mockResolvedValueOnce(ok(cashPage([cashItem()], 'A'))).mockImplementationOnce(() => cash.promise)
+  port.cancelledBills.mockResolvedValueOnce({ ...cancelledPage, nextCursor: 'A' }).mockImplementationOnce(() => bills.promise)
+  const nextReceipt = (n: number) => cashItem({ requestId: 'new-' + n, receiptNumber: 'NEXT-' + n })
+  const nextBill = (n: number) => ({ ...cancelled, command: { ...cancelled.command, commandRequestId: command.slice(0, -1) + n } })
+  const lastCash = ok(cashPage([nextReceipt(2), nextReceipt(3)]))
+  const lastBills = { ...cancelledPage, items: [nextBill(2), nextBill(3)] }
+  render(<CashHistoryWorkspace port={port} scopeKey="paging" />)
+  await tick()
+  return { port, cash, bills, lastCash, lastBills, firstBill: 'ดูบิลยกเลิก ' + nextBill(2).command.commandRequestId }
+}
+
+it('starts at the first added receipt on each page without changing the open detail', async () => {
+  const { port, cash, lastCash } = await pagedHistory()
+  click(/TEST-001/)
+  await tick()
+  focusAndLoad(moreCash)
+  expect(document.activeElement).toBe(screen.getByText('โหลดแล้ว 1 บิล · กำลังโหลดเพิ่ม'))
+  cash.resolve(ok(cashPage([cashItem({ requestId: 'middle', receiptNumber: 'MIDDLE' })], 'B')))
+  await tick()
+  expect(document.activeElement).toBe(button(/MIDDLE/))
+  expect(screen.getByText('โหลดแล้ว 2 บิล · ยังมีหน้าถัดไป')).toBeTruthy()
+  port.cashHistory.mockResolvedValueOnce(lastCash)
+  focusAndLoad(moreCash)
+  await tick()
+  expect(document.activeElement).toBe(button(/NEXT-2/))
+  expect(screen.getByText('โหลดแล้ว 4 บิล · สิ้นสุดรายการ')).toBeTruthy()
+  expect(button(/TEST-001/).getAttribute('aria-pressed')).toBe('true')
+  expect(port.cashHistoryDetail).toHaveBeenCalledOnce()
+  expect(port.cashHistory).toHaveBeenCalledTimes(3)
+})
+
+it('keeps each pager local when two final pages arrive out of order', async () => {
+  const { port, cash, bills, lastCash, lastBills, firstBill } = await pagedHistory()
+  focusAndLoad(moreCash)
+  focusAndLoad(nextBills)
+  bills.resolve(lastBills)
+  await tick()
+  expect(document.activeElement).toBe(button(firstBill))
+  cash.resolve(lastCash)
+  await tick()
+  expect(document.activeElement).toBe(button(firstBill))
+  expect(screen.getAllByText('โหลดแล้ว 3 บิล · สิ้นสุดรายการ')).toHaveLength(2)
+  expect(port.cancelledBillDetail).not.toHaveBeenCalled()
+  expect(port.cashHistoryDetail).not.toHaveBeenCalled()
+})
+
+it.each([moreCash, nextBills])('leaves a draft in focus when %s finishes', async name => {
+  const { cash, bills, lastCash, lastBills } = await pagedHistory()
+  focusAndLoad(name)
+  const draft = screen.getByLabelText(name === moreCash ? 'เลขใบเสร็จ' : 'รหัสโต๊ะตอนยกเลิก')
+  draft.focus()
+  fireEvent.change(draft, { target: { value: 'KEEP' } })
+  cash.resolve(lastCash)
+  bills.resolve(lastBills)
+  await tick()
+  expect(screen.getByText('โหลดแล้ว 3 บิล · สิ้นสุดรายการ')).toBeTruthy()
+  expect(document.activeElement).toBe(screen.getByDisplayValue('KEEP'))
+})
+
+it.each([moreCash, nextBills])('returns focus to %s on timeout and advances only on explicit retry', async name => {
+  const { port, lastBills, lastCash, firstBill } = await pagedHistory()
+  focusAndLoad(name)
+  await tick(10000)
+  expect(document.activeElement).toBe(button(name))
+  expect(button(name).disabled).toBe(false)
+  port.cashHistory.mockResolvedValueOnce(lastCash)
+  port.cancelledBills.mockResolvedValueOnce(lastBills)
+  click(name)
+  await tick()
+  expect(document.activeElement).toBe(button(name === moreCash ? /NEXT-2/ : firstBill))
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+it('focuses the refresh explanation when the cancelled page cannot be retried', async () => {
+  const { bills } = await pagedHistory()
+  focusAndLoad(nextBills)
+  bills.resolve(cancelledPage)
+  await tick()
+  expect(document.activeElement).toBe(screen.getByRole('alert'))
+  expect(button(nextBills).disabled).toBe(true)
+  expect(screen.getByText('โหลดแล้ว 1 บิล · ต้องอ่านประวัติใหม่')).toBeTruthy()
+})
+
+it('does not focus a retired continuation after refreshing the cash list', async () => {
+  const { cash, lastCash } = await pagedHistory()
+  focusAndLoad(moreCash)
+  const refresh = button('อ่านประวัติใหม่')
+  refresh.focus()
+  fireEvent.click(refresh)
+  await tick()
+  cash.resolve(lastCash)
+  await tick()
+  expect(document.activeElement).toBe(refresh)
+  expect(screen.queryByRole('button', { name: /NEXT-2/ })).toBeNull()
+})
