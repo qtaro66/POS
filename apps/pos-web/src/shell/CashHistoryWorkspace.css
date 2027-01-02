@@ -49,7 +49,8 @@
 .history-paging button { min-height: 2.75rem; padding: .5rem .75rem; font: inherit; }
 .history-paging :focus-visible, .history-results ol button:focus-visible { outline: 3px solid #007d93; outline-offset: 2px; }
 .cash-history-orders-list, .cancelled-bill-orders-list { list-style: none; padding: 0; display: grid; gap: .5rem; }
-:is(.cash-history-orders-list, .cancelled-bill-orders-list) button, .history-order-detail > header button {
+:is(.cash-history-orders-list, .cancelled-bill-orders-list) button, .history-order-detail > header button,
+.history-line-controls button, .history-line-match button {
   max-width: 100%;
   min-height: 2.75rem;
   text-align: start;
@@ -67,10 +68,19 @@
 }
 .history-order-detail > header { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; justify-content: space-between; margin-block: 1rem; }
 .history-order-detail > header h5 { margin: 0; font-size: 1rem; }
-:is(.cash-history-orders-list, .cancelled-bill-orders-list, .history-order-detail > header) :focus-visible {
+:is(.cash-history-orders-list, .cancelled-bill-orders-list, .history-order-detail > header, .history-line-controls, .history-line-match) :focus-visible {
   outline: 3px solid #007d93;
   outline-offset: 2px;
 }
+.history-line-controls { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.history-line-controls span { width: 100%; font-weight: 600; }
+.history-order-lines { padding-inline-start: 2rem; }
+.history-order-lines > li { padding: .75rem; border-bottom: 1px solid #d8e3ed; overflow-wrap: anywhere; }
+.history-order-lines h6 { margin-block: .5rem; font-size: 1rem; }
+.history-line-match { background: #e0f6f7; border-inline-start: .25rem solid #007d93; border-radius: .4rem; }
+.history-line-match > strong { color: #00596a; font-size: .9rem; }
+.history-line-controls button[aria-pressed="true"] { background: #00596a; color: white; }
+.history-line-match:focus { outline: 3px solid #007d93; outline-offset: 2px; }
 .history-placeholder { padding: 1.5rem; color: #486077; border: 1px dashed #a6bacb; border-radius: .75rem; text-align: center; }
 .cash-history-detail { scroll-padding-block-start: 5rem; }
 .history-bill-navigation {

@@ -118,6 +118,30 @@ events. CancelledOrderSearch Line checks the exact linked query, draft
 restoration and return without another order search. Both suites use only
 the local fixture.
 
+## Finding the applied line inside an original order
+
+In both histories, open a matching order to see every recorded line in the
+order returned by the Branch. A label marks the exact applied line ID. The
+position counts rows within this snapshot. The submitted sequence is shown
+separately because sequence numbers can have gaps. Duplicate item names,
+partial IDs, case differences and unsaved filter edits cannot move the mark.
+An unfiltered search or a search by batch or station alone has no line mark.
+
+Use the jump button to focus the marked line and the return button to focus
+that same shortcut. Opening a snapshot or receiving a reply does not jump
+to the line. On a multi-line order the cashier can show just the matched
+line and toggle back to the complete list. This local view retains the
+position, original quantity, fulfillment type, options and note. It makes
+no additional request. Changing or closing the selected order or applying
+another search resets the view. Restoring draft fields keeps the current
+view open.
+
+Only validated details can display a match. The local display choice does
+not filter print evidence, select a kitchen copy or change authorization.
+CashHistory Flow checks the paid line and the fully cancelled line in the
+same original snapshot, including a narrow window and loaded print attempts.
+CancelledOrderSearch Line checks the return shortcut with an unapplied edit.
+
 ## Inspecting the original orders within a bill
 
 Open a recorded production order in a cash or cancelled bill to move focus to

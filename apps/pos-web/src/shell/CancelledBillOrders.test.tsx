@@ -155,3 +155,46 @@ it('does not reopen an old selection if a cancelled order reader returns', async
   expect((await screen.findByRole('button', { name: /ดูออร์เดอร์เดิม/ })).getAttribute('aria-pressed')).toBe('false')
   expect(screen.queryByText('ข้อมูลออร์เดอร์ตอนส่ง')).toBeNull()
 })
+
+it('keeps the full cancelled snapshot under an applied line filter and resets on clear', async () => {
+  const source = subject()
+  const bill = parseCancelledBillDetail({ ...source, receipt: { ...source.receipt, historicalLineCount: 2 },
+    lines: [...source.lines, { ...source.lines[0], orderLineId: 'SECOND' }] }, scope, id)
+  const snapshot = { ...item(), lineCount: 2, orderLineIds: ['LINE', 'SECOND'] }
+  const original = savedDetail()
+  const second = { ...original.lines[0], orderLineId: 'SECOND', lineSequence: 7, displayName: 'Another line' }
+  const calls: URL[] = []
+  const client = createOrderingClient(identity, { fetch: async input => {
+    const url = new URL(String(input))
+    calls.push(url)
+    if (url.pathname.endsWith('/production-orders')) {
+      const orderLineId = url.searchParams.get('orderLineId')
+      return json({ ...page(), items: [snapshot], criteria: { orderLineId, orderBatchId: null, productionStationId: null, limit: 20 } })
+    }
+    return json({ ...original, snapshot, lines: [...original.lines, second] })
+  } })
+  render(<CancelledBillOrders port={{ cancelledBillOrders: client.cancelledBillOrders, cancelledBillOrderDetail: client.cancelledBillOrderDetail }} subject={bill} />)
+  await screen.findByRole('button', { name: /ดูออร์เดอร์เดิม/ })
+  const filter = screen.getByLabelText('รหัสรายการเดิมของบิลยกเลิก')
+  fireEvent.change(filter, { target: { value: ' SECOND ' } })
+  fireEvent.click(action('ค้นหาออร์เดอร์บิลยกเลิก'))
+  fireEvent.click(await screen.findByRole('button', { name: /ดูออร์เดอร์เดิม/ }))
+  await screen.findByText('ตรงกับรายการที่ 2 จาก 2 ในออร์เดอร์')
+  expect(screen.getByText('<script>Original</script>')).toBeTruthy()
+  fireEvent.change(filter, { target: { value: 'LINE' } })
+  fireEvent.click(action('แสดงเฉพาะรายการที่ค้นหา'))
+  expect(screen.queryByText('<script>Original</script>')).toBeNull()
+  expect(screen.getByText('รหัสรายการ SECOND · ลำดับเดิม 7')).toBeTruthy()
+  expect(screen.getByText('Original option ×2 ต่อหน่วย')).toBeTruthy()
+  fireEvent.click(action('ไปยังรายการที่ค้นหา'))
+  expect(document.activeElement).toBe(screen.getByText('Another line').closest('li'))
+  fireEvent.click(action('กลับไปยังตัวเลือกรายการ'))
+  expect(document.activeElement).toBe(action('ไปยังรายการที่ค้นหา'))
+  expect(calls).toHaveLength(3)
+  fireEvent.click(action('ล้างตัวกรองออร์เดอร์บิลยกเลิก'))
+  fireEvent.click(await screen.findByRole('button', { name: /ดูออร์เดอร์เดิม/ }))
+  await screen.findByText('Another line')
+  expect(screen.getByText('<script>Original</script>')).toBeTruthy()
+  expect(screen.queryByText('ตรงกับรหัสรายการที่ค้นหา')).toBeNull()
+  expect(calls).toHaveLength(5)
+})

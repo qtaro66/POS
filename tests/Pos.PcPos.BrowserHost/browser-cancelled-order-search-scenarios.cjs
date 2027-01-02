@@ -39,7 +39,18 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
   const params=new URL(reads.at(-1).url()).searchParams
   check(reads.length===count+1&&params.get('orderLineId')===fields.orderLineId&&!params.has('productionStationId')&&!params.has('orderBatchId'),'exact-recorded-line-only')
   check(await panel().locator('h4').first().evaluate(el=>document.activeElement===el),'linked-cancelled-order-focus')
+  await entries().first().getByRole('button').press('Enter')
+  const order=panel().getByRole('region',{name:'รายละเอียดออร์เดอร์บิลยกเลิก',exact:true})
+  const jump=order.getByRole('button',{name:'ไปยังรายการที่ค้นหา',exact:true})
+  await jump.waitFor()
   await panel().getByLabel(labels.orderLineId).fill('NOT-APPLIED')
+  await jump.press('Enter')
+  const mark=order.getByText('ตรงกับรหัสรายการที่ค้นหา',{exact:true}).locator('..')
+  check(await mark.evaluate(el=>document.activeElement===el)&&
+   (await mark.innerText()).includes('รหัสรายการ '+fields.orderLineId+' ·'),'linked-order-retains-applied-line')
+  await mark.getByRole('button',{name:'กลับไปยังตัวเลือกรายการ'}).press('Enter')
+  check(await jump.evaluate(el=>document.activeElement===el),'cancelled-order-return-to-controls')
+  check(await order.locator(':scope > ol > li').count()===payload.lines.length,'whole-original-remains-visible')
   await panel().getByRole('button',{name:'คืนค่าตัวกรองออร์เดอร์บิลยกเลิกที่ใช้ค้นหา'}).press('Enter')
   check(await panel().getByLabel(labels.orderLineId).inputValue()===fields.orderLineId,'restored-line')
   await panel().getByRole('button',{name:'กลับไปยังรายการต้นทาง'}).press('Enter')
