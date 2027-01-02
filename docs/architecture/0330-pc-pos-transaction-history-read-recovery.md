@@ -84,6 +84,40 @@ Both Edge Paging scenarios verify the first new row is visible and focused
 with no selection. The cancelled scenario retries an interrupted read. Cash
 SourceFailure checks focus on the retry control after rejected responses.
 
+## From a recorded line to its original orders
+
+A cashier can start from a paid bill item, a recorded cash cancellation event
+or a line of a cancelled unpaid bill. The shortcut opens the original orders
+section and searches the current bill by that exact recorded line ID. This
+starts a new order search, discarding previous order filters, selection and
+cursor. The outer history search, selected bill and other sections stay open.
+The cashier still chooses which matching order to inspect.
+
+Cancelled bill lines can carry IDs longer than the 256-character order filter
+allows. When the ID cannot be searched, show the original ID and explain the
+limitation. Never truncate it. The shortcut requires both order readers.
+A missing criteria confirmation, malformed evidence or empty match never
+triggers an unfiltered retry. An empty result only describes the available
+Branch snapshots with production stations.
+
+The return button takes focus to the initiating line without another read.
+If that event has left the screen, focus returns to the first order filter.
+Closing or changing bills discards the link. Reading the same line again
+starts a fresh search, even if the identifier has not changed.
+
+Both order panels show the applied batch, line and station separately from
+edits. Search validates the draft before replacing the results. The existing
+cancellation form trims surrounding whitespace and cash IDs remain exact.
+Invalid input preserves the previous query, loaded pages and inspected order.
+Refresh rereads the applied query while keeping edits. Restore resets the
+fields locally and focuses the batch field. Clear runs a new unfiltered order
+search within the same bill.
+
+Edge CashHistory Flow covers return from both paid items and cancellation
+events. CancelledOrderSearch Line checks the exact linked query, draft
+restoration and return without another order search. Both suites use only
+the local fixture.
+
 ## Inspecting the original orders within a bill
 
 Open a recorded production order in a cash or cancelled bill to move focus to

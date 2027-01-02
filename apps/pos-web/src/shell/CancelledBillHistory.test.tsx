@@ -23,8 +23,11 @@ function harness(holdPanels?: Promise<void>) {
     if (url.pathname.endsWith('/adjustments')) { const commandRequestId = url.pathname.split('/').at(-2)!, n = Number(commandRequestId.split('-').at(-1)); return json({ schemaVersion: 1, branchId: 'BRANCH', asOf: '2026-12-07T02:00:00Z', commandRequestId, tableSessionId: 'SESSION-' + n, source: url.searchParams.get('source'), items: [], nextCursor: null }) }
     if (url.pathname.endsWith('/transfers')) { const commandRequestId = url.pathname.split('/').at(-2)!, n = Number(commandRequestId.split('-').at(-1)); return json({ schemaVersion: 1, branchId: 'BRANCH', asOf: '2026-12-07T02:00:00Z', commandRequestId, tableSessionId: 'SESSION-' + n, items: [], nextCursor: null }) }
     if (url.pathname.endsWith('/production-orders')) {
+      const orderLineId = url.searchParams.get('orderLineId')
+      const criteria = orderLineId && state.mode !== 'missingLineCriteria'
+        ? { orderLineId, productionStationId: null, orderBatchId: null, limit: 20 } : undefined
       const commandRequestId = url.pathname.split('/').at(-2)!, n = Number(commandRequestId.split('-').at(-1))
-      return json({ schemaVersion: 1, branchId: 'BRANCH', asOf: '2026-12-07T02:00:00Z', commandRequestId, tableSessionId: 'SESSION-' + n, items: [], nextCursor: null })
+      return json({ schemaVersion: 1, branchId: 'BRANCH', asOf: '2026-12-07T02:00:00Z', commandRequestId, tableSessionId: 'SESSION-' + n, criteria, items: [], nextCursor: null })
     }
     if (url.pathname.endsWith('/events')) {
       const commandRequestId = url.pathname.split('/').at(-2)!, n = Number(commandRequestId.split('-').at(-1))
@@ -558,4 +561,87 @@ it('omits adjacent actions for a single linked cancellation and returns focus to
   expect(screen.queryByText('บิลถัดไป')).toBeNull()
   fireEvent.click(cancelButton('ปิดรายละเอียดบิลยกเลิก'))
   expect(document.activeElement).toBe(cancelButton('ดูบิลยกเลิก ' + id()))
+})
+
+const sourceLine = 'ดูข้อมูลตอนส่งรายการนี้'
+const returnToLine = 'กลับไปยังรายการต้นทาง'
+const originalOrders = 'ออร์เดอร์ต้นฉบับที่บันทึกตอนส่ง'
+const lineField = 'รหัสรายการเดิมของบิลยกเลิก'
+
+it('opens only the recorded line and returns to it without reading the cancellation again', async () => {
+  const h = harness()
+  render(<CancelledBillHistory port={h.client} scopeKey="line" />)
+  fireEvent.click(await screen.findByRole('button', { name: 'ดูบิลยกเลิก ' + id() }))
+  const origin = await screen.findByRole('button', { name: sourceLine })
+  const orders = () => h.calls.filter(c => c.url.pathname.endsWith('/production-orders'))
+  fireEvent.change(screen.getByLabelText('สถานีผลิตเดิมของบิลยกเลิก'), { target: { value: 'DRAFT' } })
+  fireEvent.click(origin)
+  await screen.findByText(/ไม่พบออร์เดอร์ที่มีสถานีผลิต/)
+  expect(document.activeElement).toBe(screen.getByText(originalOrders))
+  expect(orders()).toHaveLength(2)
+  expect(orders()[1].url.searchParams.get('orderLineId')).toBe('LINE')
+  expect(orders()[1].url.searchParams.has('productionStationId')).toBe(false)
+  expect((screen.getByLabelText(lineField) as HTMLInputElement).value).toBe('LINE')
+  const before = h.calls.length
+  fireEvent.click(cancelButton(returnToLine))
+  expect(document.activeElement).toBe(origin)
+  expect(h.calls).toHaveLength(before)
+  fireEvent.click(origin)
+  await screen.findByText(/ไม่พบออร์เดอร์ที่มีสถานีผลิต/)
+  expect(orders()).toHaveLength(3)
+  expect(orders()[2].url.href).toBe(orders()[1].url.href)
+  expect(h.calls.every(c => c.init.method === 'GET')).toBe(true)
+})
+
+it('refuses an unconfirmed line result and refreshes only the applied line', async () => {
+  const h = harness()
+  h.state.mode = 'missingLineCriteria'
+  render(<CancelledBillHistory port={h.client} scopeKey="missing-line" />)
+  fireEvent.click(await screen.findByRole('button', { name: 'ดูบิลยกเลิก ' + id() }))
+  fireEvent.click(await screen.findByRole('button', { name: sourceLine }))
+  await screen.findByText(/ยังอ่านออร์เดอร์ของบิลยกเลิกไม่ได้/)
+  h.state.mode = 'ok'
+  fireEvent.change(screen.getByLabelText(lineField), { target: { value: 'NOT-APPLIED' } })
+  fireEvent.click(cancelButton('อ่านออร์เดอร์เดิมใหม่'))
+  await screen.findByText(/ไม่พบออร์เดอร์ที่มีสถานีผลิต/)
+  expect(h.calls.filter(c => c.url.pathname.endsWith('/production-orders')).map(c =>
+    c.url.searchParams.get('orderLineId'))).toEqual([null, 'LINE', 'LINE'])
+  expect(screen.getByDisplayValue('NOT-APPLIED')).toBeTruthy()
+})
+
+it('clears the line link on adjacent bill selection and close', async () => {
+  const h = harness()
+  h.state.pages = true
+  render(<CancelledBillHistory port={h.client} scopeKey="adjacent" />)
+  fireEvent.click(await screen.findByRole('button', { name: 'ดูบิลยกเลิก ' + id() }))
+  for (const move of ['บิลถัดไป', 'ปิดรายละเอียดบิลยกเลิก']) {
+    fireEvent.click(await screen.findByRole('button', { name: sourceLine }))
+    await screen.findByText(/ไม่พบออร์เดอร์ที่มีสถานีผลิต/)
+    fireEvent.click(cancelButton(move))
+    if (move === 'ปิดรายละเอียดบิลยกเลิก') fireEvent.click(cancelButton('ดูบิลยกเลิก ' + id()))
+    await screen.findByText(/ไม่พบออร์เดอร์ที่มีสถานีผลิต/)
+    expect(screen.queryByText(returnToLine)).toBeNull()
+    expect((screen.getByLabelText(lineField) as HTMLInputElement).value).toBe('')
+  }
+})
+
+it('hides the line shortcut when the order readers are missing', async () => {
+  const { port } = linkedCancellation()
+  render(<CancelledBillHistory port={port} scopeKey="absent" />)
+  fireEvent.click(await screen.findByRole('button', { name: 'ดูบิลยกเลิก ' + id() }))
+  await screen.findByText('Recorded item')
+  expect(screen.queryByRole('button', { name: sourceLine })).toBeNull()
+})
+
+it('retains long cancellation identifiers without truncating them into another search', async () => {
+  const h = harness(), raw = detail()
+  raw.lines[0].orderLineId = 'L'.repeat(257)
+  const value = parseCancelledBillDetail(raw, scope, id())
+  const port = { ...h.client, cancelledBillDetail: vi.fn(async () => value) }
+  render(<CancelledBillHistory port={port} scopeKey="long-id" />)
+  fireEvent.click(await screen.findByRole('button', { name: 'ดูบิลยกเลิก ' + id() }))
+  await screen.findByText('รหัสรายการนี้ใช้ค้นหาออร์เดอร์เดิมไม่ได้')
+  expect(screen.getByText(/L{257}/)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: sourceLine })).toBeNull()
+  expect(h.calls.filter(c => c.url.pathname.endsWith('/production-orders'))).toHaveLength(1)
 })

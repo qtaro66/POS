@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 
 // Each search owns its row references. Only explicit selection moves focus,
 // never a late reply, loading more rows, or refreshing a child panel.
@@ -48,4 +48,27 @@ export function useOrderReaderRevision(list: unknown, detail: unknown) {
     setSource({ list, detail, revision: source.revision + 1 })
   }
   return source.revision
+}
+
+export type OrderLineFocus = {
+  orderLineId: string
+  revision: number
+  returnToLine?: () => boolean
+}
+
+export function useOrderLineLink() {
+  const [focus, setFocus] = useState<OrderLineFocus>()
+  function inspectLine(orderLineId: string, origin: HTMLButtonElement) {
+    setFocus(previous => ({
+      orderLineId,
+      revision: (previous?.revision ?? 0) + 1,
+      returnToLine() {
+        if (!origin.isConnected) return false
+        origin.focus()
+        return true
+      },
+    }))
+  }
+  const clearLine = useCallback(() => setFocus(undefined), [])
+  return { focus, inspectLine, clearLine }
 }
