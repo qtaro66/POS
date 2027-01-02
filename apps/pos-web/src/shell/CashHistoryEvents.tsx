@@ -1,3 +1,4 @@
+import { HistoryBillLink } from './HistoryBillLinks.tsx'
 import { appendHistoryRows } from './historyContinuation.ts'
 import { historyRead } from './historyRead.ts'
 import { useEffect, useRef, useState } from 'react'
@@ -18,7 +19,10 @@ function Evidence({ event, onInspectOrderLine }: { event: CashHistoryEvent; onIn
       <p>รหัสโต๊ะเดิม {event.session.previousTableId} → {event.session.currentTableId}</p>
       {event.session.reason !== null && <p className="cash-history-event-reason">เหตุผลที่บันทึก: {event.session.reason}</p>}</>}
     {event.cancellation && <><ul>{event.cancellation.lines.map(line => <li key={line.orderLineId}><h6>รหัสรายการ {line.orderLineId}</h6>
-      <p>{onInspectOrderLine && <button type="button" onClick={event => onInspectOrderLine(line.orderLineId, event.currentTarget)}>ดูข้อมูลตอนส่งรายการนี้</button>}</p><p>ขอยกเลิก {line.requestedQuantity} · ยังไม่ได้ยกเลิกในหลักฐานนี้ {line.notCancelledQuantity}</p>
+      <div className="history-line-controls">
+        <HistoryBillLink lineId={line.orderLineId} source="cancellation" />
+        {onInspectOrderLine && <button type="button" onClick={event => onInspectOrderLine(line.orderLineId, event.currentTarget)}>ดูข้อมูลตอนส่งรายการนี้</button>}
+      </div><p>ขอยกเลิก {line.requestedQuantity} · ยังไม่ได้ยกเลิกในหลักฐานนี้ {line.notCancelledQuantity}</p>
       <p>ตรวจสถานะแล้ว: <Counts value={line.checked} /></p><p>ยืนยันยกเลิก: <Counts value={line.cancelled} /></p></li>)}</ul>
       <p>แสดงจำนวนจากหลักฐานยืนยันเดิม ไม่ใช่มูลค่ายกเลิกหรือการคืนเงิน และไม่เติมชื่อสินค้าจากข้อมูลปัจจุบัน</p></>}
   </li>

@@ -1,4 +1,4 @@
-import { HistoryBillLine, HistoryTransferScope } from './HistoryTransferLinks.tsx'
+import { HistoryBillLine, HistoryBillScope } from './HistoryBillLinks.tsx'
 import { HistoryPaging } from './HistoryPaging.tsx'
 import { HistoryBillNavigation } from './HistoryBillNavigation.tsx'
 import { HistorySections } from './HistorySections.tsx'
@@ -70,7 +70,7 @@ function Detail({ item, branchId, read, tableChangeCopiesRead, tableChangeCopyAt
       <button type="button" onClick={() => { setSnapshot(null); setAttempt(n => n + 1) }}>อ่านรายละเอียดธุรกรรมนี้ใหม่</button>
     </> : <>
       <h4>{value.receiptNumber}</h4><p>ชำระเงินสดสำเร็จ · วันธุรกิจ {value.businessDate}</p>
-      <HistoryTransferScope key={value.requestId} lines={detail.bill?.items} inspectOrder={onInspectOrderLine}>
+      <HistoryBillScope key={value.requestId} lines={detail.bill?.items} inspectOrder={onInspectOrderLine}>
       <HistorySections label="หัวข้อบิลเงินสด" sections={[
         { label: 'ยอดชำระ', content: <>
           <dl className="store-attribution"><div><dt>บันทึกเมื่อ</dt><dd><Time value={value.capturedAt} /></dd></div>
@@ -93,7 +93,7 @@ function Detail({ item, branchId, read, tableChangeCopiesRead, tableChangeCopyAt
         { label: 'เหตุการณ์', content: <CashHistoryEvents onInspectOrderLine={onInspectOrderLine} read={eventsRead} branchId={detail.branchId} requestId={value.requestId} tableSessionId={value.tableSessionId} /> },
         { label: 'งานผลิต', content: <CashHistoryProductionOrders reprintsRead={reprintsRead} reprintAttemptsRead={reprintAttemptsRead} printRead={printRead} attemptsRead={printAttemptsRead} read={productionRead} detailRead={productionDetailRead} branchId={detail.branchId} requestId={value.requestId} tableSessionId={value.tableSessionId} focus={focus} /> },
       ]} />
-      </HistoryTransferScope>
+      </HistoryBillScope>
       <p>หลักฐานนี้ไม่ครอบคลุมเหตุการณ์ปรับราคาหรือมูลค่าการยกเลิกที่ไม่ได้บันทึกไว้</p>
     </>}
   </>

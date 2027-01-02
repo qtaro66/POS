@@ -129,6 +129,35 @@ CancelledBillAdjustments and CancelledBillEvents exercise keyboard navigation,
 the bill-specific GET, and return to the same source without reloading it.
 These checks use local fixtures and do not certify hardware.
 
+## From an evidence row to the recorded bill item
+
+Within a paid or cancelled bill, the cashier can follow a submitted order
+line, line discount, post-submit price override, cancellation line or transfer
+to the corresponding item in the bill. The lookup uses the complete line ID
+in the open bill only. It preserves case and never uses the product name,
+row position or current menu to fill a gap. A bill-wide discount or draft
+price approval has no submitted line target.
+
+The highlighted item names the source of the jump. Returning focuses the
+same button, including repeated adjustments on different pages. It reopens
+collapsed transfer details. If the source has disappeared, focus stays on
+the bill item instead of moving to a replacement. A different bill has
+its own targets, even if the same identifier appears again.
+
+An available snapshot that lacks the item shows a missing-match message.
+This can happen after cancellation. It does not establish why the item is
+absent. When the snapshot itself is unavailable, the bill section reports
+that limitation and the source does not claim a mismatch. Both cases keep
+the original evidence visible.
+
+The jump and return use the loaded items only. Neither performs a Branch
+read, applies an edited order filter, changes the isolated line view, nor
+selects anything for reprint. Explicit original-order searches remain
+independent. The local Edge fixtures cover both directions, missing paid
+lines, multiple pages, the selected source and preserved print attempts
+in CashHistory, CancelledOrderSearch, CashPrices, CancelledBillAdjustments
+and CancelledBillEvents.
+
 ## Following a transfer within the selected bill
 
 Expand a recorded move in either cash or cancelled bill history. For an

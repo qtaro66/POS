@@ -1,3 +1,4 @@
+import { HistoryBillLink } from './HistoryBillLinks.tsx'
 import type { CashPriceHistoryItem } from '../api/cashPriceHistoryContracts.ts'
 import type { CancelledAdjustmentItem } from '../api/cancelledBillAdjustmentContracts.ts'
 import { isCashHistoryId } from '../api/cashHistoryContracts.ts'
@@ -45,8 +46,11 @@ export function HistoryAdjustmentRow({ item, onInspectOrderLine }: {
       {draft.previousActionRequestId && <p>แทนคำขอเดิม {draft.previousActionRequestId}</p>}
       {draft.reason !== null && <p className="cash-history-recorded-text">เหตุผลเดิม: {draft.reason}</p>}
     </>}
-    {onInspectOrderLine && lineId != null && (isCashHistoryId(lineId)
-      ? <button type="button" onClick={event => onInspectOrderLine(lineId, event.currentTarget)}>ดูข้อมูลตอนส่งรายการนี้</button>
-      : <p>รหัสรายการนี้ใช้ค้นหาออร์เดอร์เดิมไม่ได้</p>)}
+    {lineId != null && <div className="history-line-controls">
+      <HistoryBillLink lineId={lineId} source={price ? 'price' : 'discount'} />
+      {onInspectOrderLine && (isCashHistoryId(lineId)
+        ? <button type="button" onClick={event => onInspectOrderLine(lineId, event.currentTarget)}>ดูข้อมูลตอนส่งรายการนี้</button>
+        : <p>รหัสรายการนี้ใช้ค้นหาออร์เดอร์เดิมไม่ได้</p>)}
+    </div>}
   </li>
 }

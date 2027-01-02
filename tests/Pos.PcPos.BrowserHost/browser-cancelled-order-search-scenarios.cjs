@@ -1,3 +1,4 @@
+const { traceBillLine } = require('./browser-bill-line-trace.cjs')
 async function execute({ page, setup, login, api, button, check, rows, fingerprint, result, startHost, stopHost }) {
  const id='11111111-2222-4333-8444-555555555555',path='/api/v1/ordering/transaction-history/cancelled-bills/'+id+'/production-orders',reads=[],writes=[],cache=[]
  const panel=()=>page.getByRole('region',{name:'ออร์เดอร์ต้นฉบับของบิลยกเลิก',exact:true}), entries=()=>panel().locator('.cancelled-bill-orders-list > li')
@@ -48,6 +49,8 @@ async function execute({ page, setup, login, api, button, check, rows, fingerpri
   const mark=order.getByText('ตรงกับรหัสรายการที่ค้นหา',{exact:true}).locator('..')
   check(await mark.evaluate(el=>document.activeElement===el)&&
    (await mark.innerText()).includes('รหัสรายการ '+fields.orderLineId+' ·'),'linked-order-retains-applied-line')
+  await traceBillLine({ page, root: mark, line: fields.orderLineId, source: 'order', check, cancelled: true })
+  check(await panel().getByLabel(labels.orderLineId).inputValue()==='NOT-APPLIED','bill-link-keeps-unapplied-filter')
   await mark.getByRole('button',{name:'กลับไปยังตัวเลือกรายการ'}).press('Enter')
   check(await jump.evaluate(el=>document.activeElement===el),'cancelled-order-return-to-controls')
   check(await order.locator(':scope > ol > li').count()===payload.lines.length,'whole-original-remains-visible')

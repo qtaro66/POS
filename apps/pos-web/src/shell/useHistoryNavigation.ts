@@ -58,19 +58,21 @@ export type OrderLineFocus = {
   returnToLine?: () => boolean
 }
 
+export function restoreHistoryOrigin(origin: HTMLButtonElement) {
+  if (!origin.isConnected) return false
+  const disclosure = origin.closest('details')
+  if (disclosure) disclosure.open = true
+  origin.focus()
+  return document.activeElement === origin
+}
+
 export function useOrderLineLink() {
   const [focus, setFocus] = useState<OrderLineFocus>()
   function inspectLine(orderLineId: string, origin: HTMLButtonElement) {
     setFocus(previous => ({
       orderLineId,
       revision: (previous?.revision ?? 0) + 1,
-      returnToLine() {
-        if (!origin.isConnected) return false
-        const disclosure = origin.closest('details')
-        if (disclosure) disclosure.open = true
-        origin.focus()
-        return document.activeElement === origin
-      },
+      returnToLine: () => restoreHistoryOrigin(origin),
     }))
   }
   const clearLine = useCallback(() => setFocus(undefined), [])

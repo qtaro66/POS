@@ -1,3 +1,4 @@
+import { HistoryBillLink } from './HistoryBillLinks.tsx'
 import { useId, useRef, useState } from 'react'
 import type { CashHistoryProductionLine } from '../api/cashHistoryProductionContracts.ts'
 
@@ -44,6 +45,7 @@ export function HistoryOrderLines({ lines, appliedLineId }: Props) {
           {line.options.length > 0 && <ul>{line.options.map((option, i) =>
             <li key={i} className="cash-history-recorded-text">{option.displayName} ×{option.quantityPerItem} ต่อหน่วย</li>)}</ul>}
           {line.comment !== null && <p className="cash-history-recorded-text">หมายเหตุเดิม: {line.comment}</p>}
+          <div className="history-line-controls"><HistoryBillLink lineId={line.orderLineId} source="order" /></div>
           {matched && <button type="button" onClick={() => jump(shortcut.current)}>กลับไปยังตัวเลือกรายการ</button>}
         </li>
       })}

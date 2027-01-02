@@ -1,0 +1,42 @@
+const returns = {
+  order: 'กลับไปยังออร์เดอร์เดิม',
+  discount: 'กลับไปยังหลักฐานส่วนลด',
+  price: 'กลับไปยังหลักฐานการเปลี่ยนราคา',
+  cancellation: 'กลับไปยังหลักฐานการยกเลิก',
+}
+
+async function traceBillLine({ page, root, line, source, check, missing = false, cancelled = false }) {
+  const links = root.getByRole('button', { name: 'ดูรายการนี้ในบิล', exact: true })
+  if (missing) {
+    await root.getByText('ไม่พบรหัสรายการนี้ในรายการสินค้าที่บันทึกในบิล', { exact: true }).first().waitFor()
+    check(await links.count() === 0 && (await root.textContent()).includes('ไม่พบรหัสรายการนี้ในรายการสินค้าที่บันทึกในบิล'),
+      'no-bill-link-for-absent-' + source)
+    return
+  }
+  const link = links.last()
+  const origin = await link.elementHandle()
+  const reads = []
+  const observe = request => {
+    const path = new URL(request.url()).pathname
+    if (/\/transaction-history\/(cash-sales|cancelled-bills)\/[^/]+(\/(production-orders|price-history|adjustments|events))?$/.test(path))
+      reads.push(request)
+  }
+  page.on('request', observe)
+  try {
+    await link.press('Enter')
+    const back = page.getByRole('button', { name: returns[source], exact: true })
+    const target = back.locator('..')
+    const expected = cancelled ? 'รหัส ' + line + ' ·' : 'รหัสรายการ ' + line
+    check(await target.evaluate(el => el === document.activeElement) &&
+      (await target.locator(':scope > p').allTextContents()).some(text => cancelled ? text.startsWith(expected) : text.endsWith(expected)),
+      'focus-exact-bill-item-from-' + source)
+    await back.press('Enter')
+    check(await origin.evaluate(el => el === document.activeElement) && await back.count() === 0,
+      'restore-same-evidence-button-' + source)
+    check(reads.length === 0, 'bill-round-trip-no-reads-' + source)
+  } finally {
+    page.off('request', observe)
+  }
+}
+
+module.exports = { traceBillLine }

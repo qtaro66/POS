@@ -1,4 +1,4 @@
-import { HistoryBillLine, HistoryTransferScope } from './HistoryTransferLinks.tsx'
+import { HistoryBillLine, HistoryBillScope } from './HistoryBillLinks.tsx'
 import { isCashHistoryId } from '../api/cashHistoryContracts.ts'
 import { HistoryPaging } from './HistoryPaging.tsx'
 import { appendHistoryRows } from './historyContinuation.ts'
@@ -191,7 +191,7 @@ function Results({ port, criteria, target }: HistoryProps & { criteria: Cancelle
         <button type="button" onClick={() => { heading.current?.focus(); void inspect(selected) }}>อ่านหลักฐานบิลยกเลิกนี้ใหม่</button>
       </>}
       {detail && <><p>โต๊ะ {detail.receipt.tableId} · รอบ {detail.receipt.command.tableSessionId} · ยกเลิกเมื่อ <Time value={detail.receipt.committedAt} /></p><p>สถานะก่อนยกเลิก {detail.receipt.previousStatus} → {detail.receipt.status} · ยอดก่อนยกเลิก {money(detail.receipt.previousAmountDue)} บาท</p><p>ผู้ทำรายการ {detail.receipt.requesterEmployeeId} · ผู้อนุมัติ {detail.receipt.approverEmployeeId} · เครื่อง {detail.receipt.deviceId}</p>{detail.receipt.command.reason && <p>เหตุผลที่บันทึก: {detail.receipt.command.reason}</p>}
-      <HistoryTransferScope key={detail.receipt.command.commandRequestId} lines={detail.lines} inspectOrder={onInspectOrderLine}>
+      <HistoryBillScope key={detail.receipt.command.commandRequestId} lines={detail.lines} inspectOrder={onInspectOrderLine}>
       <HistorySections label="หัวข้อบิลยกเลิก" sections={[
         { label: 'รายการสินค้า', content: <>{detail.lines.length === 0 ? <p>บิลนี้ไม่มีรายการที่เคยส่ง</p> : <ul>{detail.lines.map(line => <HistoryBillLine key={line.orderLineId} lineId={line.orderLineId}><strong>{line.displayName}</strong>
           {onInspectOrderLine && (isCashHistoryId(line.orderLineId)
@@ -205,7 +205,7 @@ function Results({ port, criteria, target }: HistoryProps & { criteria: Cancelle
         { label: 'ส่วนลดและราคา', content: port.cancelledBillAdjustments && <CancelledBillAdjustments onInspectOrderLine={onInspectOrderLine} read={port.cancelledBillAdjustments} subject={detail} /> },
         { label: 'เหตุการณ์', content: port.cancelledBillEvents && <CancelledBillEvents onInspectOrderLine={onInspectOrderLine} key={detail.receipt.command.commandRequestId} read={port.cancelledBillEvents} subject={detail} /> },
       ]} />
-      </HistoryTransferScope>
+      </HistoryBillScope>
       </>}</section> : <p className="history-placeholder">เลือกบิลยกเลิกเพื่อดูหลักฐานที่บันทึกไว้</p>}
   </div>
 }
